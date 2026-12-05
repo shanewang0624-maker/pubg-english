@@ -1229,10 +1229,10 @@
     var stride = Math.sin(pr);                 // 迈步相位
     var impact = Math.cos(pr * 2);             // 落脚冲击相位
 
-    // 跑步：起伏 + 头脚错开（剪切）+ 压缩拉伸 + 摇摆。幅度要够大才看得出在跑
+    // 背对镜头往前跑：身体保持稳定朝向画面深处，只做垂直起伏，不做左右扭摆
     var bob = impact * heroH * 0.055 * runW;
-    var shear = stride * 0.05 * runW;   // 整体剪切调小，迈步交给下半身独立摆动
-    var sway = stride * 0.055 * runW;
+    var shear = 0;                      // 去掉斜切，角色正对前方
+    var sway = stride * 0.012 * runW;   // 极轻摇摆，仅作呼吸感
     var runSY = 1 + impact * 0.10 * runW;
     var runSX = 1 - impact * 0.05 * runW;
 
@@ -1283,18 +1283,34 @@
       var hh = heroH;
       var ww = hh * t.w / t.h;
       if (!this.artJump && !this.artSlide && runW > 0.1) {
-        /* 跑步：把立绘从腰部切开，下半身绕腰独立摆动 —— 静态贴图也能跑起来 */
-        var split = Math.round(t.h * 0.55);
-        var ov = Math.max(2, Math.round(t.h * 0.025));   // 重叠几像素，防接缝露底
+        /* 背对镜头跑：立绘竖切成左右两腿，各绕髋点反相摆动 —— 一腿抬起一腿蹬地 */
+        var split = Math.round(t.h * 0.55);             // 腰线
+        var midX = Math.round(t.w * 0.50);              // 两腿分界（背部中线）
+        var ov = Math.max(2, Math.round(t.h * 0.025));  // 上下重叠，防接缝露底
         var legH = hh * (t.h - split) / t.h;
         var waistY = -legH;
+        var legSrcH = t.h - split + ov;
+        var legDstH = legH + hh * ov / t.h;
+        var legDstY = -hh * ov / t.h;                    // 源图从 split-ov 起，目标要整体上移
+        var swing = stride * 0.14 * runW;               // 摆腿幅度
+        var hipL = 0.25, hipR = 0.75;                   // 左右髋在立绘横向的位置
+        // 上半身（含背包）保持完整
         c.drawImage(t.cv, 0, 0, t.w, split + ov,
                     -ww / 2, -hh, ww, hh * (split + ov) / t.h);
+        // 左腿：绕左髋旋转 +swing
         c.save();
-        c.translate(0, waistY);
-        c.rotate(stride * 0.22 * runW);
-        c.drawImage(t.cv, 0, split - ov, t.w, t.h - split + ov,
-                    -ww / 2, 0, ww, legH + hh * ov / t.h);
+        c.translate(-ww / 2 + ww * hipL, waistY);
+        c.rotate(swing);
+        c.drawImage(t.cv, 0, split - ov, midX, legSrcH,
+                    -ww * hipL, legDstY, ww * midX / t.w, legDstH);
+        c.restore();
+        // 右腿：绕右髋旋转 -swing，两腿反相 = 交替迈步
+        c.save();
+        c.translate(-ww / 2 + ww * hipR, waistY);
+        c.rotate(-swing);
+        c.drawImage(t.cv, midX, split - ov, t.w - midX, legSrcH,
+                    ww * (midX / t.w - hipR), legDstY,
+                    ww * (t.w - midX) / t.w, legDstH);
         c.restore();
       } else {
         c.drawImage(t.cv, -ww / 2, -hh, ww, hh);
