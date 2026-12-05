@@ -769,6 +769,7 @@
 
     var dz = this.cfg.baseSpeed * dt * this.slow + this.cfg.baseSpeed * 0.28 * dt;
     this.bgScroll += dz;      // 背景与障碍物共用这个推进量，速度天然一致
+    this.lastDz = dz;
     for (var k = 0; k < this.objects.length; k++) {
       if (!this.objects[k].resolved) this.objects[k].z -= dz;
     }
@@ -822,8 +823,9 @@
   };
 
   Parkour.prototype.updateParticles = function (dt) {
-    // 跑动尘土
-    if (!this.finished && Math.random() < 0.28) {
+    // 跑动尘土：频率跟着推进速度走，慢镜头时自动变稀，不再匀速冒烟
+    var spdK = this.lastDz ? Math.min(2.4, Math.max(0.35, this.lastDz / 0.0045)) : 1;
+    if (!this.finished && Math.random() < 0.26 * spdK) {
       var p = this.project(0.02, this.heroLane - 1);
       this.particles.push({
         x: p.x + rnd(-16, 16), y: this.baseY + rnd(-2, 6),
@@ -892,6 +894,9 @@
     if (this.shake > 0) {
       c.translate(rnd(-this.shake, this.shake) * 0.5, rnd(-this.shake, this.shake) * 0.5);
     }
+
+    c.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in c) c.imageSmoothingQuality = 'high';
 
     this.drawBackdrop(c, W, H);
     this.drawTrack(c, W, H);
@@ -1529,7 +1534,7 @@
     // 影子：跳得越高越淡越小。用径向渐变做柔边，纯色椭圆会像一块贴上去的黑斑
     var shR = this.W * 0.105 * (1 - jumpOff / (this.H * 0.62));
     var shRy = Math.max(2, 8 * (1 - jumpOff / (this.H * 0.62)));
-    var shA = Math.max(0.08, 0.42 - (jumpOff / (this.H * 0.5)) * 0.28);
+    var shA = Math.max(0.08, 0.42 - (jumpOff / (this.H * 0.5)) * 0.28) + this.landSquash * 0.16;
     c.save();
     c.translate(x, this.baseY + 5);
     c.scale(1, shRy / Math.max(shR, 0.001));
@@ -1542,6 +1547,22 @@
     c.arc(0, 0, shR, 0, Math.PI * 2);
     c.fill();
     c.restore();
+
+    /* 脚底地面反光：冷白微光从铁轨打在脚下，给角色一个"站在地上"的锚点，
+       没有这层，人物看着就是浮在画面上的贴图。跳起来时同步收敛。 */
+    var glowR = heroH * 0.52 * (1 - jumpOff / (this.H * 0.95));
+    if (glowR > heroH * 0.12) {
+      c.save();
+      var gg = c.createRadialGradient(x, this.baseY, 0, x, this.baseY, glowR);
+      gg.addColorStop(0, 'rgba(206,232,244,0.13)');
+      gg.addColorStop(0.55, 'rgba(206,232,244,0.045)');
+      gg.addColorStop(1, 'rgba(206,232,244,0)');
+      c.fillStyle = gg;
+      c.beginPath();
+      c.ellipse(x, this.baseY, glowR, glowR * 0.34, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
 
     /* 姿态滞回切换：一帧只画一张图，杜绝叠画鬼影 */
     if (jp >= 0) { if (pj > 0.38) this.artJump = true; }
