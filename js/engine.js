@@ -85,7 +85,7 @@
 
   var IMG = {};
   var assetsReady = false;
-  var ASSET_VER = '7';   // 素材版本号，改图后 +1 让微信不吃旧缓存
+  var ASSET_VER = '8';   // 素材版本号，改图后 +1 让微信不吃旧缓存
 
   function loadAssets(done) {
     var total = ASSET_LIST.length, settled = 0, called = false;
