@@ -881,8 +881,31 @@
     if (bg) {
       // 实拍图铺满，让图里的灭点正好落在本引擎的地平线上
       var scale = Math.max(W / bg.width, H / bg.height);
-      var bw = bg.width * scale, bh = bg.height * scale;
-      c.drawImage(bg, (W - bw) / 2, this.horizonY - bh * 0.55, bw, bh);
+      var R = 0.10;                        // 推进幅度 10%
+      var pad = 1 / (1 - R);               // 新层最小缩到 0.90，底图要预留这么多才能铺满
+      var bw = bg.width * scale * pad, bh = bg.height * scale * pad;
+      var vy = this.horizonY - bg.height * scale * 0.07;   // 灭点画布位置（实测图内 0.48 高）
+
+      /* 透视推进：以灭点为原点缓慢放大，远小近大的变化读起来就是「在往前走」。
+         单层单向缩放会在循环处硬跳（1.10 突然回 1.00），所以画两层交叉：
+           旧层 1.00→1.10 淡出，新层 0.90→1.00 淡入。
+         p=1 时新层正好是不透明的 1.00，与 p=0 的旧层完全一致，接缝看不出。
+         缩放中心必须是图内真实灭点，用 horizonY 会让灭点跟着漂，看着像抬头而不是前进。 */
+      var bgT = (performance.now() / 6000) % 1;
+      var ease = bgT * bgT * (3 - 2 * bgT); // smoothstep：中段快过渡，减少重影停留
+
+      for (var L = 0; L < 2; L++) {
+        var sc = 1 - R * L + R * bgT;   // L=0: 1.00→1.10  L=1: 0.90→1.00
+        var al = L === 0 ? 1 - ease : ease;
+        if (al <= 0.004) continue;
+        c.save();
+        c.globalAlpha = al;
+        c.translate(this.cx, vy);
+        c.scale(sc, sc);
+        c.translate(-this.cx, -vy);
+        c.drawImage(bg, (W - bw) / 2, vy - bh * 0.48, bw, bh);
+        c.restore();
+      }
 
       // 顶部压暗（HUD 与泡泡要读得清）
       var g1 = c.createLinearGradient(0, 0, 0, H * 0.30);
@@ -902,7 +925,6 @@
       var hy = this.horizonY, by = H;
       var flow = (performance.now() / 1000 * 1.7) % 1;
       c.save();
-      c.globalAlpha = 0.11;
       c.fillStyle = th.rail;
       for (var q = 0; q < 14; q++) {
         var z = ((q + 1 - flow) % 14) / 14;
@@ -910,7 +932,32 @@
         var pp = 1 / (1 + z * 2.4);
         var yy = hy + (by - hy) * pp;
         var hw = this.laneW * 1.45 * pp;
-        c.fillRect(this.cx - hw, yy, hw * 2, Math.max(1, 5 * pp));
+        // 越近越清楚：远处淡、近处实，才有纵深
+        c.globalAlpha = 0.06 + 0.34 * pp;
+        c.fillRect(this.cx - hw, yy, hw * 2, Math.max(1, 6 * pp));
+      }
+      c.restore();
+
+      /* 两侧墙壁流光：沿透视射线从灭点向外掠出，近处更快更长。
+         这是「身临其境」最直接的来源——枕木只给节奏，流光给速度。 */
+      var tt = performance.now() / 1000;
+      c.save();
+      c.lineCap = 'round';
+      for (var w = 0; w < 12; w++) {
+        var k = ((w / 12) + (tt * 0.42) % (1 / 12)) % 1;
+        var kk = k * k;                       // 透视加速：越靠近画面边缘冲得越快
+        for (var sd = -1; sd <= 1; sd += 2) {
+          var px = this.cx + sd * kk * W * 0.62;
+          var py = hy + kk * (H - hy) * 1.06;
+          var len = 6 + 34 * kk;
+          c.globalAlpha = 0.05 + 0.26 * kk;
+          c.strokeStyle = th.light;
+          c.lineWidth = 1 + 2.4 * kk;
+          c.beginPath();
+          c.moveTo(px, py);
+          c.lineTo(px - sd * len * 0.35, py - len * 0.9);
+          c.stroke();
+        }
       }
       c.restore();
       return;
