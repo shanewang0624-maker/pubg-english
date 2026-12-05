@@ -2208,9 +2208,36 @@
 
   /* ================================================================ 密码箱（第 2 关） */
 
+  /* 开箱时金条从箱子里飞出、吸进顶部金币栏 */
+  function flyGoldBars(n) {
+    var safe = $('cipher-safe');
+    if (!safe) return;
+    var sr = safe.getBoundingClientRect();
+    var coin = $('hud-coins');
+    var cr = coin ? coin.getBoundingClientRect() : null;
+    var tx = (cr ? cr.left + cr.width / 2 : sr.left) - (sr.left + sr.width / 2);
+    var ty = (cr ? cr.top + cr.height / 2 : 24) - (sr.top + sr.height / 2);
+
+    for (var i = 0; i < n; i++) {
+      (function (k) {
+        setTimeout(function () {
+          var el = document.createElement('div');
+          el.className = 'gold-bar';
+          el.style.left = (sr.left + sr.width / 2 + (Math.random() - 0.5) * 46) + 'px';
+          el.style.top = (sr.top + sr.height / 2 + (Math.random() - 0.5) * 42) + 'px';
+          el.style.setProperty('--tx', (tx + (Math.random() - 0.5) * 34) + 'px');
+          el.style.setProperty('--ty', (ty + (Math.random() - 0.5) * 26) + 'px');
+          document.body.appendChild(el);
+          setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 1100);
+        }, k * 62);
+      })(i);
+    }
+  }
+
   function startCipher() {
     var lv = state.level;
     var cfg = lv.cipher;
+    if (!cfg) { nextStage(); return; }   // 本关没有密码箱环节，直接跳过
     showScreen('screen-cipher');
     setHud('密码箱');
 
@@ -2251,14 +2278,24 @@
             gained += 1000;
             state.runCoins += 1000;
             setHud('密码箱');
+
+            // 密码盘转 120°，一节锁一格
+            var dial = $('cipher-dial');
+            if (dial) {
+              dial.style.transform = 'rotate(' + ((idx + 1) * 120) + 'deg)';
+              dial.classList.add('turn');
+              setTimeout(function () { dial.classList.remove('turn'); }, 580);
+            }
+
             $('cipher-status').textContent = '咔哒！一节锁开了 +1000';
             setTimeout(function () {
               idx++;
               if (idx >= cfg.clues.length) {
                 $('cipher-safe').classList.add('open');
                 S.sfx.gold();
+                flyGoldBars(9);
                 $('cipher-status').textContent = '金库箱全开！+' + gained + ' 金币';
-                setTimeout(nextStage, 1200);
+                setTimeout(nextStage, 1400);
               } else {
                 render();
               }
@@ -2283,6 +2320,7 @@
   function startArmory() {
     var lv = state.level;
     var cfg = lv.armory;
+    if (!cfg) { nextStage(); return; }   // 本关没有军械库环节，直接跳过
     showScreen('screen-armory');
     setHud('军械库');
 
@@ -2315,52 +2353,134 @@
     var chips = shuffle(letters.map(function (ch, i) { return { ch: ch, i: i, used: false }; }));
     var chipBox = $('armory-chips');
     chipBox.innerHTML = '';
+
+    /* 磁吸拖拽：把字母配件拖到槽位，靠近就吸过去，松手扣合 */
+    function refreshNext() {
+      for (var i = 0; i < slotBox.children.length; i++) {
+        slotBox.children[i].classList.toggle('next', i === filled.length);
+      }
+    }
+
+    function snapSlotAt(x, y) {
+      var best = -1, bestD = 66;
+      for (var i = 0; i < slotBox.children.length; i++) {
+        var el = slotBox.children[i];
+        if (el.classList.contains('filled')) continue;
+        var r = el.getBoundingClientRect();
+        var d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      return best;
+    }
+
+    function highlightSlot(idx) {
+      for (var i = 0; i < slotBox.children.length; i++) {
+        slotBox.children[i].classList.toggle('snap', i === idx);
+      }
+    }
+
+    function placeLetter(c, chipEl) {
+      if (done || c.used) return;
+      if (filled.length >= letters.length) return;
+      var need = letters[filled.length];
+
+      if (c.ch !== need) {
+        // 装错只回弹，不清空已经装好的
+        S.sfx.error();
+        chipEl.classList.add('shake');
+        setTimeout(function () { chipEl.classList.remove('shake'); }, 400);
+        $('armory-status').textContent = '这块不对位，换一块试试';
+        return;
+      }
+
+      c.used = true;
+      chipEl.classList.add('used');
+      var slot = slotBox.children[filled.length];
+      var isV = VOWELS.indexOf(c.ch) >= 0;
+      slot.innerHTML = '<span class="gs-ch ' + (isV ? 'ch-v' : 'ch-c') + '">' + c.ch.toUpperCase() + '</span>';
+      slot.classList.add('filled');
+      filled.push(c.ch);
+      S.letter(c.ch);
+      S.sfx.bolt();
+      refreshNext();
+      $('armory-status').textContent = '咔！装好第 ' + filled.length + ' 个配件';
+
+      if (filled.length === letters.length) {
+        done = true;
+        S.sfx.upgrade();
+        S.speak(target, 0.95);
+        bubble(lv.words.filter(function (w) { return w.id === target; })[0], 2200);
+        state.runCoins += cfg.rewardCoins;
+        setHud('军械库');
+        $('armory-word').classList.add('glow');
+        rifle.classList.remove('complete');
+        void rifle.offsetWidth;
+        rifle.classList.add('complete');      // 金色能量光波流过整枪
+        $('armory-status').textContent = '枪械完成！+' + cfg.rewardCoins + '，火力升级';
+        setTimeout(nextStage, 1800);
+      }
+    }
+
+    var ghost = null, dragC = null, dragEl = null, dragFrom = null;
+
     chips.forEach(function (c) {
       var b = document.createElement('button');
       b.className = 'part-chip';
       b.textContent = c.ch.toUpperCase();
-      b.addEventListener('click', function () {
+
+      b.addEventListener('pointerdown', function (e) {
         if (done || c.used) return;
-        S.letter(c.ch);
-        var need = letters[filled.length];
-        if (c.ch === need) {
-          c.used = true;
-          filled.push(c.ch);
-          b.classList.add('used');
-          var slot = slotBox.children[filled.length - 1];
-          slot.innerHTML = '<span class="gs-ch ' + (VOWELS.indexOf(c.ch) >= 0 ? 'ch-v' : 'ch-c') + '">' + c.ch + '</span>';
-          slot.classList.add('filled');
-          S.sfx.bolt();
-          $('armory-status').textContent = '咔！装好第 ' + filled.length + ' 个配件';
-          if (filled.length === letters.length) {
-            done = true;
-            S.sfx.upgrade();
-            S.speak(target, 0.95);
-            bubble(lv.words.filter(function (w) { return w.id === target; })[0], 2200);
-            state.runCoins += cfg.rewardCoins;
-            setHud('军械库');
-            $('armory-word').classList.add('glow');
-            $('armory-status').textContent = '枪械完成！+' + cfg.rewardCoins + '，火力升级';
-            setTimeout(nextStage, 1800);
-          }
+        dragC = c; dragEl = b;
+        dragFrom = { x: e.clientX, y: e.clientY, moved: false };
+        try { b.setPointerCapture(e.pointerId); } catch (err) { /* 老浏览器忽略 */ }
+      });
+
+      b.addEventListener('pointermove', function (e) {
+        if (!dragC || dragEl !== b) return;
+        var dx = e.clientX - dragFrom.x, dy = e.clientY - dragFrom.y;
+        if (!dragFrom.moved && Math.hypot(dx, dy) < 7) return;
+        if (!dragFrom.moved) {
+          dragFrom.moved = true;
+          ghost = document.createElement('div');
+          ghost.className = 'part-chip dragging';
+          ghost.textContent = c.ch.toUpperCase();
+          document.body.appendChild(ghost);
+        }
+        var si = snapSlotAt(e.clientX, e.clientY);
+        highlightSlot(si);
+        // 吸附：靠近槽位时影子直接吸到槽心
+        if (si >= 0) {
+          var r = slotBox.children[si].getBoundingClientRect();
+          ghost.style.left = (r.left + r.width / 2) + 'px';
+          ghost.style.top = (r.top + r.height / 2) + 'px';
         } else {
-          S.sfx.error();
-          $('armory-status').textContent = '顺序不对，从第一个字母重来';
-          b.classList.add('shake');
-          setTimeout(function () { b.classList.remove('shake'); }, 400);
-          filled = [];
-          var slots = slotBox.children;
-          for (var i = 0; i < slots.length; i++) {
-            slots[i].innerHTML = '<span class="gs-empty">' + (i + 1) + '</span>';
-            slots[i].classList.remove('filled');
-          }
-          chips.forEach(function (x) { x.used = false; });
-          var all = chipBox.querySelectorAll('.part-chip');
-          for (var j = 0; j < all.length; j++) all[j].classList.remove('used');
+          ghost.style.left = e.clientX + 'px';
+          ghost.style.top = e.clientY + 'px';
         }
       });
+
+      b.addEventListener('pointerup', function (e) {
+        if (!dragC || dragEl !== b) return;
+        var si = snapSlotAt(e.clientX, e.clientY);
+        var dragged = dragFrom && dragFrom.moved;
+        highlightSlot(-1);
+        if (ghost) { ghost.remove(); ghost = null; }
+        dragC = null; dragEl = null;
+
+        if (!dragged) placeLetter(c, b);        // 轻点也能装
+        else if (si >= 0) placeLetter(c, b);    // 拖进槽里松手
+      });
+
+      b.addEventListener('pointercancel', function () {
+        highlightSlot(-1);
+        if (ghost) { ghost.remove(); ghost = null; }
+        dragC = null; dragEl = null;
+      });
+
       chipBox.appendChild(b);
     });
+
+    refreshNext();
   }
 
   /* ================================================================ 撤离结算 */
