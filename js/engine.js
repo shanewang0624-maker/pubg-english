@@ -55,7 +55,9 @@
     level: null,
     stage: 0,
     runCoins: 0,
-    learned: []
+    learned: [],
+    trophies: {},     // id -> { got, right, wrong }
+    vaultNew: 0        // 本次新缴获数量，用于大厅呼吸提醒
   };
 
   function loadSave() {
@@ -67,6 +69,7 @@
       state.unlocked = clamp(d.unlocked || 1, 1, LEVELS.length);
       state.equip = d.equip || 1;
       state.weak = Array.isArray(d.weak) ? d.weak : [];
+      state.trophies = (d.trophies && typeof d.trophies === 'object') ? d.trophies : {};
     } catch (e) {}
   }
 
@@ -76,9 +79,59 @@
         coins: state.coins,
         unlocked: state.unlocked,
         equip: state.equip,
-        weak: state.weak
+        weak: state.weak,
+        trophies: state.trophies
       }));
     } catch (e) {}
+  }
+
+  /* ================================================================ 战利品词库 */
+
+  function trophyOf(id) {
+    if (!state.trophies) state.trophies = {};
+    if (!state.trophies[id]) state.trophies[id] = { got: false, right: 0, wrong: 0 };
+    return state.trophies[id];
+  }
+
+  /* 星级：答对 1 次 2 星，3 次 3 星；刚缴获还没答对过是 1 星 */
+  function starOf(id) {
+    var t = state.trophies && state.trophies[id];
+    if (!t || !t.got) return 0;
+    if (t.right >= 3) return 3;
+    if (t.right >= 1) return 2;
+    return 1;
+  }
+
+  /* 每次答题都记：答对涨星，答错标"需巩固" */
+  function markWord(word, ok) {
+    if (!word || !word.id) return;
+    var t = trophyOf(word.id);
+    if (ok) { t.right = (t.right || 0) + 1; t.got = true; }
+    else { t.wrong = (t.wrong || 0) + 1; }
+    persist();
+  }
+
+  /* 撤离成功：整关的词全部入库 */
+  function collectLevelTrophies(lv) {
+    var fresh = 0;
+    (lv.words || []).forEach(function (w) {
+      var t = trophyOf(w.id);
+      if (!t.got) { t.got = true; fresh++; }
+    });
+    state.vaultNew = Math.max(state.vaultNew || 0, fresh);
+    persist();
+    return fresh;
+  }
+
+  function trophyTotals() {
+    var total = 0, got = 0;
+    LEVELS.forEach(function (lv) {
+      (lv.words || []).forEach(function (w) {
+        total++;
+        if (state.trophies && state.trophies[w.id] && state.trophies[w.id].got) got++;
+      });
+    });
+    return { total: total, got: got };
   }
 
   /* ================================================================ 资源 */
@@ -261,6 +314,114 @@
 
   /* ================================================================ 留白大厅 */
 
+  /* ================================================================ 战利品词库 UI */
+
+  var vaultFilter = 'all';
+
+  function stars3(n) {
+    var out = '';
+    for (var i = 0; i < 3; i++) out += i < n ? '★' : '☆';
+    return out;
+  }
+
+  function updateVaultPill() {
+    var t = trophyTotals();
+    var cnt = $('vault-count');
+    if (cnt) cnt.textContent = t.got + '/' + t.total;
+    var btn = $('btn-vault');
+    if (btn) btn.classList.toggle('fresh', (state.vaultNew || 0) > 0);
+  }
+
+  function renderVault() {
+    showScreen('screen-trophies');
+    setHud('战利品');
+    state.vaultNew = 0;
+    updateVaultPill();
+
+    var t = trophyTotals();
+    $('vault-progress').textContent = t.got + ' / ' + t.total;
+
+    var list = $('vault-list');
+    list.innerHTML = '';
+
+    LEVELS.forEach(function (lv) {
+      var gotN = 0;
+      lv.words.forEach(function (w) {
+        if (state.trophies[w.id] && state.trophies[w.id].got) gotN++;
+      });
+
+      var words = lv.words.filter(function (w) {
+        var tr = state.trophies[w.id];
+        var got = !!(tr && tr.got);
+        if (vaultFilter === 'got') return got;
+        if (vaultFilter === 'weak') {
+          if (!got) return false;
+          return (tr.wrong || 0) > 0 || starOf(w.id) < 2;
+        }
+        return true;
+      });
+      if (!words.length) return;
+
+      var grp = document.createElement('div');
+      grp.className = 'vault-group';
+      grp.innerHTML = '<div class="vg-title">第 ' + lv.id + ' 战区 · ' + lv.name +
+                      ' <span>' + gotN + '/' + lv.words.length + '</span></div>';
+
+      var grid = document.createElement('div');
+      grid.className = 'vg-grid';
+
+      words.forEach(function (w) {
+        var tr = state.trophies[w.id];
+        var got = !!(tr && tr.got);
+        var card = document.createElement('button');
+        card.className = 'trophy-card' + (got ? '' : ' locked');
+
+        if (got) {
+          card.innerHTML =
+            '<div class="tc-icon"><img alt=""></div>' +
+            '<div class="tc-en">' + phonics(w.en) + '</div>' +
+            '<div class="tc-zh">' + w.zh + '</div>' +
+            '<div class="tc-stars">' + stars3(starOf(w.id)) + '</div>';
+          card.querySelector('img').src = wordTile(w).src;
+          card.addEventListener('click', function () { openTrophy(w, lv); });
+        } else {
+          card.innerHTML =
+            '<div class="tc-icon">🔒</div>' +
+            '<div class="tc-en">• • •</div>' +
+            '<div class="tc-zh">第 ' + lv.id + ' 关解锁</div>';
+        }
+        grid.appendChild(card);
+      });
+
+      grp.appendChild(grid);
+      list.appendChild(grp);
+    });
+
+    if (!list.children.length) {
+      list.innerHTML = '<div class="vault-empty">这一类还没有战利品，去跑几趟地铁吧</div>';
+    }
+  }
+
+  var curTrophy = null;
+
+  function openTrophy(w, lv) {
+    curTrophy = { word: w, level: lv };
+    $('tm-img').src = wordTile(w).src;
+    $('tm-en').innerHTML = phonics(w.en);
+    $('tm-zh').textContent = w.zh;
+    $('tm-stars').textContent = stars3(starOf(w.id));
+    var tr = state.trophies[w.id] || {};
+    $('tm-zone').textContent = '第 ' + lv.id + ' 战区 · ' + lv.name +
+      ((tr.wrong || 0) > 0 ? ' · 需巩固' : '');
+    $('trophy-modal').classList.add('show');
+    S.speak(w.en, 1.0);
+  }
+
+  function closeTrophy() {
+    $('trophy-modal').classList.remove('show');
+    curTrophy = null;
+  }
+
   function renderLobby() {
     state.runCoins = 0;
     showScreen('screen-lobby');
@@ -269,6 +430,7 @@
 
     $('lobby-coins').textContent = state.coins;
     $('lobby-equip').textContent = 'Lv.' + state.equip;
+    updateVaultPill();
 
     var box = $('level-cards');
     box.innerHTML = '';
@@ -581,6 +743,7 @@
     this.comboMax = Math.max(this.comboMax, this.combo);
     this.coins += obj.value;
     state.runCoins = this.coins;
+    markWord(obj.word, true);
 
     var p = this.project(0, obj.lane);
     this.burst(p.x, p.y - 30, obj.kind === 'gold' ? 26 : 18, obj.kind === 'gold' ? '#fbbf24' : '#d9a066', obj.kind === 'gold' ? 'gold' : 'wood');
@@ -620,6 +783,7 @@
   };
 
   Parkour.prototype.shieldBounce = function (obj) {
+    if (obj.word) markWord(obj.word, false);
     obj.fails = (obj.fails || 0) + 1;
     this.combo = 0;
     this.shake = 7;
@@ -1861,6 +2025,7 @@
     pk = new Parkour(lv, function (res) {
       state.runCoins = res.coins;
       state.learned = lv.words.slice();
+      collectLevelTrophies(lv);
       pk = null;
       nextStage();
     });
@@ -2041,6 +2206,7 @@
       this.locked = true;
       bot.hit = 1;
       bot.alive = false;
+      markWord(ask, true);
       S.sfx.gold();
       S.speak(ask.en, 1.0);
       this.bubbleHint(ask);
@@ -2071,6 +2237,7 @@
     } else {
       this.wrong++;
       bot.miss = 1;
+      markWord(ask, false);
       S.sfx.error();
       S.speak(ask.en, 0.72);
       this.bubbleHint(ask);
@@ -2486,6 +2653,7 @@
           if (w.id === clue.answer) {
             done = true;
             btn.classList.add('right');
+            markWord(w, true);
             S.sfx.metal();
             S.speak(w.en, 1.0);
             bubble(w, 1600);
@@ -2516,6 +2684,7 @@
             }, 800);
           } else {
             btn.classList.add('wrong');
+            markWord(answer, false);
             S.sfx.error();
             bubble(answer, 1800);
             S.speak(answer.en, 0.7);
@@ -2625,6 +2794,7 @@
         S.speak(target, 0.95);
         bubble(lv.words.filter(function (w) { return w.id === target; })[0], 2200);
         state.runCoins += cfg.rewardCoins;
+        markWord(lv.words.filter(function (w) { return w.id === target; })[0], true);
         setHud('军械库');
         $('armory-word').classList.add('glow');
         rifle.classList.remove('complete');
@@ -2799,7 +2969,53 @@
       else S.replayLast(0.72);
     });
 
-    $('btn-evac-home').addEventListener('click', function () { S.sfx.click(); renderLobby(); });
+    /* ---- 战利品词库 ---- */
+    $('btn-vault').addEventListener('click', function () {
+      S.sfx.click();
+      renderVault();
+    });
+
+    $('vault-back').addEventListener('click', function () {
+      S.sfx.click();
+      renderLobby();
+    });
+
+    var chips = document.querySelectorAll('.vf-chip');
+    for (var ci = 0; ci < chips.length; ci++) {
+      chips[ci].addEventListener('click', function () {
+        S.sfx.click();
+        vaultFilter = this.dataset.f;
+        for (var j = 0; j < chips.length; j++) chips[j].classList.toggle('on', chips[j] === this);
+        renderVault();
+      });
+    }
+
+    $('tm-say').addEventListener('click', function () {
+      if (!curTrophy) return;
+      S.sfx.click();
+      S.speak(curTrophy.word.en, 1.0);
+    });
+
+    /* 慢速拼读：逐字母读一遍，再整词收尾，像老师带读 */
+    $('tm-slow').addEventListener('click', function () {
+      if (!curTrophy) return;
+      S.sfx.click();
+      var w = String(curTrophy.word.en).toLowerCase();
+      var gap = 560;
+      for (var i = 0; i < w.length; i++) {
+        (function (ch, k) {
+          setTimeout(function () { S.letter(ch); }, k * gap);
+        })(w.charAt(i), i);
+      }
+      setTimeout(function () { S.speak(w, 0.72); }, w.length * gap + 180);
+    });
+
+    $('tm-close').addEventListener('click', closeTrophy);
+    $('trophy-modal').addEventListener('click', function (e) {
+      if (e.target === this) closeTrophy();
+    });
+
+        $('btn-evac-home').addEventListener('click', function () { S.sfx.click(); renderLobby(); });
     $('btn-evac-again').addEventListener('click', function () {
       S.sfx.click();
       startLevel(state.levelIndex);
