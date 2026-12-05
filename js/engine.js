@@ -683,8 +683,8 @@
       }
     }
 
-    // 8Hz 帧步：两帧立绘交替 + 连续形变，快而不抖（9Hz 纯硬切才像抖）
-    this.runPhase += dt * 8;
+    // 跑步相位≈2.2Hz：真人步频一步约 0.45s。之前 8Hz 摆动过快，看着像抖/卡
+    this.runPhase += dt * 2.2;
 
     // 切道：指数逼近 + 身体先倾后跟，帧率无关
     var targetX = (this.heroLane - 1) * this.laneW;
@@ -1275,8 +1275,8 @@
     c.transform(1, 0, shear, 1, 0, 0);   // 剪切：头脚错开，产生迈步感
     c.scale(sx, sy);
 
-    var frame = (Math.floor(this.runPhase) % 2 === 0) ? 'hero_run1' : 'hero_run2';
-    var key = this.artSlide ? 'hero_slide' : (this.artJump ? 'hero_jump' : frame);
+    // 跑步固定用同一张立绘：run1/run2 有 97% 像素相同，切换反而造成 8Hz 的顿挫感
+    var key = this.artSlide ? 'hero_slide' : (this.artJump ? 'hero_jump' : 'hero_run1');
     var sp = img(key);
     var t = sp ? trim(sp, key) : null;
     if (t) {
