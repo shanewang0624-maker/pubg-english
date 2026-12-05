@@ -341,8 +341,10 @@
   /* ================================================================ 2.5D 跑酷 */
 
   // 实拍背景的灭点约在画面 55% 处，本引擎的地平线与之对齐
-  var HORIZON_RATIO = 0.54;
-  var BASE_RATIO = 0.955;   // 人物下沉，给中间道留出可见窗口
+  // 地平线抬到 36.5%：z=1 的消失点，也是背景实拍图灭点要对齐的位置。
+  // 脚底 0.84 = 距屏幕底部 16%，主角站得更靠上，近景通道因此变宽。
+  var HORIZON_RATIO = 0.365;
+  var BASE_RATIO = 0.84;
 
   function Parkour(level, onDone) {
     this.level = level;
@@ -823,21 +825,36 @@
 
   /* ------------------------------------------------ 投影
    * 全场景唯一的透视函数。铁轨枕木、隧道壁流光、木箱、路障、粒子
-   * 全部必须走这里 —— 之前枕木用 2.4、箱子用 2.0、流光用 k²，
-   * 同一个 z 算出三个位置和三种速度，箱子就像浮在静止地面上自己下滑。
-   * z=1.0 是地平线消失点，z=0 是玩家脚下的判定线。 */
-  var PROJ_K = 2.0;
+   * 全部必须走这里 —— 同一个 z 必须算出同一个位置、同一个速度。
+   *
+   * z = 1.0 是远方隧道消失点（地平线），z = 0.0 是玩家脚下判定线。
+   * 非线性缓动而不是物理倒数：倒数 1/(1+kz) 在中段偏大，远处看着不够远、
+   * 近处放大又不够猛。pow(1-z, 1.65) 让远端克制、临近判定线时饱满，
+   * 更贴近跑酷游戏想要的「扑面而来」。 */
+  var PROJ_MIN = 0.14;     // z=1 处的缩放（远端小巧）
+  var PROJ_MAX = 1.00;     // z=0 处的缩放（脚下饱满）
+  var PROJ_EASE = 1.65;
 
+  /* 位置系数：纯缓动 0..1。z=1 时正好落在地平线、横向收拢到中线，
+     不能拿带下限的缩放当位置用，否则物体永远到不了消失点、
+     看起来像凭空出现在半空。 */
+  function projE(z) {
+    var t = 1 - z;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    return Math.pow(t, PROJ_EASE);
+  }
+
+  /* 缩放：远端不会缩到 0，留一个下限，保证远处也看得见轮廓 */
   function projP(z) {
-    return 1 / (1 + Math.max(0, z) * PROJ_K);
+    return PROJ_MIN + (PROJ_MAX - PROJ_MIN) * projE(z);
   }
 
   Parkour.prototype.project = function (z, lane) {
-    var p = projP(z);
+    var e = projE(z);
     return {
-      x: this.cx + (lane || 0) * this.laneW * p,
-      y: this.horizonY + (this.baseY - this.horizonY) * p,
-      s: p
+      x: this.cx + (lane || 0) * this.laneW * e,
+      y: this.horizonY + (this.baseY - this.horizonY) * e,
+      s: projP(z)
     };
   };
 
@@ -900,7 +917,7 @@
       var R = 0.30;                        // 推进幅度 30%（1.00 → 1.43）
       var pad = 1 / (1 - R);               // 新层最小缩到 0.70，底图要预留这么多才能铺满
       var bw = bg.width * scale * pad, bh = bg.height * scale * pad;
-      var vy = this.horizonY - bg.height * scale * 0.07;   // 灭点画布位置（实测图内 0.48 高）
+      var vy = this.horizonY;   // 图内 0.48 处直接压在地平线上（z=1 消失点）
 
       /* 透视推进：以灭点为原点缓慢放大，远小近大的变化读起来就是「在往前走」。
          单层单向缩放会在循环处硬跳（1.10 突然回 1.00），所以画两层交叉：
@@ -947,37 +964,37 @@
       // 关键：枕木放在真实的 z 空间里（不只一个循环相位），走同一个 projP，
       // 而且 dz/dt 就是 bgScroll 的增速 —— 与木箱完全同速，箱子才像「放在铁轨上」。
       var hy = this.horizonY, by = H;
-      var SPAN = 3.0, COUNT = 26, GAP = SPAN / COUNT;
+      var SPAN = 1.0, COUNT = 26, GAP = SPAN / COUNT;   // z 只到 1.0（消失点），再远没有意义
       var scroll = this.bgScroll % GAP;
       c.save();
       c.fillStyle = th.rail;
       for (var q = 0; q < COUNT; q++) {
         var qz = SPAN - q * GAP - scroll;
         if (qz < 0.02 || qz > SPAN) continue;
-        var pp = projP(qz);
-        var yy = hy + (by - hy) * pp;
+        var pe = projE(qz), pp = projP(qz);
+        var yy = hy + (by - hy) * pe;
         var hw = this.laneW * 1.45 * pp;
         // 越近越清楚：远处淡、近处实，才有纵深
-        c.globalAlpha = 0.05 + 0.30 * pp;
+        c.globalAlpha = 0.05 + 0.30 * pe;
         c.fillRect(this.cx - hw, yy, hw * 2, Math.max(1, 7 * pp));
       }
       c.restore();
 
       /* 两侧墙壁流光：也放进 z 空间，走同一个 projP，与木箱同速。
          这是「身临其境」最直接的来源——枕木给节奏，流光给速度。 */
-      var SP2 = 2.4, CT2 = 18, GAP2 = SP2 / CT2;
+      var SP2 = 1.0, CT2 = 16, GAP2 = SP2 / CT2;
       var sc2 = this.bgScroll % GAP2;
       c.save();
       c.lineCap = 'round';
       for (var w = 0; w < CT2; w++) {
         var wz = SP2 - w * GAP2 - sc2;
         if (wz < 0.05 || wz > SP2) continue;
-        var wp = projP(wz);
-        var wy = hy + (by - hy) * wp;
+        var we = projE(wz), wp = projP(wz);
+        var wy = hy + (by - hy) * we;
         for (var sd = -1; sd <= 1; sd += 2) {
           var px = this.cx + sd * this.laneW * 1.75 * wp;
           var len = 6 + 40 * wp;
-          c.globalAlpha = 0.05 + 0.40 * wp;
+          c.globalAlpha = 0.05 + 0.40 * we;
           c.strokeStyle = th.light;
           c.lineWidth = 0.8 + 3.0 * wp;
           c.beginPath();
@@ -998,7 +1015,7 @@
     var t = performance.now() / 1000;
     for (var i = 0; i < 7; i++) {
       var f = ((i / 7) + (t * 0.18) % (1 / 7)) % 1;
-      var p = 1 / (1 + (1 - f) * 5.4);
+      var p = projP((1 - f) * 2.2);
       var y = lerp(this.horizonY, this.horizonY - H * 0.30, p);
       var x1 = lerp(this.cx, W * 0.06, p);
       var x2 = lerp(this.cx, W * 0.94, p);
@@ -1109,8 +1126,8 @@
     }
     sleepers.sort(function (a, b) { return b - a; });
     sleepers.forEach(function (z) {
-      var p = 1 / (1 + z * 2.4);
-      var y = hy + (by - hy) * p;
+      var e = projE(z), p = projP(z);
+      var y = hy + (by - hy) * e;
       var halfW = this.laneW * 1.5 * p;
       c.fillStyle = th.sleeper;
       c.fillRect(this.cx - halfW, y, halfW * 2, Math.max(1.5, 7 * p));
@@ -1331,7 +1348,7 @@
     var y = this.baseY - jumpOff;
     var squashPulse = Math.max(this.takeoffSquash, this.landSquash);
     var squash = squashPulse * squashPulse * 0.20;
-    var heroH = this.H * 0.252;   // 受限于「地平线到脚下只有 37% 画面高」，28% 会挡死中间道
+    var heroH = this.H * 0.270;   // 24%~30% 区间中值，近景角色要够有存在感
 
     // 影子：跳得越高越淡越小。用径向渐变做柔边，纯色椭圆会像一块贴上去的黑斑
     var shR = this.W * 0.105 * (1 - jumpOff / (this.H * 0.62));
