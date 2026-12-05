@@ -744,9 +744,9 @@
     background: linear-gradient(180deg,
       rgba(4,10,14,0.30) 0%,
       rgba(4,10,14,0) 26%,
-      rgba(4,10,14,0.20) 56%,
-      rgba(4,10,14,0.78) 76%,
-      rgba(4,10,14,1) 89%,
+      rgba(4,10,14,0.10) 54%,
+      rgba(4,10,14,0.52) 74%,
+      rgba(4,10,14,0.98) 88%,
       rgba(4,10,14,1) 100%);
     pointer-events: none;
   }
@@ -755,7 +755,7 @@
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 23.2%;   /* 卡片顶贴住地图下沿 570、胶囊底压到主标题上沿 650 之前 */
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));   /* 封面底部深色暗区（屏幕 y≈705 起） */
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -771,7 +771,7 @@
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    padding: 9px 26px;
+    padding: 9px 30px;
     border-radius: 999px;
     border: 1px solid rgba(255,226,158,0.92);
     background: linear-gradient(180deg, #ffeab0 0%, #e6a52a 56%, #b0741a 100%);
@@ -813,15 +813,13 @@
 
   .splash-tip {
     margin: 0;
-    font-size: 10px;
-    color: rgba(226,240,248,0.66);
+    font-size: 9.5px;
+    color: rgba(226,240,248,0.72);
     letter-spacing: .3px;
     /* 做成独立小胶囊：压在副标题上时是「覆盖层」而不是两排字糊在一起 */
-    background: rgba(5,12,18,0.93);
-    border: 1px solid rgba(255,255,255,0.11);
-    padding: 6px 0;
-    width: 250px;
-    text-align: center;
+    background: rgba(5,12,18,0.80);
+    border: 1px solid rgba(255,255,255,0.12);
+    padding: 3px 10px;
     border-radius: 999px;
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
@@ -1253,7 +1251,7 @@
   @media (max-height: 780px) {
     /* 矮屏上角色/平板/标题几乎贴在一起，中间塞不下按钮，退回贴底 */
     .splash-cta {
-      bottom: calc(1% + env(safe-area-inset-bottom, 0px));
+      bottom: calc(14px + env(safe-area-inset-bottom, 0px));
       gap: 4px;
     }
     #btn-enter { padding: 8px 28px; }
@@ -1419,9 +1417,9 @@
   </main>
 </div>
 
-<script src="js/levels.js?v=24"></script>
-<script src="js/audio.js?v=24"></script>
-<script src="js/engine.js?v=24"></script>
+<script src="js/levels.js?v=26"></script>
+<script src="js/audio.js?v=26"></script>
+<script src="js/engine.js?v=26"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();
