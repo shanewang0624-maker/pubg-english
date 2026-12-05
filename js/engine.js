@@ -1148,6 +1148,7 @@
     if (o.z < -0.05) return;
     var p = this.project(o.z, o.lane);
     var s = p.s;
+    var th = (this.level && this.level.theme) || {};
     var baseSize = this.W * 0.225;   // 箱子收一点，给人物让出比例
 
     /* ---------------- 跨轨路障 ---------------- */
@@ -1178,12 +1179,18 @@
     // 让远箱够大，玩家在箱子还远时就完成判断，靠近被挡也不影响。
     var size = Math.max(baseSize * s, this.W * 0.16);
 
-    // 落地阴影
+    // 落地接触阴影：随纵深缩放 + 柔边渐变，箱子才像压在地上
+    var shX = size * 0.44, shY = Math.max(2, size * 0.13);
     c.save();
-    c.globalAlpha = 0.32;
-    c.fillStyle = '#000';
+    c.translate(p.x, p.y);
+    c.scale(1, shY / Math.max(shX, 0.001));
+    var cg = c.createRadialGradient(0, 0, 0, 0, 0, shX);
+    cg.addColorStop(0, 'rgba(0,0,0,0.42)');
+    cg.addColorStop(0.55, 'rgba(0,0,0,0.18)');
+    cg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = cg;
     c.beginPath();
-    c.ellipse(p.x, p.y, size * 0.40, size * 0.11, 0, 0, Math.PI * 2);
+    c.arc(0, 0, shX, 0, Math.PI * 2);
     c.fill();
     c.restore();
 
@@ -1204,7 +1211,11 @@
       var k = Math.min(size / art.w, size / art.h);
       artW = art.w * k;
       artH = art.h * k;
+      // 环境色描边：让贴图边缘吃进隧道的光，不再像一张贴纸浮在画面上
+      c.save();
+      if (th.rim) { c.shadowColor = th.rim; c.shadowBlur = Math.max(3, artW * 0.085); }
       c.drawImage(art.cv, p.x - artW / 2, p.y - artH, artW, artH);
+      c.restore();
     } else {
       // 木箱兜底
       artW = size * 0.9;
@@ -1322,12 +1333,20 @@
     var squash = squashPulse * squashPulse * 0.20;
     var heroH = this.H * 0.252;   // 受限于「地平线到脚下只有 37% 画面高」，28% 会挡死中间道
 
-    // 影子：跳得越高越淡越小
+    // 影子：跳得越高越淡越小。用径向渐变做柔边，纯色椭圆会像一块贴上去的黑斑
+    var shR = this.W * 0.105 * (1 - jumpOff / (this.H * 0.62));
+    var shRy = Math.max(2, 8 * (1 - jumpOff / (this.H * 0.62)));
+    var shA = Math.max(0.08, 0.42 - (jumpOff / (this.H * 0.5)) * 0.28);
     c.save();
-    c.globalAlpha = Math.max(0.10, 0.38 - (jumpOff / (this.H * 0.5)) * 0.24);
-    c.fillStyle = '#000';
+    c.translate(x, this.baseY + 5);
+    c.scale(1, shRy / Math.max(shR, 0.001));
+    var shg = c.createRadialGradient(0, 0, 0, 0, 0, shR);
+    shg.addColorStop(0, 'rgba(0,0,0,' + shA + ')');
+    shg.addColorStop(0.55, 'rgba(0,0,0,' + (shA * 0.45) + ')');
+    shg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = shg;
     c.beginPath();
-    c.ellipse(x, this.baseY + 5, this.W * 0.105 * (1 - jumpOff / (this.H * 0.62)), 7, 0, 0, Math.PI * 2);
+    c.arc(0, 0, shR, 0, Math.PI * 2);
     c.fill();
     c.restore();
 
@@ -1401,6 +1420,11 @@
     //   hero_slide 实为「直立腾空屈腿」，是跳跃滞空帧；
     //   hero_jump  实为「身体水平前扑」，是俯冲滑铲姿。
     // 按语义用，不按文件名用。
+    // 整段包一层环境色描边，让角色边缘吃进隧道光，不再像贴纸浮在画面上
+    var hth = (this.level && this.level.theme) || {};
+    c.save();
+    if (hth.rim) { c.shadowColor = hth.rim; c.shadowBlur = heroH * 0.042; }
+
     var stillKey = this.artSlide ? 'hero_jump' : (this.artJump ? 'hero_slide' : null);
     var painted = !stillKey && drawRunFrame(c, this.runPhase, heroH);
     if (!painted) {
@@ -1417,6 +1441,7 @@
         this.drawHeroShape(c, heroH, this.artJump, this.artSlide);
       }
     }
+    c.restore();   // 关闭环境光描边
     c.restore();
   };
 

@@ -25,6 +25,12 @@
     --r-lg: 20px;
     --r-md: 14px;
     --r-sm: 10px;
+    /* 磨砂玻璃：高通透深色 + 精密微边框，替代原来的厚重实线框 */
+    --glass: rgba(15, 23, 42, 0.72);
+    --glass-2: rgba(15, 23, 42, 0.58);
+    --glass-line: rgba(255, 255, 255, 0.12);
+    --glass-blur: blur(16px);
+    --glass-shadow: 0 10px 34px rgba(0, 0, 0, 0.42);
   }
 
   * {
@@ -55,7 +61,11 @@
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    background: radial-gradient(120% 80% at 50% 0%, #16303d 0%, #08111a 62%);
+    /* 低暗度写实地铁场景垫底：玻璃卡片才有东西可透，不然磨砂毫无意义 */
+    background:
+      linear-gradient(rgba(8,17,26,0.80), rgba(8,17,26,0.93)),
+      url('assets/bg_station.webp') center top / cover no-repeat,
+      radial-gradient(120% 80% at 50% 0%, #16303d 0%, #08111a 62%);
     overflow: hidden;
   }
 
@@ -66,8 +76,10 @@
     align-items: center;
     gap: 8px;
     padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
-    background: rgba(6,14,20,0.86);
-    border-bottom: 1px solid var(--line);
+    background: var(--glass-2);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border-bottom: 1px solid rgba(255,255,255,0.07);
     z-index: 30;
   }
 
@@ -196,8 +208,19 @@
   }
 
   .phonics { font-family: "Trebuchet MS", "Segoe UI", sans-serif; font-weight: 900; }
-  .ch-v { color: var(--vowel); }
-  .ch-c { color: var(--consonant); }
+  /* 字母胶囊：元音珊瑚红（红字淡红底），辅音深海蓝（浅色胶囊底，深色背景上才读得清） */
+  .ch-v, .ch-c {
+    display: inline-block;
+    padding: 0.06em 0.13em;
+    margin: 0 0.02em;
+    border-radius: 0.22em;
+    line-height: 1.12;
+  }
+  .ch-v { color: #ff5a5f; background: rgba(255,90,95,0.15); }
+  .ch-c { color: #1e3a8a; background: rgba(253,250,243,0.9); }
+
+  /* 小标签本身是白底，胶囊底要拆掉，否则叠成两层 */
+  .lc-word .ch-v, .lc-word .ch-c { background: transparent; padding: 0; margin: 0; border-radius: 0; }
 
   /* 英文必须落在浅底上，深蓝辅音才读得清 */
   .plate {
@@ -237,9 +260,11 @@
     gap: 8px;
     padding: 7px 12px;
     border-radius: 999px;
-    background: rgba(10,24,32,0.96);
-    border: 2px solid var(--gold);
-    box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+    background: rgba(15,23,42,0.76);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.46);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.18s, transform 0.18s;
@@ -331,27 +356,19 @@
   .level-card {
     position: relative;
     text-align: left;
-    padding: 13px 15px;
+    padding: 16px 17px;
     border-radius: var(--r-lg);
-    border: 1px solid rgba(245,185,66,0.28);
-    background: linear-gradient(135deg, rgba(20,44,56,0.96), rgba(10,22,30,0.96));
+    border: 1px solid var(--glass-line);
+    background: var(--glass);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-shadow);
     color: var(--text);
     cursor: pointer;
     overflow: hidden;
   }
 
-  .level-card::after {
-    content: '';
-    position: absolute;
-    right: -30px;
-    top: -30px;
-    width: 110px;
-    height: 110px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(245,185,66,0.18), transparent 70%);
-  }
-
-  .level-card.locked { opacity: 0.55; border-color: var(--line); }
+  .level-card.locked { opacity: 0.5; border-color: rgba(255,255,255,0.07); }
 
   .lc-badge { font-size: 11px; color: var(--gold); font-weight: 800; letter-spacing: 1px; }
   .lc-name { font-size: 18px; font-weight: 900; margin-top: 2px; }
@@ -391,19 +408,26 @@
   }
 
   .load-card {
-    background: linear-gradient(160deg, #16303c, #0c1a22);
-    border: 2px solid rgba(255,255,255,0.09);
+    background: var(--glass);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-line);
     border-radius: var(--r-lg);
-    padding: 10px 8px 9px;
+    box-shadow: var(--glass-shadow);
+    padding: 12px 9px 10px;
     color: var(--text);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     cursor: pointer;
   }
 
-  .load-card.read { border-color: rgba(34,197,94,0.75); background: linear-gradient(160deg, #123a2c, #0b1f18); }
+  .load-card.read {
+    border-color: rgba(34,197,94,0.55);
+    background: rgba(16, 48, 38, 0.62);
+    box-shadow: 0 10px 30px rgba(16, 48, 38, 0.4);
+  }
   .load-img { width: 74px; height: 74px; border-radius: 14px; }
   .load-en { font-size: 26px; line-height: 1; }
   .load-zh { font-size: 12px; color: #b8ccd8; font-weight: 700; }
@@ -1042,9 +1066,9 @@
   </main>
 </div>
 
-<script src="js/levels.js?v=17"></script>
-<script src="js/audio.js?v=17"></script>
-<script src="js/engine.js?v=17"></script>
+<script src="js/levels.js?v=18"></script>
+<script src="js/audio.js?v=18"></script>
+<script src="js/engine.js?v=18"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

@@ -20,7 +20,7 @@ window.Sound = (function () {
   var step = 0;
   var nextNoteTime = 0;
   var bpm = 122;   // 史诗基调；决赛圈升到 138
-  var MUSIC_VOL = 0.30, MUSIC_DUCK = 0.10;   // 常态 30%，报单词时压到 10%
+  var MUSIC_VOL = 0.25, MUSIC_DUCK = 0.08;   // 三层音量：语音 100% > 音效 65% > BGM 25%，报词压到 8%
   var running = false;
 
   var unlocked = false;
@@ -44,7 +44,7 @@ window.Sound = (function () {
       musicGain.connect(master);
 
       sfxGain = ctx.createGain();
-      sfxGain.gain.value = 0.5;
+      sfxGain.gain.value = 0.65;      // 第二优先级：操作反馈音 65%
       sfxGain.connect(master);
 
       voiceGain = ctx.createGain();
@@ -411,7 +411,7 @@ window.Sound = (function () {
       var t2 = ctx.currentTime;
       musicGain.gain.cancelScheduledValues(t2);
       musicGain.gain.setValueAtTime(musicGain.gain.value, t2);
-      musicGain.gain.linearRampToValueAtTime(MUSIC_VOL, t2 + 0.32);
+      musicGain.gain.linearRampToValueAtTime(MUSIC_VOL, t2 + 0.20);
     }, Math.max(700, ms || 1000));
   }
 

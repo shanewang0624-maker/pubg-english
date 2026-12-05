@@ -40,7 +40,8 @@
       light: '#66e6d2',
       accent: '#f5b942',
       sleeper: 'rgba(150, 205, 200, 0.16)',
-      pillar: '#0e2229'
+      pillar: '#0e2229',
+      rim: 'rgba(102,230,210,0.32)'   // 贴图边缘环境光：荒岛冷蓝
     },
     train: {
       sky: ['#1a1208', '#2e2011', '#4a3418'],
@@ -50,7 +51,8 @@
       light: '#ffb95e',
       accent: '#ffcf6b',
       sleeper: 'rgba(230, 190, 120, 0.16)',
-      pillar: '#1a1309'
+      pillar: '#1a1309',
+      rim: 'rgba(255,185,94,0.32)'    // 车厢暖锈
     },
     vault: {
       sky: ['#1d0a0e', '#38131a', '#5a1b1d'],
@@ -60,7 +62,8 @@
       light: '#ff6b5e',
       accent: '#ffd166',
       sleeper: 'rgba(240, 150, 130, 0.15)',
-      pillar: '#1d0a0d'
+      pillar: '#1d0a0d',
+      rim: 'rgba(255,107,94,0.32)'    // 金库琥珀红
     }
   };
 
