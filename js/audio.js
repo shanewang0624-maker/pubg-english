@@ -329,6 +329,21 @@ window.Sound = (function () {
       noiseBurst(0.32, 2600, 400, 0.22, 'lowpass');
       tone(420, 0.3, 'square', 0.1, 180);
     },
+    /* 金币：两声短促金属，第二声高八度 */
+    coin: function () {
+      if (!ensureCtx()) return;
+      var t = ctx.currentTime;
+      [0, 0.055].forEach(function (d, i) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(i ? 2650 : 1790, t + d);
+        g.gain.setValueAtTime(0.0001, t + d);
+        g.gain.exponentialRampToValueAtTime(0.115, t + d + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.16);
+        o.connect(g); g.connect(sfxGain);
+        o.start(t + d); o.stop(t + d + 0.18);
+      });
+    },
     /* 开屏切入用的次低频重击：120Hz 快速下潜到 32Hz + 一层低频噪声冲击 */
     subDrop: function () {
       if (!ensureCtx()) return;

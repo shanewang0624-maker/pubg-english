@@ -406,6 +406,8 @@
     this.backpack = [];
     this.particles = [];
     this.flyers = [];
+    this.pickups = [];   // 沿途金币：{lane(-1..1), z, h(高度档), spin}
+    this.textFx = [];    // "+10" 浮字
     this.shake = 0;
     this.finished = false;
     // 世界累计推进量：与物体用的是同一个 dz，背景/枕木/流光全部挂在它上面，
@@ -553,6 +555,8 @@
 
     var self = this;
     setTimeout(function () { if (!self.dead) S.speak(ask.en, 0.96); }, 140);
+
+    this.spawnCoinRun();
   };
 
   Parkour.prototype.pass = function (obj) {
@@ -768,6 +772,11 @@
     for (var k = 0; k < this.objects.length; k++) {
       if (!this.objects[k].resolved) this.objects[k].z -= dz;
     }
+    // 金币吃同一个 dz —— 和枕木、流光、木箱严格同速，不会自己漂
+    for (var ci = 0; ci < this.pickups.length; ci++) {
+      if (!this.pickups[ci].got) this.pickups[ci].z -= dz;
+      this.pickups[ci].spin += dt * 5.4;
+    }
 
     // 终点信号烟
     if (this.waveIndex >= this.plan.length && this.objects.filter(function (o) { return !o.resolved; }).length === 0) {
@@ -783,6 +792,7 @@
     }
 
     this.resolveAt();
+    this.collectPickups(dt);
 
     // 下一波
     if (this.objects.every(function (o) { return o.resolved; })) {
@@ -886,6 +896,8 @@
     this.drawBackdrop(c, W, H);
     this.drawTrack(c, W, H);
 
+    this.drawPickups(c);
+
     // 物体：远的先画
     var list = this.objects.slice().sort(function (a, b) { return b.z - a.z; });
     list.forEach(function (o) { self.drawObject(c, o); });
@@ -918,9 +930,157 @@
       c.globalAlpha = 1;
     });
 
+    this.drawTextFx(c);
     if (this.finished) this.drawEvac(c, W, H);
 
     c.restore();
+  };
+
+  /* ------------------------------------------------ 沿途金币串
+   * 和木箱共用 project(z) 与同一个 dz：位置、大小、速度全部一致。
+   * h 是高度档：0 贴地（谁都能收）、1 高空（要跳）、-1 低空（要滑铲）。 */
+
+  Parkour.prototype.spawnCoinRun = function () {
+    var startLane = this.heroLane - 1;            // 转成 -1/0/1
+    var kind = Math.random();
+    var n = 7 + Math.floor(Math.random() * 3);
+    var target = startLane;
+    if (kind >= 0.34 && kind < 0.66) {
+      // 引导切道的斜串：从当前道滑向相邻道，自然把孩子往目标道上带
+      if (startLane === -1) target = 1;
+      else if (startLane === 0) target = Math.random() < 0.5 ? -1 : 1;
+      else target = -1;
+    }
+
+    for (var i = 0; i < n; i++) {
+      var t = n > 1 ? i / (n - 1) : 0;
+      var lane = startLane, h = 0;
+      if (kind < 0.34) {
+        lane = startLane;                                   // 直线串
+      } else if (kind < 0.66) {
+        lane = Math.round(startLane + (target - startLane) * t);   // 斜串取整成轨道
+        if (lane < -1) lane = -1; else if (lane > 1) lane = 1;
+      } else if (kind < 0.83) {
+        lane = startLane; h = Math.sin(t * Math.PI);        // 高空弧线，顶点起跳才够得着
+      } else {
+        lane = startLane; h = -1;                           // 低空直线，滑铲收
+      }
+      this.pickups.push({
+        lane: lane, z: 1.06 - t * 0.66, h: h,
+        spin: Math.random() * Math.PI, got: false, gotT: 0
+      });
+    }
+  };
+
+  Parkour.prototype.collectPickups = function (dt) {
+    var airborne = this.jumpT >= 0 || this.airGrace > 0;
+    var sliding = this.slideT >= 0;
+    var picked = 0;
+
+    for (var i = 0; i < this.pickups.length; i++) {
+      var p = this.pickups[i];
+      if (p.got) { p.gotT += dt; continue; }
+      if (p.z > 0.07 || p.z < -0.25) continue;
+      if (p.lane !== this.heroLane - 1) continue;
+      if (p.h > 0.35 && !airborne) continue;
+      if (p.h < -0.5 && !sliding) continue;
+
+      p.got = true;
+      p.gotT = 0;
+      picked++;
+      this.coins += 10;
+      state.runCoins = this.coins;
+
+      var pr = this.project(p.z, p.lane);
+      var lift = p.h > 0 ? pr.s * 78 * p.h : (p.h < 0 ? pr.s * 12 : pr.s * 30);
+      this.textFx.push({ x: pr.x, y: pr.y - lift - pr.s * 16, t: 0 });
+    }
+
+    if (picked > 0) { S.sfx.coin(); setHud('跑酷'); }
+
+    this.pickups = this.pickups.filter(function (q) {
+      return q.z > -0.55 && !(q.got && q.gotT > 0.45);
+    });
+  };
+
+  Parkour.prototype.drawPickups = function (c) {
+    var arr = this.pickups.slice().sort(function (a, b) { return b.z - a.z; });
+    for (var i = 0; i < arr.length; i++) {
+      var p = arr[i];
+      if (p.z < -0.06) continue;
+
+      var pr = this.project(p.z, p.lane);
+      var s = pr.s;
+      var lift = p.h > 0 ? s * 78 * p.h : (p.h < 0 ? s * 12 : s * 30);
+      var x = pr.x, baseY = pr.y;
+      var y = baseY - lift;
+      var r = Math.max(2.6, s * 15);
+      var alpha = 1;
+
+      if (p.got) {
+        var k = Math.min(1, p.gotT / 0.42);
+        y -= k * 44 * s;
+        r *= 1 - k * 0.7;
+        alpha = 1 - k;
+      }
+
+      // 接地阴影：和木箱同一套画法，随 z 缩放
+      if (!p.got) {
+        c.save();
+        c.globalAlpha = Math.min(1, 0.36 * s + 0.04);
+        c.fillStyle = '#000';
+        c.beginPath();
+        c.ellipse(baseY, baseY + s * 2, r * 0.78, Math.max(1, r * 0.22), 0, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
+
+      // 金币本体：横向宽度随 spin 收缩，像在转
+      var wr = 0.22 + Math.abs(Math.cos(p.spin)) * 0.78;
+      c.save();
+      c.globalAlpha = alpha;
+      c.translate(x, y);
+      var g = c.createLinearGradient(-r, -r, r, r);
+      g.addColorStop(0, '#fff3c4');
+      g.addColorStop(0.45, '#f5c445');
+      g.addColorStop(1, '#b0781a');
+      c.fillStyle = g;
+      c.beginPath();
+      c.ellipse(0, 0, r * wr, r, 0, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = 'rgba(255,243,196,0.85)';
+      c.lineWidth = Math.max(0.5, r * 0.13);
+      c.stroke();
+      // 高光点
+      if (r > 5) {
+        c.globalAlpha = alpha * 0.7;
+        c.fillStyle = 'rgba(255,255,240,0.9)';
+        c.beginPath();
+        c.ellipse(-r * wr * 0.32, -r * 0.34, r * 0.18, r * 0.26, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    }
+  };
+
+  Parkour.prototype.drawTextFx = function (c) {
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    for (var i = 0; i < this.textFx.length; i++) {
+      var f = this.textFx[i];
+      var k = Math.min(1, f.t / 0.75);
+      c.globalAlpha = 1 - k * k;
+      c.font = '900 ' + Math.round(13 + k * 3) + 'px "Trebuchet MS", sans-serif';
+      c.fillStyle = '#ffe08a';
+      c.strokeStyle = 'rgba(60,30,0,0.55)';
+      c.lineWidth = 3;
+      c.strokeText('+10', f.x, f.y - k * 34);
+      c.fillText('+10', f.x, f.y - k * 34);
+    }
+    c.restore();
+    for (i = 0; i < this.textFx.length; i++) this.textFx[i].t += 0.016;
+    this.textFx = this.textFx.filter(function (f) { return f.t < 0.8; });
   };
 
   Parkour.prototype.drawBackdrop = function (c, W, H) {
@@ -1364,7 +1524,7 @@
     var y = this.baseY - jumpOff;
     var squashPulse = Math.max(this.takeoffSquash, this.landSquash);
     var squash = squashPulse * squashPulse * 0.20;
-    var heroH = this.H * 0.270;   // 24%~30% 区间中值，近景角色要够有存在感
+    var heroH = this.H * 0.315;   // 30%~35%，近景冲刺感
 
     // 影子：跳得越高越淡越小。用径向渐变做柔边，纯色椭圆会像一块贴上去的黑斑
     var shR = this.W * 0.105 * (1 - jumpOff / (this.H * 0.62));
