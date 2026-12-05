@@ -147,7 +147,17 @@
     overscroll-behavior: contain;
   }
 
-  .screen.active { display: flex; }
+  .screen.active {
+    display: flex;
+    animation: screenIn .24s ease-out both;
+  }
+  @keyframes screenIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: none; }
+  }
+  /* 跑酷屏带 canvas 手势，只淡入不位移，避免坐标漂移 */
+  #screen-parkour.active { animation: screenFade .20s ease-out both; }
+  @keyframes screenFade { from { opacity: 0; } to { opacity: 1; } }
   .screen.no-scroll { overflow: hidden; }
 
   /* ---------------------------------------------------------- 通用组件 */
@@ -980,9 +990,9 @@
   </main>
 </div>
 
-<script src="js/levels.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/engine.js"></script>
+<script src="js/levels.js?v=4"></script>
+<script src="js/audio.js?v=4"></script>
+<script src="js/engine.js?v=4"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

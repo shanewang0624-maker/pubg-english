@@ -14,6 +14,14 @@
   function $(id) { return document.getElementById(id); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function lerp(a, b, t) { return a + (b - a) * t; }
+  /* 缓动：跳跃弧线用「蹬地快 → 顶点滞空 → 下落加速」，比 sin 抛物线更像真人 */
+  function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+  function easeInCubic(t) { return t * t * t; }
+  function easeInOutSine(t) { return -(Math.cos(Math.PI * t) - 1) / 2; }
+  /* 帧率无关的指数逼近：dt 变化时过渡时长一致 */
+  function approach(cur, target, dt, speed) {
+    return cur + (target - cur) * (1 - Math.exp(-dt * speed));
+  }
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
   function shuffle(arr) {
@@ -348,10 +356,20 @@
     this.heroLane = 1;
     this.heroX = 0;
     this.heroTilt = 0;
-    this.jumpT = -1;
+    this.jumpT = -1;      // 判定用时间轴，不动
     this.airGrace = 0;
-    this.slideT = -1;
+    this.slideT = -1;     // 判定用时间轴，不动
     this.runPhase = 0;
+    /* 渲染用连续姿态：判定看上面的布尔，画面看这三个 0..1 的权重 */
+    this.poseJump = 0;
+    this.poseSlide = 0;
+    this.landSquash = 0;
+    this.takeoffSquash = 0;
+    // 当前实际显示的姿态贴图。不叠画两张图，避免半透明鬼影
+    this.artJump = false;
+    this.artSlide = false;
+    this.bufferAct = null;
+    this.bufferT = 0;
 
     this.objects = [];
     this.plan = [];
@@ -624,9 +642,15 @@
       return;
     }
 
+    /* --- 动作时间轴：判定逻辑保持原样 --- */
     if (this.jumpT >= 0) {
       this.jumpT += dt / 0.70;
-      if (this.jumpT >= 1) { this.jumpT = -1; this.airGrace = 0.34; S.sfx.land(); }
+      if (this.jumpT >= 1) {
+        this.jumpT = -1;
+        this.airGrace = 0.34;
+        this.landSquash = 1;
+        S.sfx.land();
+      }
     } else if (this.airGrace > 0) {
       this.airGrace -= dt;
     }
@@ -635,12 +659,38 @@
       if (this.slideT >= 1) this.slideT = -1;
     }
 
-    this.runPhase += dt * 9;
+    /* --- 渲染姿态：连续缓动，消灭所有硬切 --- */
+    // 起跳/下铲快，落地/起身略慢，手感更自然
+    var jumpTarget = this.jumpT >= 0 ? 1 : 0;
+    var slideTarget = this.slideT >= 0 ? 1 : 0;
+    this.poseJump = approach(this.poseJump, jumpTarget, dt, jumpTarget ? 24 : 13);
+    this.poseSlide = approach(this.poseSlide, slideTarget, dt, slideTarget ? 22 : 15);
+    if (this.landSquash > 0) this.landSquash = Math.max(0, this.landSquash - dt * 7);
+    if (this.takeoffSquash > 0) this.takeoffSquash = Math.max(0, this.takeoffSquash - dt * 8);
 
+    // 输入缓冲：动作快结束时按键不会吞，落地/起身后立刻接上
+    if (this.bufferT > 0) {
+      this.bufferT -= dt;
+      if (this.jumpT < 0 && this.slideT < 0 && this.bufferAct) {
+        var act = this.bufferAct;
+        this.bufferAct = null;
+        this.bufferT = 0;
+        if (act === 'jump') pkJump();
+        else if (act === 'slide') pkSlide();
+      } else if (this.bufferT <= 0) {
+        this.bufferAct = null;
+      }
+    }
+
+    // 5Hz 帧步：原来 9Hz 硬翻页看着像抖，降到 5Hz 并靠身体起伏掩护切换
+    this.runPhase += dt * 5;
+
+    // 切道：指数逼近 + 身体先倾后跟，帧率无关
     var targetX = (this.heroLane - 1) * this.laneW;
-    var before = this.heroX;
-    this.heroX = lerp(this.heroX, targetX, Math.min(1, dt * 12));
-    this.heroTilt = clamp((this.heroX - before) * 0.03, -0.35, 0.35);
+    this.heroX = approach(this.heroX, targetX, dt, 13);
+    var laneErr = (targetX - this.heroX) / this.laneW;
+    var tiltTarget = clamp(-laneErr * 0.30, -0.30, 0.30);
+    this.heroTilt = approach(this.heroTilt, tiltTarget, dt, 11);
 
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 26);
     this.updateParticles(dt);
@@ -1124,36 +1174,59 @@
 
   Parkour.prototype.drawHero = function (c) {
     var x = this.cx + this.heroX;
-    var jumpOff = this.jumpT >= 0 ? Math.sin(Math.PI * this.jumpT) * this.H * 0.16 : 0;
+    var jp = this.jumpT;
+    var pj = clamp(this.poseJump, 0, 1);
+    var ps = clamp(this.poseSlide, 0, 1);
+
+    /* 分段跳跃弧线：蹬地快 → 顶点滞空 → 下落加速（比 sin 抛物线更像真人） */
+    var arc = 0;
+    if (jp >= 0) {
+      if (jp < 0.20) arc = easeOutCubic(jp / 0.20) * 0.28;
+      else if (jp < 0.58) arc = 0.28 + easeInOutSine((jp - 0.20) / 0.38) * 0.72;
+      else arc = 1 - easeInCubic((jp - 0.58) / 0.42);
+    }
+    var jumpOff = arc * this.H * 0.16;
     var y = this.baseY - jumpOff;
-    var sliding = this.slideT >= 0;
+    var squashPulse = Math.max(this.takeoffSquash, this.landSquash);
+    var squash = squashPulse * squashPulse * 0.14;
     var heroH = this.H * 0.235;
 
-    // 影子
+    // 影子：跳得越高越淡越小
     c.save();
-    c.globalAlpha = Math.max(0.12, 0.38 - (jumpOff / (this.H * 0.5)) * 0.22);
+    c.globalAlpha = Math.max(0.10, 0.38 - (jumpOff / (this.H * 0.5)) * 0.24);
     c.fillStyle = '#000';
     c.beginPath();
-    c.ellipse(x, this.baseY + 5, this.W * 0.085 * (1 - jumpOff / (this.H * 0.6)), 7, 0, 0, Math.PI * 2);
+    c.ellipse(x, this.baseY + 5, this.W * 0.085 * (1 - jumpOff / (this.H * 0.62)), 7, 0, 0, Math.PI * 2);
     c.fill();
     c.restore();
 
-    var frame = (Math.floor(this.runPhase) % 2 === 0) ? 'hero_run1' : 'hero_run2';
-    var key = this.jumpT >= 0 ? 'hero_jump' : (sliding ? 'hero_slide' : frame);
-    var sp = img(key);
-    var t = sp ? trim(sp, key) : null;
+    /* 姿态滞回切换：一帧只画一张图，杜绝叠画鬼影；换姿态的瞬间压低身体做掩护 */
+    if (pj > 0.38) this.artJump = true;
+    else if (pj < 0.16) this.artJump = false;
+    if (ps > 0.38) this.artSlide = true;
+    else if (ps < 0.16) this.artSlide = false;
+
+    // 跑步起伏 + 轻微摇摆：帧步切换落在起伏极值（此处速度最慢，切换最不易察觉）
+    var runW = Math.max(0, 1 - pj - ps);
+    var bob = Math.cos(this.runPhase * Math.PI) * heroH * 0.026 * runW;
+    var sway = Math.sin(this.runPhase * Math.PI) * 0.020 * runW;
 
     c.save();
-    c.translate(x, y);
-    c.rotate(this.heroTilt + (sliding ? -0.18 : 0));
+    c.translate(x, y + bob);
+    c.rotate(this.heroTilt - ps * 0.18 + sway);   // 滑铲前倾 / 跑步摇摆连续过渡
+    c.scale(1, 1 - squash);                 // 起跳蓄力 / 落地压缩连续回弹
 
+    var frame = (Math.floor(this.runPhase) % 2 === 0) ? 'hero_run1' : 'hero_run2';
+    var key = this.artSlide ? 'hero_slide' : (this.artJump ? 'hero_jump' : frame);
+    var sp = img(key);
+    var t = sp ? trim(sp, key) : null;
     if (t) {
-      var hh = heroH * (sliding ? 0.72 : 1);
+      // 滑铲高度随 ps 从站立平滑压到 0.72 倍，不再瞬间变矮
+      var hh = heroH * (this.artSlide ? 1 - ps * 0.28 : 1);
       var ww = hh * t.w / t.h;
       c.drawImage(t.cv, -ww / 2, -hh, ww, hh);
     } else {
-      c.scale(1, sliding ? 0.55 : 1);
-      this.drawHeroShape(c, heroH, this.jumpT >= 0, sliding);
+      this.drawHeroShape(c, heroH, this.artJump, this.artSlide);
     }
     c.restore();
   };
@@ -1309,14 +1382,24 @@
   }
 
   function pkJump() {
-    if (!pk || pk.jumpT >= 0 || pk.slideT >= 0) return;
+    if (!pk) return;
+    if (pk.jumpT >= 0 || pk.slideT >= 0) {
+      // 动作快结束时按键不吞，落地/起身后立刻接上
+      if (pk.jumpT >= 0.78 || pk.slideT >= 0.72) { pk.bufferAct = 'jump'; pk.bufferT = 0.30; }
+      return;
+    }
     pk.jumpT = 0;
     pk.airGrace = 0;
+    pk.takeoffSquash = 1;
     S.sfx.jump();
   }
 
   function pkSlide() {
-    if (!pk || pk.slideT >= 0 || pk.jumpT >= 0) return;
+    if (!pk) return;
+    if (pk.slideT >= 0 || pk.jumpT >= 0) {
+      if (pk.slideT >= 0.72 || pk.jumpT >= 0.78) { pk.bufferAct = 'slide'; pk.bufferT = 0.30; }
+      return;
+    }
     pk.slideT = 0;
     S.sfx.whoosh();
   }
