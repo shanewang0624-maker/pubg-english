@@ -85,7 +85,7 @@
 
   var IMG = {};
   var assetsReady = false;
-  var ASSET_VER = '3';   // 素材版本号，改图后 +1 让微信不吃旧缓存
+  var ASSET_VER = '4';   // 素材版本号，改图后 +1 让微信不吃旧缓存
 
   function loadAssets(done) {
     var total = ASSET_LIST.length, settled = 0, called = false;
@@ -649,6 +649,7 @@
         this.jumpT = -1;
         this.airGrace = 0.34;
         this.landSquash = 1;
+        this.artJump = false;   // 落地瞬间切回跑姿，屈膝压缩掩盖切换
         S.sfx.land();
       }
     } else if (this.airGrace > 0) {
@@ -665,7 +666,7 @@
     var slideTarget = this.slideT >= 0 ? 1 : 0;
     this.poseJump = approach(this.poseJump, jumpTarget, dt, jumpTarget ? 24 : 13);
     this.poseSlide = approach(this.poseSlide, slideTarget, dt, slideTarget ? 22 : 15);
-    if (this.landSquash > 0) this.landSquash = Math.max(0, this.landSquash - dt * 7);
+    if (this.landSquash > 0) this.landSquash = Math.max(0, this.landSquash - dt * 4.5);
     if (this.takeoffSquash > 0) this.takeoffSquash = Math.max(0, this.takeoffSquash - dt * 8);
 
     // 输入缓冲：动作快结束时按键不会吞，落地/起身后立刻接上
@@ -682,8 +683,8 @@
       }
     }
 
-    // 5Hz 帧步：原来 9Hz 硬翻页看着像抖，降到 5Hz 并靠身体起伏掩护切换
-    this.runPhase += dt * 5;
+    // 8Hz 帧步：两帧立绘交替 + 连续形变，快而不抖（9Hz 纯硬切才像抖）
+    this.runPhase += dt * 8;
 
     // 切道：指数逼近 + 身体先倾后跟，帧率无关
     var targetX = (this.heroLane - 1) * this.laneW;
@@ -887,6 +888,22 @@
       g2.addColorStop(1, 'rgba(5,12,17,0.72)');
       c.fillStyle = g2;
       c.fillRect(0, H * 0.58, W, H * 0.42);
+
+      // 实拍图上叠加向前流动的枕木：物体间隔期间画面也一直在跑
+      var hy = this.horizonY, by = H;
+      var flow = (performance.now() / 1000 * 1.7) % 1;
+      c.save();
+      c.globalAlpha = 0.11;
+      c.fillStyle = th.rail;
+      for (var q = 0; q < 14; q++) {
+        var z = ((q + 1 - flow) % 14) / 14;
+        if (z < 0.04) continue;
+        var pp = 1 / (1 + z * 2.4);
+        var yy = hy + (by - hy) * pp;
+        var hw = this.laneW * 1.45 * pp;
+        c.fillRect(this.cx - hw, yy, hw * 2, Math.max(1, 5 * pp));
+      }
+      c.restore();
       return;
     }
 
@@ -1188,7 +1205,7 @@
     var jumpOff = arc * this.H * 0.16;
     var y = this.baseY - jumpOff;
     var squashPulse = Math.max(this.takeoffSquash, this.landSquash);
-    var squash = squashPulse * squashPulse * 0.14;
+    var squash = squashPulse * squashPulse * 0.20;
     var heroH = this.H * 0.235;
 
     // 影子：跳得越高越淡越小
@@ -1200,31 +1217,88 @@
     c.fill();
     c.restore();
 
-    /* 姿态滞回切换：一帧只画一张图，杜绝叠画鬼影；换姿态的瞬间压低身体做掩护 */
-    if (pj > 0.38) this.artJump = true;
-    else if (pj < 0.16) this.artJump = false;
+    /* 姿态滞回切换：一帧只画一张图，杜绝叠画鬼影 */
+    if (jp >= 0) { if (pj > 0.38) this.artJump = true; }
+    else this.artJump = false;               // 落地即切跑姿，和 landSquash 同帧
     if (ps > 0.38) this.artSlide = true;
     else if (ps < 0.16) this.artSlide = false;
 
-    // 跑步起伏 + 轻微摇摆：帧步切换落在起伏极值（此处速度最慢，切换最不易察觉）
+    /* ---- 程序化形变：素材只有 4 张静态立绘，靠形变让每一帧都在动 ---- */
     var runW = Math.max(0, 1 - pj - ps);
-    var bob = Math.cos(this.runPhase * Math.PI) * heroH * 0.026 * runW;
-    var sway = Math.sin(this.runPhase * Math.PI) * 0.020 * runW;
+    var pr = this.runPhase * Math.PI;
+    var stride = Math.sin(pr);                 // 迈步相位
+    var impact = Math.cos(pr * 2);             // 落脚冲击相位
+
+    // 跑步：起伏 + 头脚错开（剪切）+ 压缩拉伸 + 摇摆。幅度要够大才看得出在跑
+    var bob = impact * heroH * 0.055 * runW;
+    var shear = stride * 0.05 * runW;   // 整体剪切调小，迈步交给下半身独立摆动
+    var sway = stride * 0.055 * runW;
+    var runSY = 1 + impact * 0.10 * runW;
+    var runSX = 1 - impact * 0.05 * runW;
+
+    // 跳跃四段：蹬地压缩 → 上升拉伸 → 顶点舒展 → 下落收身，一张图全程变形
+    var jumpSY = 1, jumpSX = 1, jumpRot = 0;
+    if (jp >= 0) {
+      if (jp < 0.16) {
+        var t = jp / 0.16;
+        jumpSY = lerp(0.84, 1.16, easeOutCubic(t));
+        jumpSX = lerp(1.12, 0.94, t);
+        jumpRot = lerp(-0.12, 0.07, t);
+      } else if (jp < 0.50) {
+        var t = (jp - 0.16) / 0.34;
+        jumpSY = lerp(1.16, 1.0, easeInOutSine(t));
+        jumpSX = lerp(0.94, 1.03, t);
+        jumpRot = lerp(0.07, 0.015, t);
+      } else if (jp < 0.80) {
+        var t = (jp - 0.50) / 0.30;
+        jumpSY = lerp(1.0, 1.07, t);
+        jumpSX = lerp(1.03, 0.98, t);
+        jumpRot = lerp(0.015, -0.11, easeInCubic(t));
+      } else {
+        var t = (jp - 0.80) / 0.20;
+        jumpSY = lerp(1.07, 0.86, easeInCubic(t));
+        jumpSX = lerp(0.98, 1.10, t);
+        jumpRot = lerp(-0.11, -0.03, t);
+      }
+    }
+
+    // 滑铲：贴地滑行的轻微颠簸
+    var slideBump = ps * Math.sin(this.runPhase * 4) * heroH * 0.012;
+
+    var sx = runSX * jumpSX;
+    var sy = runSY * jumpSY * (1 - squash) * (1 - ps * 0.28);
+    var rot = this.heroTilt - ps * 0.18 + sway + jumpRot;
 
     c.save();
-    c.translate(x, y + bob);
-    c.rotate(this.heroTilt - ps * 0.18 + sway);   // 滑铲前倾 / 跑步摇摆连续过渡
-    c.scale(1, 1 - squash);                 // 起跳蓄力 / 落地压缩连续回弹
+    c.translate(x, y + bob + slideBump);
+    c.rotate(rot);
+    c.transform(1, 0, shear, 1, 0, 0);   // 剪切：头脚错开，产生迈步感
+    c.scale(sx, sy);
 
     var frame = (Math.floor(this.runPhase) % 2 === 0) ? 'hero_run1' : 'hero_run2';
     var key = this.artSlide ? 'hero_slide' : (this.artJump ? 'hero_jump' : frame);
     var sp = img(key);
     var t = sp ? trim(sp, key) : null;
     if (t) {
-      // 滑铲高度随 ps 从站立平滑压到 0.72 倍，不再瞬间变矮
-      var hh = heroH * (this.artSlide ? 1 - ps * 0.28 : 1);
+      var hh = heroH;
       var ww = hh * t.w / t.h;
-      c.drawImage(t.cv, -ww / 2, -hh, ww, hh);
+      if (!this.artJump && !this.artSlide && runW > 0.1) {
+        /* 跑步：把立绘从腰部切开，下半身绕腰独立摆动 —— 静态贴图也能跑起来 */
+        var split = Math.round(t.h * 0.55);
+        var ov = Math.max(2, Math.round(t.h * 0.025));   // 重叠几像素，防接缝露底
+        var legH = hh * (t.h - split) / t.h;
+        var waistY = -legH;
+        c.drawImage(t.cv, 0, 0, t.w, split + ov,
+                    -ww / 2, -hh, ww, hh * (split + ov) / t.h);
+        c.save();
+        c.translate(0, waistY);
+        c.rotate(stride * 0.22 * runW);
+        c.drawImage(t.cv, 0, split - ov, t.w, t.h - split + ov,
+                    -ww / 2, 0, ww, legH + hh * ov / t.h);
+        c.restore();
+      } else {
+        c.drawImage(t.cv, -ww / 2, -hh, ww, hh);
+      }
     } else {
       this.drawHeroShape(c, heroH, this.artJump, this.artSlide);
     }
