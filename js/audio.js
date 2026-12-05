@@ -19,8 +19,8 @@ window.Sound = (function () {
   var musicTimer = null;
   var step = 0;
   var nextNoteTime = 0;
-  var bpm = 122;   // 史诗基调；决赛圈升到 138
-  var MUSIC_VOL = 0.25, MUSIC_DUCK = 0.08;   // 三层音量：语音 100% > 音效 65% > BGM 25%，报词压到 8%
+  var bpm = 126;   // 大厅/跑酷行军节奏；决赛圈升到 138
+  var MUSIC_VOL = 0.25, MUSIC_DUCK = 0.10;   // 三层音量：语音 100% > 音效 65% > BGM 25%，报词压到 10%
   var running = false;
 
   var unlocked = false;
@@ -272,7 +272,7 @@ window.Sound = (function () {
 
   /* 冲刺 / 决赛圈加速 */
   function setEnergy(high) {
-    bpm = high ? 138 : 122;   // 决赛圈开镜提速，肾上腺素
+    bpm = high ? 138 : 126;   // 决赛圈开镜提速，肾上腺素
   }
 
   /* ------------------------------------------------------------------ 层 2 音效 */
@@ -328,6 +328,21 @@ window.Sound = (function () {
     shield: function () {
       noiseBurst(0.32, 2600, 400, 0.22, 'lowpass');
       tone(420, 0.3, 'square', 0.1, 180);
+    },
+    /* 开屏切入用的次低频重击：120Hz 快速下潜到 32Hz + 一层低频噪声冲击 */
+    subDrop: function () {
+      if (!ensureCtx()) return;
+      var t = ctx.currentTime;
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(120, t);
+      o.frequency.exponentialRampToValueAtTime(31, t + 0.55);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.62, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+      o.connect(g); g.connect(sfxGain);
+      o.start(t); o.stop(t + 0.95);
+      noiseBurst(0.26, 780, 55, 0.34, 'lowpass');
     },
     error: function () { tone(180, 0.2, 'sawtooth', 0.12, 120); },
     upgrade: function () {
@@ -411,7 +426,7 @@ window.Sound = (function () {
       var t2 = ctx.currentTime;
       musicGain.gain.cancelScheduledValues(t2);
       musicGain.gain.setValueAtTime(musicGain.gain.value, t2);
-      musicGain.gain.linearRampToValueAtTime(MUSIC_VOL, t2 + 0.20);
+      musicGain.gain.linearRampToValueAtTime(MUSIC_VOL, t2 + 0.50);
     }, Math.max(700, ms || 1000));
   }
 

@@ -714,6 +714,141 @@
     75% { transform: translateX(7px); }
   }
 
+  /* ---------------------------------------------------------- 开屏封面 */
+  #screen-splash {
+    position: fixed;
+    inset: 0;
+    z-index: 95;
+    padding: 0;
+    overflow: hidden;
+    background: #05090d;
+    animation: none !important;   /* 不要 screenIn 的位移，封面要钉死 */
+    transition: opacity .55s ease;
+  }
+
+  #screen-splash.out { opacity: 0; pointer-events: none; }
+
+  .splash-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+  }
+
+  /* 上下压暗，让按钮区域和标题读得清 */
+  .splash-veil {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg,
+      rgba(4,10,14,0.30) 0%,
+      rgba(4,10,14,0) 26%,
+      rgba(4,10,14,0.20) 56%,
+      rgba(4,10,14,0.80) 80%,
+      rgba(4,10,14,0.97) 100%);
+    pointer-events: none;
+  }
+
+  .splash-cta {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(2.6% + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 9px;
+    padding: 0 24px;
+    z-index: 2;
+  }
+
+  /* 金色科幻金属按钮：多层渐变 + 内高光 + 外脉冲 */
+  #btn-enter {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 13px 38px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,226,158,0.92);
+    background: linear-gradient(178deg, #fff2c4 0%, #ffd479 22%, #e8a62c 58%, #a86c14 100%);
+    color: #2a1a04;
+    font-weight: 900;
+    letter-spacing: .5px;
+    cursor: pointer;
+    opacity: 0;
+    transform: translateY(16px) scale(.95);
+    transition: opacity .5s ease, transform .55s cubic-bezier(.2,.8,.3,1.2);
+    animation: ctaGlow 2.4s ease-in-out infinite;
+  }
+
+  #btn-enter.show { opacity: 1; transform: none; }
+  #btn-enter:active { transform: scale(.97); }
+
+  .cta-main { font-size: 16px; line-height: 1.2; }
+  .cta-sub {
+    font-size: 9.5px;
+    letter-spacing: 2.6px;
+    opacity: .68;
+    font-weight: 800;
+  }
+
+  @keyframes ctaGlow {
+    0%, 100% {
+      box-shadow: 0 12px 34px rgba(230,160,50,0.34),
+                  0 0 0 0 rgba(255,212,121,0.55),
+                  inset 0 1px 0 rgba(255,255,255,0.88),
+                  inset 0 -2px 7px rgba(120,70,0,0.45);
+    }
+    50% {
+      box-shadow: 0 15px 42px rgba(230,160,50,0.62),
+                  0 0 0 17px rgba(255,212,121,0),
+                  inset 0 1px 0 rgba(255,255,255,0.88),
+                  inset 0 -2px 7px rgba(120,70,0,0.45);
+    }
+  }
+
+  .splash-tip {
+    margin: 0;
+    font-size: 10px;
+    color: rgba(226,240,248,0.56);
+    letter-spacing: .3px;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.85);
+  }
+
+  /* 战术光晕转场 */
+  #splash-flash {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle at 50% 62%,
+      rgba(255,238,190,0.98) 0%,
+      rgba(255,205,105,0.55) 24%,
+      rgba(255,170,60,0) 58%);
+    z-index: 3;
+  }
+
+  #splash-flash.on { animation: flashBurst .72s ease-out forwards; }
+
+  @keyframes flashBurst {
+    0%   { opacity: 0; transform: scale(.55); }
+    20%  { opacity: 1; }
+    100% { opacity: 0; transform: scale(1.65); }
+  }
+
+  /* 点击瞬间微震 */
+  #screen-splash.boom { animation: splashShake .34s cubic-bezier(.36,.07,.19,.97); }
+
+  @keyframes splashShake {
+    10%, 90% { transform: translate(-2px, 1px); }
+    20%, 80% { transform: translate(4px, -2px); }
+    30%, 50%, 70% { transform: translate(-6px, 2px); }
+    40%, 60% { transform: translate(6px, -1px); }
+  }
+
   /* ---------------------------------------------------------- 开镜（canvas 光学镜） */
   #screen-scope {
     padding: 0;
@@ -1141,7 +1276,21 @@
   <main id="stage">
 
     <!-- 大厅 -->
-    <section class="screen active" id="screen-lobby">
+    <!-- 开屏封面：全屏封面图 + 进入战场按钮 -->
+    <section class="screen active" id="screen-splash">
+      <img id="splash-img" class="splash-bg" alt="">
+      <div class="splash-veil"></div>
+      <div id="splash-flash"></div>
+      <div class="splash-cta">
+        <button id="btn-enter">
+          <span class="cta-main">⚡ 点击进入战场</span>
+          <span class="cta-sub">ENTER BATTLEFIELD</span>
+        </button>
+        <p class="splash-tip">🔊 建议佩戴耳机，音效更佳</p>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-lobby">
       <div class="lobby-head">
         <div class="lobby-kicker">METRO ESCAPE · ENGLISH</div>
         <h1 class="lobby-title">地铁逃生 · 英语版</h1>
@@ -1247,9 +1396,9 @@
   </main>
 </div>
 
-<script src="js/levels.js?v=21"></script>
-<script src="js/audio.js?v=21"></script>
-<script src="js/engine.js?v=21"></script>
+<script src="js/levels.js?v=22"></script>
+<script src="js/audio.js?v=22"></script>
+<script src="js/engine.js?v=22"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

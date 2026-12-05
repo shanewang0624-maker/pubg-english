@@ -2612,9 +2612,51 @@
       if (pk) pk.resize();
     });
 
+    /* ---- 开屏封面 ---- */
+    (function setupSplash() {
+      var img = $('splash-img');
+      // 依次尝试 webp / png / jpg，哪个存在用哪个
+      var tries = ['assets/cover_splash.webp', 'assets/cover_splash.png', 'assets/cover_splash.jpg'];
+      var i = 0;
+      img.onerror = function () {
+        i++;
+        if (i < tries.length) img.src = tries[i];
+        else img.onerror = null;
+      };
+      img.src = tries[0];
+
+      var entering = false;
+      var btn = $('btn-enter');
+      btn.addEventListener('click', function () {
+        if (entering) return;
+        entering = true;
+
+        // 微信必须在用户手势里解锁音频，这一次点击是唯一可靠的机会
+        S.unlock();
+        S.sfx.bolt();
+        setTimeout(function () { S.sfx.subDrop(); }, 85);
+
+        var sp = $('screen-splash');
+        sp.classList.add('boom');
+        $('splash-flash').classList.add('on');
+
+        setTimeout(function () { sp.classList.add('out'); }, 250);
+        setTimeout(function () {
+          renderLobby();
+          S.setMusicOn(true);          // 大厅入场即起 BGM
+          sp.classList.remove('active');
+          sp.style.display = 'none';
+        }, 780);
+      });
+    })();
+
     loadAssets(function () {
       $('boot').classList.add('hide');
-      renderLobby();
+      // 封面图上已印着「正在加载... 100%」和进度条，等它读完了再淡入按钮
+      setTimeout(function () {
+        var b = $('btn-enter');
+        if (b) b.classList.add('show');
+      }, 520);
     });
   }
 
