@@ -71,19 +71,23 @@
     z-index: 30;
   }
 
-  .hud-left { display: flex; align-items: center; gap: 10px; }
+  .hud-left { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; min-width: 0; }
 
+  /* 金币/等级框一律不许被压缩：数字变长时挤标题，别把字挤到框外 */
   .chip {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     font-size: 12px;
     font-weight: 800;
+    line-height: 1.1;
     padding: 5px 9px;
     border-radius: 999px;
     background: rgba(245,185,66,0.14);
     border: 1px solid rgba(245,185,66,0.35);
     color: var(--gold-2);
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 
   .chip.equip {
@@ -93,7 +97,8 @@
   }
 
   .hud-title {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    min-width: 0;
     text-align: center;
     font-size: 13px;
     font-weight: 800;
@@ -738,7 +743,7 @@
 
   #armory-chips { flex: 0 0 auto; display: flex; gap: 10px; justify-content: center; padding-bottom: 4px; }
 
-  .chip {
+  .part-chip {
     width: 66px;
     height: 66px;
     border-radius: 16px;
@@ -751,9 +756,9 @@
     cursor: pointer;
   }
 
-  .chip:active { transform: scale(0.93); }
-  .chip.used { opacity: 0.28; pointer-events: none; }
-  .chip.shake { animation: shake 0.35s; border-color: var(--red); }
+  .part-chip:active { transform: scale(0.93); }
+  .part-chip.used { opacity: 0.28; pointer-events: none; }
+  .part-chip.shake { animation: shake 0.35s; border-color: var(--red); }
 
   #armory-word.glow { text-shadow: 0 0 22px rgba(245,185,66,0.9); }
 
@@ -818,7 +823,7 @@
     .pad-btn { padding: 9px 3px; font-size: 14px; }
     #armory-word { font-size: 32px; }
     .gun-slot { width: 52px; height: 52px; }
-    .chip { width: 56px; height: 56px; font-size: 22px; }
+    .part-chip { width: 56px; height: 56px; font-size: 22px; }
   }
 </style>
 </head>

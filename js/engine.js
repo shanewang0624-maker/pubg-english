@@ -104,48 +104,43 @@
 
   function img(name) { return IMG[name] || null; }
 
-  /* ------------------------------------------------ 单词兜底贴图（Canvas） */
+  /* ------------------------------------------------ 单词兜底贴图（SVG）
+   * 不用 canvas fillText 画 emoji：iOS 上 canvas 的 font 串一旦被判定无效，
+   * 整条字体回退成 10px，emoji 会变成一个看不见的小点（真机上就是这么翻车的）。
+   * 改成 SVG 数据图，<text> 由系统字体渲染，DOM 的 <img> 和 canvas 的 drawImage 共用。 */
 
   var tileCache = {};
+
+  function svgEscape(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
 
   function wordTile(word) {
     var real = img(word.img);
     if (real) return real;
     if (tileCache[word.id]) return tileCache[word.id];
 
-    var c = document.createElement('canvas');
-    c.width = 256; c.height = 256;
-    var x = c.getContext('2d');
+    var emoji = svgEscape(word.emoji || '⭐');
+    var label = svgEscape(String(word.en).toUpperCase());
 
-    var g = x.createLinearGradient(0, 0, 256, 256);
-    g.addColorStop(0, '#1e3a5f');
-    g.addColorStop(1, '#0b1a2b');
-    x.fillStyle = g;
-    roundRect(x, 8, 8, 240, 240, 42);
-    x.fill();
-
-    x.strokeStyle = 'rgba(245,185,66,0.55)';
-    x.lineWidth = 6;
-    roundRect(x, 8, 8, 240, 240, 42);
-    x.stroke();
-
-    // 内圈高光
-    x.strokeStyle = 'rgba(255,255,255,0.10)';
-    x.lineWidth = 3;
-    roundRect(x, 24, 24, 208, 208, 32);
-    x.stroke();
-
-    x.textAlign = 'center';
-    x.textBaseline = 'middle';
-    x.font = '120px "Segoe UI Emoji","Apple Color Emoji",sans-serif';
-    x.fillText(word.emoji || '⭐', 128, 118);
-
-    x.font = 'bold 30px "Segoe UI",system-ui,sans-serif';
-    x.fillStyle = 'rgba(245,225,180,0.92)';
-    x.fillText(word.en.toUpperCase(), 128, 210);
+    var svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">' +
+        '<defs>' +
+          '<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0" stop-color="#fffdf6"/>' +
+            '<stop offset="1" stop-color="#f2e2c2"/>' +
+          '</linearGradient>' +
+        '</defs>' +
+        '<rect x="4" y="4" width="248" height="248" rx="42" fill="url(#bg)" stroke="#f5b942" stroke-width="9"/>' +
+        '<rect x="20" y="20" width="216" height="216" rx="30" fill="none" stroke="rgba(120,80,20,0.14)" stroke-width="3"/>' +
+        '<text x="128" y="156" font-size="126" text-anchor="middle">' + emoji + '</text>' +
+        '<text x="128" y="226" font-size="26" font-weight="700" text-anchor="middle" ' +
+          'fill="#1e3a8a" font-family="Trebuchet MS, Segoe UI, Helvetica, Arial, sans-serif">' + label + '</text>' +
+      '</svg>';
 
     var im = new Image();
-    im.src = c.toDataURL();
+    im.decoding = 'sync';
+    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     tileCache[word.id] = im;
     return im;
   }
@@ -190,8 +185,15 @@
     if (el) el.classList.add('active');
   }
 
+  // 金币过万就缩写，避免 HUD 被长数字撑爆
+  function fmtNum(n) {
+    n = Math.max(0, Math.round(n));
+    if (n >= 10000) return (n / 1000).toFixed(n >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'k';
+    return String(n);
+  }
+
   function setHud(title) {
-    $('hud-coins').textContent = state.coins + state.runCoins;
+    $('hud-coins').textContent = fmtNum(state.coins + state.runCoins);
     $('hud-title').textContent = title || '地铁逃生';
     $('hud-equip').textContent = 'Lv.' + state.equip;
   }
@@ -672,13 +674,13 @@
 
   Parkour.prototype.updateParticles = function (dt) {
     // 跑动尘土
-    if (!this.finished && Math.random() < 0.4) {
+    if (!this.finished && Math.random() < 0.28) {
       var p = this.project(0.02, this.heroLane - 1);
       this.particles.push({
-        x: p.x + rnd(-10, 10), y: this.baseY + rnd(-3, 4),
-        vx: rnd(-26, 26), vy: rnd(-44, -12),
-        life: 0.42, max: 0.42, size: rnd(1.4, 3.2),
-        color: 'rgba(196,212,224,0.30)', kind: 'dust', g: 30
+        x: p.x + rnd(-16, 16), y: this.baseY + rnd(-2, 6),
+        vx: rnd(-34, 34), vy: rnd(-30, -8),
+        life: 0.5, max: 0.5, size: rnd(1, 2.4),
+        color: 'rgba(190,206,218,0.22)', kind: 'dust', g: 22
       });
     }
 
@@ -925,7 +927,7 @@
     if (o.z < -0.05) return;
     var p = this.project(o.z, o.lane);
     var s = p.s;
-    var baseSize = this.W * 0.235;
+    var baseSize = this.W * 0.265;
 
     if (o.kind === 'barricade') {
       var bw = this.laneW * 3.0 * s, bh = baseSize * 0.62 * s;
@@ -990,17 +992,22 @@
       c.stroke();
     }
 
-    // 箱面图案：单词图
+    // 箱面图案：铺满箱面，另加浅色托底，深色隧道里也能一眼认出
     if (o.word) {
       var tile = wordTile(o.word);
-      var ts = size * 0.52;
-      if (tile && tile.complete !== false) {
-        c.save();
-        roundRect(c, p.x - ts / 2, p.y - size * 0.9 + size * 0.10, ts, ts, 8 * s + 2);
-        c.clip();
-        c.drawImage(tile, p.x - ts / 2, p.y - size * 0.9 + size * 0.10, ts, ts);
-        c.restore();
-      }
+      var ts = size * 0.78;
+      var tx = p.x - ts / 2;
+      var ty = p.y - size * 0.9 + (size * 0.9 - ts) / 2;
+
+      c.save();
+      c.shadowColor = 'rgba(0,0,0,0.5)';
+      c.shadowBlur = 10 * s + 4;
+      c.fillStyle = o.kind === 'gold' ? '#fff3cf' : '#fdf6e6';
+      roundRect(c, tx - 3 * s, ty - 3 * s, ts + 6 * s, ts + 6 * s, 12 * s + 3);
+      c.fill();
+      c.restore();
+
+      if (tile && tile.complete) c.drawImage(tile, tx, ty, ts, ts);
     }
   };
 
@@ -1400,7 +1407,7 @@
     chipBox.innerHTML = '';
     chips.forEach(function (c) {
       var b = document.createElement('button');
-      b.className = 'chip';
+      b.className = 'part-chip';
       b.textContent = c.ch.toUpperCase();
       b.addEventListener('click', function () {
         if (done || c.used) return;
@@ -1438,7 +1445,7 @@
             slots[i].classList.remove('filled');
           }
           chips.forEach(function (x) { x.used = false; });
-          var all = chipBox.querySelectorAll('.chip');
+          var all = chipBox.querySelectorAll('.part-chip');
           for (var j = 0; j < all.length; j++) all[j].classList.remove('used');
         }
       });
@@ -1496,6 +1503,8 @@
     state.runCoins = 0;
     state.learned = [];
     S.preload(state.level.words);
+    // 预生成单词贴图，避免跑酷第一波箱子图案还没解码出来
+    state.level.words.forEach(function (w) { wordTile(w); });
     S.setEnergy(false);
     runStage(state.level.flow[0]);
   }
