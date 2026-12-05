@@ -390,6 +390,9 @@
     this.flyers = [];
     this.shake = 0;
     this.finished = false;
+    // 世界累计推进量：与物体用的是同一个 dz，背景/枕木/流光全部挂在它上面，
+    // 这样子弹时间（slow<1）时整个画面一起慢下来，不会出现背景慢、箱子快的割裂
+    this.bgScroll = 0;
     this.finishT = 0;
     this.dead = false;
 
@@ -740,6 +743,7 @@
     }
 
     var dz = this.cfg.baseSpeed * dt * this.slow + this.cfg.baseSpeed * 0.28 * dt;
+    this.bgScroll += dz;      // 背景与障碍物共用这个推进量，速度天然一致
     for (var k = 0; k < this.objects.length; k++) {
       if (!this.objects[k].resolved) this.objects[k].z -= dz;
     }
@@ -891,7 +895,10 @@
            旧层 1.00→1.10 淡出，新层 0.90→1.00 淡入。
          p=1 时新层正好是不透明的 1.00，与 p=0 的旧层完全一致，接缝看不出。
          缩放中心必须是图内真实灭点，用 horizonY 会让灭点跟着漂，看着像抬头而不是前进。 */
-      var bgT = (performance.now() / 6000) % 1;
+      /* 推进量来自 bgScroll（与障碍物同一个 dz），不是写死的秒数：
+         一个箱子从 z=1.02 滚到眼前约走 1.07 个 dz，就让它对应背景的一个完整循环，
+         箱子滚过一屏 = 背景推进一屏。子弹时间减速时两者一起慢。 */
+      var bgT = (this.bgScroll / 1.07) % 1;
       var ease = bgT * bgT * (3 - 2 * bgT); // smoothstep：中段快过渡，减少重影停留
 
       for (var L = 0; L < 2; L++) {
@@ -923,7 +930,7 @@
 
       // 实拍图上叠加向前流动的枕木：物体间隔期间画面也一直在跑
       var hy = this.horizonY, by = H;
-      var flow = (performance.now() / 1000 * 1.7) % 1;
+      var flow = (this.bgScroll * 8.6) % 1;    // 8.6 ≈ 原来的 1.7 循环/秒 ÷ 0.198 dz/秒
       c.save();
       c.fillStyle = th.rail;
       for (var q = 0; q < 14; q++) {
@@ -940,11 +947,11 @@
 
       /* 两侧墙壁流光：沿透视射线从灭点向外掠出，近处更快更长。
          这是「身临其境」最直接的来源——枕木只给节奏，流光给速度。 */
-      var tt = performance.now() / 1000;
+      var tt = this.bgScroll * 2.1;    // 同样挂到世界推进量上，子弹时间一起慢
       c.save();
       c.lineCap = 'round';
       for (var w = 0; w < 12; w++) {
-        var k = ((w / 12) + (tt * 0.42) % (1 / 12)) % 1;
+        var k = ((w / 12) + tt % (1 / 12)) % 1;
         var kk = k * k;                       // 透视加速：越靠近画面边缘冲得越快
         for (var sd = -1; sd <= 1; sd += 2) {
           var px = this.cx + sd * kk * W * 0.62;
