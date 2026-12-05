@@ -19,7 +19,8 @@ window.Sound = (function () {
   var musicTimer = null;
   var step = 0;
   var nextNoteTime = 0;
-  var bpm = 96;
+  var bpm = 122;   // 史诗基调；决赛圈升到 138
+  var MUSIC_VOL = 0.30, MUSIC_DUCK = 0.10;   // 常态 30%，报单词时压到 10%
   var running = false;
 
   var unlocked = false;
@@ -39,7 +40,7 @@ window.Sound = (function () {
       master.connect(ctx.destination);
 
       musicGain = ctx.createGain();
-      musicGain.gain.value = 0.22;          // 层 1 默认 22%
+      musicGain.gain.value = MUSIC_VOL;     // 层 1 常态 30%
       musicGain.connect(master);
 
       sfxGain = ctx.createGain();
@@ -142,18 +143,95 @@ window.Sound = (function () {
     });
   }
 
-  // A 小调走位，step 为 16 分音符
-  var BASS_LINE = [110, 0, 110, 0, 131, 0, 165, 0, 110, 0, 110, 0, 98, 0, 131, 0];
+  /* 战术小军鼓：噪声主体 + 一点体内共鸣，用在二、四拍 */
+  function snare(t, vol) {
+    var src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(0.14);
+    var bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1900;
+    bp.Q.value = 0.9;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    src.connect(bp); bp.connect(g); g.connect(musicGain);
+    src.start(t); src.stop(t + 0.15);
+
+    var o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(190, t);
+    o.frequency.exponentialRampToValueAtTime(120, t + 0.08);
+    og.gain.setValueAtTime(vol * 0.55, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    o.connect(og); og.connect(musicGain);
+    o.start(t); o.stop(t + 0.12);
+  }
+
+  /* 史诗铜管：锯齿波 + 快速"咬"起音 + 低通下扫，几个音叠一起才有厚度 */
+  function brass(t, freqs, dur, vol) {
+    for (var k = 0; k < freqs.length; k++) {
+      var f = freqs[k];
+      for (var d = -1; d <= 1; d += 2) {          // 两个轻微失谐的振荡器，更宽
+        var o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+        o.type = 'sawtooth';
+        o.frequency.value = f * (1 + d * 0.004);
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(2400, t);
+        lp.frequency.exponentialRampToValueAtTime(900, t + dur);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol, t + 0.035);      // 铜管的咬合感
+        g.gain.setValueAtTime(vol * 0.82, t + dur * 0.55);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(lp); lp.connect(g); g.connect(musicGain);
+        o.start(t); o.stop(t + dur + 0.05);
+      }
+    }
+  }
+
+  /* 8 小节和弦进行（D 大调）：D - A - Bm - G - D - A - G - A
+     大调 + 铜管长音 + 正拍底鼓 = 和平精英大厅那种史诗战术感 */
+  var PROG = [
+    { root: 73.42, chord: [293.66, 369.99, 440.00] },   // D
+    { root: 110.00, chord: [220.00, 277.18, 329.63] },  // A
+    { root: 123.47, chord: [246.94, 293.66, 369.99] },  // Bm
+    { root: 98.00, chord: [196.00, 246.94, 293.66] },   // G
+    { root: 73.42, chord: [293.66, 369.99, 440.00] },   // D
+    { root: 110.00, chord: [220.00, 277.18, 329.63] },  // A
+    { root: 98.00, chord: [196.00, 246.94, 293.66] },   // G
+    { root: 110.00, chord: [220.00, 277.18, 329.63] }   // A
+  ];
+
+  var BAR = 16;   // 每小节 16 个十六分音符
 
   function scheduleStep(i, t) {
-    var s = i % 16;
-    if (s % 4 === 0) kick(t);
-    if (s % 4 === 2) hat(t, 0.09);
-    if (s % 2 === 1) hat(t, 0.045);
-    var b = BASS_LINE[s];
-    if (b) bass(t, b, 0.16);
-    if (s === 0) pad(t, [220, 261.6, 329.6], (60 / bpm) * 2);
-    if (s === 8) pad(t, [196, 246.9, 293.7], (60 / bpm) * 2);
+    var bar = Math.floor(i / BAR) % 8;
+    var s = i % BAR;
+    var ch = PROG[bar];
+    var beat = (60 / bpm);
+
+    // 底鼓：四四拍正拍，重低音撑住
+    if (s === 0 || s === 4 || s === 8 || s === 12) kick(t);
+
+    // 军鼓：二、四拍；第 7 小节末尾加三连滚奏，推向下一轮
+    if (s === 4 || s === 12) snare(t, 0.17);
+    if (bar === 6 && s >= 13) snare(t, 0.07 + (s - 12) * 0.035);
+
+    // 踩镲
+    if (s % 2 === 0) hat(t, 0.07);
+    if (s % 4 === 2) hat(t, 0.12);
+
+    // 贝斯：根音律动 + 八度跳，锯齿+低通
+    if (s === 0 || s === 3) bass(t, ch.root, 0.22);
+    else if (s === 6) bass(t, ch.root * 2, 0.15);
+    else if (s === 8 || s === 11) bass(t, ch.root, 0.22);
+    else if (s === 14) bass(t, ch.root * 1.5, 0.13);
+
+    // 铜管主题：每小节一个和弦长音、一个高音应答、一个上行琶音
+    if (s === 0) brass(t, ch.chord, beat * 1.15, 0.050);
+    if (s === 6) brass(t, [ch.chord[2]], beat * 0.45, 0.046);
+    if (s === 10) {
+      for (var k = 0; k < 3; k++) brass(t + k * 0.05, [ch.chord[k] * 2], beat * 0.34, 0.040);
+    }
   }
 
   function tick() {
@@ -183,7 +261,7 @@ window.Sound = (function () {
     musicOn = !!on;
     if (musicOn) {
       startMusic();
-      if (musicGain) musicGain.gain.value = 0.22;
+      if (musicGain) musicGain.gain.value = MUSIC_VOL;
     } else {
       stopMusic();
     }
@@ -194,7 +272,7 @@ window.Sound = (function () {
 
   /* 冲刺 / 决赛圈加速 */
   function setEnergy(high) {
-    bpm = high ? 122 : 96;
+    bpm = high ? 138 : 122;   // 决赛圈开镜提速，肾上腺素
   }
 
   /* ------------------------------------------------------------------ 层 2 音效 */
@@ -317,10 +395,31 @@ window.Sound = (function () {
   }
 
   /* 说单词：1.0 常速 / 0.72 慢速 */
+  /* 音量闪避：报单词的瞬间把 BGM 压到 10%，读完平滑回到 30%。
+     BGM 是 HTMLAudio 之外的独立链路，所以按词长估时长手动恢复。 */
+  var duckTimer = null;
+
+  function duckMusic(ms) {
+    if (!ctx || !musicGain || !musicOn) return;
+    var t = ctx.currentTime;
+    musicGain.gain.cancelScheduledValues(t);
+    musicGain.gain.setValueAtTime(musicGain.gain.value, t);
+    musicGain.gain.linearRampToValueAtTime(MUSIC_DUCK, t + 0.10);
+    if (duckTimer) clearTimeout(duckTimer);
+    duckTimer = setTimeout(function () {
+      if (!ctx || !musicGain) return;
+      var t2 = ctx.currentTime;
+      musicGain.gain.cancelScheduledValues(t2);
+      musicGain.gain.setValueAtTime(musicGain.gain.value, t2);
+      musicGain.gain.linearRampToValueAtTime(MUSIC_VOL, t2 + 0.32);
+    }, Math.max(700, ms || 1000));
+  }
+
   function speak(word, rate) {
     var key = String(word || '').toLowerCase();
     if (!key) return;
     lastWord = key;
+    duckMusic(520 + key.length * 115);
     stopVoices();
     var a = pool[key];
     if (!a) {
@@ -382,6 +481,9 @@ window.Sound = (function () {
     toggleMusic: toggleMusic,
     isMusicOn: function () { return musicOn; },
     setEnergy: setEnergy,
-    sfx: SFX
+    sfx: SFX,
+    // 调试出口：读当前 BGM 增益（验证音量闪避是否生效）
+    musicLevel: function () { return musicGain ? musicGain.gain.value : null; },
+    bpmNow: function () { return bpm; }
   };
 })();
