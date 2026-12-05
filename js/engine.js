@@ -277,13 +277,29 @@
       var card = document.createElement('button');
       card.className = 'level-card' + (locked ? ' locked' : '');
       card.innerHTML =
-        '<div class="lc-badge">第 ' + lv.id + ' 关</div>' +
-        '<div class="lc-name">' + lv.name + '</div>' +
-        '<div class="lc-tag">' + lv.tagline + '</div>' +
-        '<div class="lc-words">' + lv.words.slice(0, 4).map(function (w) {
-          return '<span class="lc-word">' + phonics(w.en) + '</span>';
-        }).join('') + '</div>' +
-        '<div class="lc-go">' + (locked ? '🔒 未解锁' : '出发 →') + '</div>';
+        '<div class="lc-main">' +
+          '<div class="lc-badge">第 ' + lv.id + ' 关</div>' +
+          '<div class="lc-name">' + lv.name + '</div>' +
+          '<div class="lc-tag">' + lv.tagline + '</div>' +
+          '<div class="lc-words">' + lv.words.slice(0, 4).map(function (w) {
+            return '<span class="lc-word">' + phonics(w.en) + '</span>';
+          }).join('') + '</div>' +
+          '<div class="lc-go">' + (locked ? '🔒 未解锁' : '出发 →') + '</div>' +
+        '</div>' +
+        '<div class="lc-map">' +
+          '<img alt="">' +
+          '<span class="lc-map-tag">MAP 0' + lv.id + '</span>' +
+        '</div>';
+
+      // 地图图：直接用本关的场景背景；加载失败就把整个预览窗收掉，卡片回到纯渐变样式
+      var mapBox = card.querySelector('.lc-map');
+      var mapImg = mapBox.querySelector('img');
+      mapImg.onerror = function () {
+        mapBox.style.display = 'none';
+        card.classList.add('no-map');
+      };
+      mapImg.src = 'assets/' + lv.bg + '.webp';
+
       card.addEventListener('click', function () {
         if (locked) { S.sfx.error(); toast('先通关第 ' + (lv.id - 1) + ' 关才能解锁'); return; }
         S.sfx.click();
