@@ -84,7 +84,7 @@
         twoCrateWaves: 2,  // 其中两箱（留一条空道）的波数
         barricades: 0,     // 路障波（第 2 关起用）
         gold: false,       // 是否刷大金箱
-        baseSpeed: 0.155,  // 每秒推进的 z 值，越大越快
+        baseSpeed: 0.210,  // 每秒推进的 z 值，越大越快（0.155→0.21，节奏快 35%）
         bulletTimeAt: 0.30
       },
       scope: { rounds: 4, options: 2 },
@@ -110,7 +110,7 @@
         twoCrateWaves: 2,
         barricades: 2,     // 刷 2 次跨轨路障，必须跳
         gold: false,
-        baseSpeed: 0.17,
+        baseSpeed: 0.230,
         bulletTimeAt: 0.30
       },
       cipher: {
@@ -143,7 +143,7 @@
         twoCrateWaves: 1,
         barricades: 1,
         gold: true,        // 刷大金箱
-        baseSpeed: 0.175,
+        baseSpeed: 0.236,
         bulletTimeAt: 0.30
       },
       scope: { rounds: 4, options: 3, goldRound: 2 },

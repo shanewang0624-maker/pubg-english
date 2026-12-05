@@ -885,8 +885,8 @@
     if (bg) {
       // 实拍图铺满，让图里的灭点正好落在本引擎的地平线上
       var scale = Math.max(W / bg.width, H / bg.height);
-      var R = 0.10;                        // 推进幅度 10%
-      var pad = 1 / (1 - R);               // 新层最小缩到 0.90，底图要预留这么多才能铺满
+      var R = 0.30;                        // 推进幅度 30%（1.00 → 1.43）
+      var pad = 1 / (1 - R);               // 新层最小缩到 0.70，底图要预留这么多才能铺满
       var bw = bg.width * scale * pad, bh = bg.height * scale * pad;
       var vy = this.horizonY - bg.height * scale * 0.07;   // 灭点画布位置（实测图内 0.48 高）
 
@@ -902,7 +902,10 @@
       var ease = bgT * bgT * (3 - 2 * bgT); // smoothstep：中段快过渡，减少重影停留
 
       for (var L = 0; L < 2; L++) {
-        var sc = 1 - R * L + R * bgT;   // L=0: 1.00→1.10  L=1: 0.90→1.00
+        /* 双曲而非线性：s = 1/(1-R·t)。线性缩放速度恒定，像「拉镜头」；
+           双曲在循环末尾加速，接近真实透视里近处物体扑面而来的感觉。
+           L=0: 1.00→1.43  L=1: 0.70→1.00 */
+        var sc = (1 / (1 - R * bgT)) * (L === 0 ? 1 : (1 - R));
         var al = L === 0 ? 1 - ease : ease;
         if (al <= 0.004) continue;
         c.save();
@@ -933,36 +936,36 @@
       var flow = (this.bgScroll * 8.6) % 1;    // 8.6 ≈ 原来的 1.7 循环/秒 ÷ 0.198 dz/秒
       c.save();
       c.fillStyle = th.rail;
-      for (var q = 0; q < 14; q++) {
-        var z = ((q + 1 - flow) % 14) / 14;
-        if (z < 0.04) continue;
+      for (var q = 0; q < 22; q++) {
+        var z = ((q + 1 - flow) % 22) / 22;
+        if (z < 0.03) continue;
         var pp = 1 / (1 + z * 2.4);
         var yy = hy + (by - hy) * pp;
         var hw = this.laneW * 1.45 * pp;
         // 越近越清楚：远处淡、近处实，才有纵深
-        c.globalAlpha = 0.06 + 0.34 * pp;
+        c.globalAlpha = 0.06 + 0.26 * pp;
         c.fillRect(this.cx - hw, yy, hw * 2, Math.max(1, 6 * pp));
       }
       c.restore();
 
       /* 两侧墙壁流光：沿透视射线从灭点向外掠出，近处更快更长。
          这是「身临其境」最直接的来源——枕木只给节奏，流光给速度。 */
-      var tt = this.bgScroll * 2.1;    // 同样挂到世界推进量上，子弹时间一起慢
+      var tt = this.bgScroll * 3.2;    // 挂到世界推进量上，子弹时间一起慢
       c.save();
       c.lineCap = 'round';
-      for (var w = 0; w < 12; w++) {
-        var k = ((w / 12) + tt % (1 / 12)) % 1;
+      for (var w = 0; w < 20; w++) {
+        var k = ((w / 20) + tt % (1 / 20)) % 1;
         var kk = k * k;                       // 透视加速：越靠近画面边缘冲得越快
         for (var sd = -1; sd <= 1; sd += 2) {
-          var px = this.cx + sd * kk * W * 0.62;
-          var py = hy + kk * (H - hy) * 1.06;
-          var len = 6 + 34 * kk;
-          c.globalAlpha = 0.05 + 0.26 * kk;
+          var px = this.cx + sd * kk * W * 0.72;
+          var py = hy + kk * (H - hy) * 1.10;
+          var len = 8 + 46 * kk;
+          c.globalAlpha = 0.08 + 0.42 * kk;
           c.strokeStyle = th.light;
-          c.lineWidth = 1 + 2.4 * kk;
+          c.lineWidth = 1 + 3.2 * kk;
           c.beginPath();
           c.moveTo(px, py);
-          c.lineTo(px - sd * len * 0.35, py - len * 0.9);
+          c.lineTo(px - sd * len * 0.32, py - len * 0.92);
           c.stroke();
         }
       }
