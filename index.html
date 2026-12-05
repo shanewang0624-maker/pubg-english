@@ -883,6 +883,18 @@
     text-shadow: 0 1px 6px rgba(0,0,0,0.9);
   }
 
+  .splash-ver {
+    position: absolute;
+    right: 9px;
+    bottom: 5px;
+    z-index: 4;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .6px;
+    color: rgba(255,255,255,0.26);
+    pointer-events: none;
+  }
+
   /* 战术光晕转场 */
   #splash-flash {
     position: absolute;
@@ -1359,6 +1371,7 @@
       <img id="splash-img" class="splash-bg" alt="">
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
+      <span class="splash-ver" id="splash-ver">v28</span>
       <div class="splash-cta">
         <button id="btn-enter">
           <span class="cta-main">⚡ 点击进入战场</span>
@@ -1474,9 +1487,9 @@
   </main>
 </div>
 
-<script src="js/levels.js?v=27"></script>
-<script src="js/audio.js?v=27"></script>
-<script src="js/engine.js?v=27"></script>
+<script src="js/levels.js?v=28"></script>
+<script src="js/audio.js?v=28"></script>
+<script src="js/engine.js?v=28"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();
