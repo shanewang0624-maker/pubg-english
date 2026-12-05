@@ -500,28 +500,78 @@
     50% { margin-bottom: 12px; }
   }
 
+  /* 连击：右上角紧凑徽章，不再用屏幕中央的大字弹窗挡视线 */
   #pk-combo {
     position: absolute;
-    top: 40%;
-    left: 50%;
-    transform: translate(-50%, -50%) scale(0.6);
-    font-size: 26px;
-    font-weight: 900;
-    color: var(--gold-2);
-    text-shadow: 0 4px 18px rgba(0,0,0,0.6);
+    top: 58px;
+    right: 12px;
+    transform: scale(0.7);
+    font-size: 12px;
+    font-weight: 800;
+    color: #2a1a04;
+    background: linear-gradient(135deg, #ffd479, #f5b942);
+    padding: 3px 9px;
+    border-radius: 999px;
     opacity: 0;
+    transition: opacity .22s ease, transform .22s ease;
     pointer-events: none;
     z-index: 7;
-    letter-spacing: 1px;
+    letter-spacing: .3px;
   }
 
-  #pk-combo.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  #pk-combo.pulse { animation: comboPop 0.45s ease; }
+  #pk-combo.show { opacity: 1; transform: scale(1); }
+  #pk-combo.flash { animation: comboFlash 0.55s ease; }
 
-  @keyframes comboPop {
-    0% { transform: translate(-50%, -50%) scale(0.6); }
-    60% { transform: translate(-50%, -50%) scale(1.18); }
-    100% { transform: translate(-50%, -50%) scale(1); }
+  @keyframes comboFlash {
+    0% { box-shadow: 0 0 0 0 rgba(255,212,121,0.85); }
+    100% { box-shadow: 0 0 0 16px rgba(255,212,121,0); }
+  }
+
+  /* 首次进入的手势引导：半透明，滑一次就消失 */
+  #pk-swipe-guide {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 8;
+    opacity: 0;
+    transition: opacity .55s ease;
+    /* 整体上移，避开下方的角色 */
+    transform: translateY(-9%);
+  }
+
+  #pk-swipe-guide.show { opacity: 1; }
+
+  .sg-ring {
+    position: absolute; left: 50%; top: 50%;
+    width: 128px; height: 128px; margin: -64px 0 0 -64px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,0.20);
+  }
+
+  .sg-arrow {
+    position: absolute; left: 50%; top: 50%;
+    font-size: 14px; color: rgba(255,255,255,0.6);
+    transform: translate(-50%, -50%);
+  }
+
+  .sg-arrow.up { margin-top: -92px; animation: sgUp 1.8s ease-in-out infinite; }
+  .sg-arrow.down { margin-top: 92px; animation: sgDown 1.8s ease-in-out infinite; }
+  .sg-arrow.left { margin-left: -92px; animation: sgLeft 1.8s ease-in-out infinite; }
+  .sg-arrow.right { margin-left: 92px; animation: sgRight 1.8s ease-in-out infinite; }
+
+  @keyframes sgUp { 0%,100% { transform: translate(-50%,-50%) translateY(3px); opacity:.35 } 50% { transform: translate(-50%,-50%) translateY(-5px); opacity:.85 } }
+  @keyframes sgDown { 0%,100% { transform: translate(-50%,-50%) translateY(-3px); opacity:.35 } 50% { transform: translate(-50%,-50%) translateY(5px); opacity:.85 } }
+  @keyframes sgLeft { 0%,100% { transform: translate(-50%,-50%) translateX(3px); opacity:.35 } 50% { transform: translate(-50%,-50%) translateX(-5px); opacity:.85 } }
+  @keyframes sgRight { 0%,100% { transform: translate(-50%,-50%) translateX(-3px); opacity:.35 } 50% { transform: translate(-50%,-50%) translateX(5px); opacity:.85 } }
+
+  .sg-text {
+    position: absolute; left: 50%; top: 50%;
+    transform: translateX(-50%);
+    margin-top: 150px;
+    font-size: 11px;
+    color: rgba(255,255,255,0.52);
+    letter-spacing: .4px;
+    white-space: nowrap;
   }
 
   #pk-replay {
@@ -922,11 +972,13 @@
         <button id="pk-replay">🔊 再听</button>
       </div>
       <div id="pk-backpack"></div>
-      <div class="pk-pad">
-        <button class="pad-btn" id="btn-left">◀<span>左移</span></button>
-        <button class="pad-btn jump" id="btn-jump">▲<span>跳</span></button>
-        <button class="pad-btn slide" id="btn-slide">▼<span>滑铲</span></button>
-        <button class="pad-btn" id="btn-right">▶<span>右移</span></button>
+      <div id="pk-swipe-guide">
+        <div class="sg-ring"></div>
+        <div class="sg-arrow up">▲</div>
+        <div class="sg-arrow down">▼</div>
+        <div class="sg-arrow left">◀</div>
+        <div class="sg-arrow right">▶</div>
+        <div class="sg-text">滑动屏幕：左右切道 · 上跳 · 下滑铲</div>
       </div>
     </section>
 
@@ -990,9 +1042,9 @@
   </main>
 </div>
 
-<script src="js/levels.js?v=15"></script>
-<script src="js/audio.js?v=15"></script>
-<script src="js/engine.js?v=15"></script>
+<script src="js/levels.js?v=16"></script>
+<script src="js/audio.js?v=16"></script>
+<script src="js/engine.js?v=16"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

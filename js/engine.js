@@ -342,7 +342,7 @@
 
   // 实拍背景的灭点约在画面 55% 处，本引擎的地平线与之对齐
   var HORIZON_RATIO = 0.54;
-  var BASE_RATIO = 0.91;
+  var BASE_RATIO = 0.955;   // 人物下沉，给中间道留出可见窗口
 
   function Parkour(level, onDone) {
     this.level = level;
@@ -585,13 +585,16 @@
   Parkour.prototype.showCombo = function () {
     if (this.combo < 2) return;
     var el = $('pk-combo');
-    el.textContent = 'COMBO x' + this.combo;
-    el.classList.remove('pulse');
-    void el.offsetWidth;
-    el.classList.add('pulse', 'show');
+    el.textContent = 'x' + this.combo;
+    el.classList.add('show');
+    // 只在 x3 / x5 的整数倍闪一下金光，其余时候安静地显示数字
+    if (this.combo % 3 === 0 || this.combo % 5 === 0) {
+      el.classList.remove('flash');
+      void el.offsetWidth;
+      el.classList.add('flash');
+    }
     clearTimeout(this._comboTimer);
-    var self = this;
-    this._comboTimer = setTimeout(function () { el.classList.remove('show'); }, 1200);
+    this._comboTimer = setTimeout(function () { el.classList.remove('show'); }, 1600);
   };
 
   Parkour.prototype.shieldBounce = function (obj) {
@@ -818,10 +821,19 @@
     }
   };
 
-  /* ------------------------------------------------ 投影 */
+  /* ------------------------------------------------ 投影
+   * 全场景唯一的透视函数。铁轨枕木、隧道壁流光、木箱、路障、粒子
+   * 全部必须走这里 —— 之前枕木用 2.4、箱子用 2.0、流光用 k²，
+   * 同一个 z 算出三个位置和三种速度，箱子就像浮在静止地面上自己下滑。
+   * z=1.0 是地平线消失点，z=0 是玩家脚下的判定线。 */
+  var PROJ_K = 2.0;
+
+  function projP(z) {
+    return 1 / (1 + Math.max(0, z) * PROJ_K);
+  }
 
   Parkour.prototype.project = function (z, lane) {
-    var p = 1 / (1 + Math.max(0, z) * 2.0);
+    var p = projP(z);
     return {
       x: this.cx + (lane || 0) * this.laneW * p,
       y: this.horizonY + (this.baseY - this.horizonY) * p,
@@ -931,41 +943,46 @@
       c.fillStyle = g2;
       c.fillRect(0, H * 0.58, W, H * 0.42);
 
-      // 实拍图上叠加向前流动的枕木：物体间隔期间画面也一直在跑
+      // 实拍图上叠加向前流动的枕木：物体间隔期间画面也一直在跑。
+      // 关键：枕木放在真实的 z 空间里（不只一个循环相位），走同一个 projP，
+      // 而且 dz/dt 就是 bgScroll 的增速 —— 与木箱完全同速，箱子才像「放在铁轨上」。
       var hy = this.horizonY, by = H;
-      var flow = (this.bgScroll * 8.6) % 1;    // 8.6 ≈ 原来的 1.7 循环/秒 ÷ 0.198 dz/秒
+      var SPAN = 3.0, COUNT = 26, GAP = SPAN / COUNT;
+      var scroll = this.bgScroll % GAP;
       c.save();
       c.fillStyle = th.rail;
-      for (var q = 0; q < 22; q++) {
-        var z = ((q + 1 - flow) % 22) / 22;
-        if (z < 0.03) continue;
-        var pp = 1 / (1 + z * 2.4);
+      for (var q = 0; q < COUNT; q++) {
+        var qz = SPAN - q * GAP - scroll;
+        if (qz < 0.02 || qz > SPAN) continue;
+        var pp = projP(qz);
         var yy = hy + (by - hy) * pp;
         var hw = this.laneW * 1.45 * pp;
         // 越近越清楚：远处淡、近处实，才有纵深
-        c.globalAlpha = 0.06 + 0.26 * pp;
-        c.fillRect(this.cx - hw, yy, hw * 2, Math.max(1, 6 * pp));
+        c.globalAlpha = 0.05 + 0.30 * pp;
+        c.fillRect(this.cx - hw, yy, hw * 2, Math.max(1, 7 * pp));
       }
       c.restore();
 
-      /* 两侧墙壁流光：沿透视射线从灭点向外掠出，近处更快更长。
-         这是「身临其境」最直接的来源——枕木只给节奏，流光给速度。 */
-      var tt = this.bgScroll * 3.2;    // 挂到世界推进量上，子弹时间一起慢
+      /* 两侧墙壁流光：也放进 z 空间，走同一个 projP，与木箱同速。
+         这是「身临其境」最直接的来源——枕木给节奏，流光给速度。 */
+      var SP2 = 2.4, CT2 = 18, GAP2 = SP2 / CT2;
+      var sc2 = this.bgScroll % GAP2;
       c.save();
       c.lineCap = 'round';
-      for (var w = 0; w < 20; w++) {
-        var k = ((w / 20) + tt % (1 / 20)) % 1;
-        var kk = k * k;                       // 透视加速：越靠近画面边缘冲得越快
+      for (var w = 0; w < CT2; w++) {
+        var wz = SP2 - w * GAP2 - sc2;
+        if (wz < 0.05 || wz > SP2) continue;
+        var wp = projP(wz);
+        var wy = hy + (by - hy) * wp;
         for (var sd = -1; sd <= 1; sd += 2) {
-          var px = this.cx + sd * kk * W * 0.72;
-          var py = hy + kk * (H - hy) * 1.10;
-          var len = 8 + 46 * kk;
-          c.globalAlpha = 0.08 + 0.42 * kk;
+          var px = this.cx + sd * this.laneW * 1.75 * wp;
+          var len = 6 + 40 * wp;
+          c.globalAlpha = 0.05 + 0.40 * wp;
           c.strokeStyle = th.light;
-          c.lineWidth = 1 + 3.2 * kk;
+          c.lineWidth = 0.8 + 3.0 * wp;
           c.beginPath();
-          c.moveTo(px, py);
-          c.lineTo(px - sd * len * 0.32, py - len * 0.92);
+          c.moveTo(px, wy);
+          c.lineTo(px - sd * len * 0.30, wy - len * 0.92);
           c.stroke();
         }
       }
@@ -1156,7 +1173,10 @@
     }
 
     /* ---------------- 木箱 / 大金箱 ---------------- */
-    var size = baseSize * s;
+    // 保底可视尺寸：严格透视下远处箱子只有 30px 出头，铭牌上的单词根本看不清。
+    // 角色占了画面下方 28%，箱子靠近时必然从它身上掠过——所以关键是「提前可见」：
+    // 让远箱够大，玩家在箱子还远时就完成判断，靠近被挡也不影响。
+    var size = Math.max(baseSize * s, this.W * 0.16);
 
     // 落地阴影
     c.save();
@@ -1200,46 +1220,52 @@
       c.stroke();
     }
 
-    /* ---------------- 单词卡：浮在箱子上方，不糊住实拍箱面 ---------------- */
+    /* ---------------- 单词铭牌：直接嵌进木箱正面装甲板 ----------------
+       原来是浮在箱子上方的白色大卡片，像贴纸。改成深色铭牌嵌进箱面：
+       内嵌 + AO 暗角 + 金色描边，箱子才像「长」在铁轨上。 */
     if (o.word) {
       var tile = wordTile(o.word);
-      var laneGap = this.laneW * s;
-      // 卡片既要有屏幕空间下限，又不能宽过邻道，否则三张会互相压住
-      var cw = Math.min(Math.max(size * 0.72, this.W * 0.155), laneGap * 0.96);
-      var ch = cw;
-      var cx0 = p.x - cw / 2;
-      var cy0 = p.y - artH - ch - 11 * s;
-
       var hintBorder = o.isAsk && o.fails >= 1;
 
-      // 白边衬底 + 阴影
+      // 贴图是 3/4 视角，正面偏右，铭牌中心跟着右移。
+      // 远处箱子像素少，铭牌占比随距离放大，保证单词在远处也能认出来。
+      var pw = artW * Math.min(0.92, 0.46 + (1 - s) * 0.34);
+      var ph = pw * 0.76;
+      var pcx = p.x + artW * 0.13;
+      var pcy = p.y - artH * 0.45;
+
+      // 铭牌底板
       c.save();
-      c.shadowColor = 'rgba(0,0,0,0.55)';
-      c.shadowBlur = 10 * s + 4;
-      c.fillStyle = '#fdfaf3';
-      roundRect(c, cx0 - 2, cy0 - 2, cw + 4, ch + 4, 9 * s + 3);
+      var pg = c.createLinearGradient(pcx - pw / 2, pcy - ph / 2, pcx + pw / 2, pcy + ph / 2);
+      pg.addColorStop(0, '#1b2730');
+      pg.addColorStop(1, '#090f14');
+      c.fillStyle = pg;
+      roundRect(c, pcx - pw / 2, pcy - ph / 2, pw, ph, 3 * s + 1);
       c.fill();
+
+      // 单词图 + 内阴影
+      c.save();
+      roundRect(c, pcx - pw / 2, pcy - ph / 2, pw, ph, 3 * s + 1);
+      c.clip();
+      if (tile && tile.complete) c.drawImage(tile, pcx - pw / 2, pcy - ph / 2, pw, ph);
+      var ao = c.createRadialGradient(pcx, pcy, pw * 0.14, pcx, pcy, pw * 0.60);
+      ao.addColorStop(0, 'rgba(0,0,0,0)');
+      ao.addColorStop(1, 'rgba(0,0,0,0.58)');
+      c.fillStyle = ao;
+      c.fillRect(pcx - pw / 2, pcy - ph / 2, pw, ph);
       c.restore();
 
-      if (tile && tile.complete) {
-        c.save();
-        roundRect(c, cx0, cy0, cw, ch, 9 * s + 2);
-        c.clip();
-        c.drawImage(tile, cx0, cy0, cw, ch);
-        c.restore();
-      }
-
-      c.save();
-      c.strokeStyle = hintBorder ? 'rgba(245,185,66,0.98)' : 'rgba(245,185,66,0.6)';
-      c.lineWidth = (hintBorder ? 5 : 2) * s + 1;
-      if (hintBorder) { c.shadowColor = 'rgba(245,185,66,0.9)'; c.shadowBlur = 16; }
-      roundRect(c, cx0, cy0, cw, ch, 9 * s + 2);
+      // 金边：答错一次后加粗发光
+      c.strokeStyle = hintBorder ? 'rgba(245,185,66,1)' : 'rgba(245,185,66,0.42)';
+      c.lineWidth = (hintBorder ? 3.2 : 1.3) * s + 0.7;
+      if (hintBorder) { c.shadowColor = 'rgba(245,185,66,0.85)'; c.shadowBlur = 14; }
+      roundRect(c, pcx - pw / 2, pcy - ph / 2, pw, ph, 3 * s + 1);
       c.stroke();
       c.restore();
 
-      // 连错两次：卡上方加金箭头，孩子照着一看就懂
+      // 连错两次：箱子上方浮一个金箭头，照着点就懂
       if (hintBorder && o.fails >= 2) {
-        var ay = Math.max(14, cy0 - 10 * s);
+        var ay = Math.max(14, pcy - ph / 2 - 14 * s);
         var pulse = 0.6 + 0.4 * Math.abs(Math.sin(Date.now() / 260));
         c.save();
         c.globalAlpha = pulse;
@@ -1294,7 +1320,7 @@
     var y = this.baseY - jumpOff;
     var squashPulse = Math.max(this.takeoffSquash, this.landSquash);
     var squash = squashPulse * squashPulse * 0.20;
-    var heroH = this.H * 0.282;   // 人物在最近处，应该是画面里最大的：0.235 -> 0.282
+    var heroH = this.H * 0.252;   // 受限于「地平线到脚下只有 37% 画面高」，28% 会挡死中间道
 
     // 影子：跳得越高越淡越小
     c.save();
@@ -1499,29 +1525,29 @@
 
   function bindParkourInput() {
     var canvas = $('pk-canvas');
-    var sx = 0, sy = 0, moved = false;
+    var sx = 0, sy = 0, down = false;
+    var THRESH = 28;          // 滑动 28px 即触发，不等抬手指
 
     canvas.addEventListener('pointerdown', function (e) {
-      sx = e.clientX; sy = e.clientY; moved = true;
+      sx = e.clientX; sy = e.clientY; down = true;
     }, { passive: true });
 
-    canvas.addEventListener('pointerup', function (e) {
-      if (!moved || !pk) return;
-      moved = false;
+    /* 跟手：pointermove 里就判方向并立刻执行，不用等手指抬起。
+       触发后把起点重置到当前位置，所以一次按住可以连续滑（左右左右）。 */
+    canvas.addEventListener('pointermove', function (e) {
+      if (!down || !pk) return;
       var dx = e.clientX - sx, dy = e.clientY - sy;
-      if (Math.abs(dx) > 26 && Math.abs(dx) > Math.abs(dy)) {
-        pkMove(dx > 0 ? 1 : -1);
-      } else if (dy < -30) {
-        pkJump();
-      } else if (dy > 30) {
-        pkSlide();
-      }
+      if (Math.abs(dx) < THRESH && Math.abs(dy) < THRESH) return;
+      if (Math.abs(dx) > Math.abs(dy)) pkMove(dx > 0 ? 1 : -1);
+      else if (dy < 0) pkJump();
+      else pkSlide();
+      sx = e.clientX; sy = e.clientY;
+      hideSwipeGuide();
     }, { passive: true });
 
-    $('btn-left').addEventListener('click', function () { pkMove(-1); });
-    $('btn-right').addEventListener('click', function () { pkMove(1); });
-    $('btn-jump').addEventListener('click', pkJump);
-    $('btn-slide').addEventListener('click', pkSlide);
+    canvas.addEventListener('pointerup', function () { down = false; }, { passive: true });
+    canvas.addEventListener('pointercancel', function () { down = false; }, { passive: true });
+
     $('pk-replay').addEventListener('click', function () {
       S.sfx.click();
       if (pk && pk.currentAsk) S.speak(pk.currentAsk.en, 0.85);
@@ -1534,6 +1560,25 @@
       else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') pkJump();
       else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') pkSlide();
     });
+  }
+
+  /* 手势引导：本次游戏第一次进跑酷时出现，滑一下就消失 */
+  var swipeGuideDone = false;
+
+  function showSwipeGuide() {
+    var g = $('pk-swipe-guide');
+    if (!g || swipeGuideDone) return;
+    g.classList.add('show');
+    clearTimeout(g._t);
+    g._t = setTimeout(hideSwipeGuide, 3600);
+  }
+
+  function hideSwipeGuide() {
+    var g = $('pk-swipe-guide');
+    if (!g) return;
+    clearTimeout(g._t);
+    g.classList.remove('show');
+    swipeGuideDone = true;
   }
 
   function pkMove(dir) {
@@ -1580,6 +1625,7 @@
       nextStage();
     });
     pk.start();
+    showSwipeGuide();
   }
 
   /* ================================================================ 开镜点射 */
