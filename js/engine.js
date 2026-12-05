@@ -85,7 +85,7 @@
 
   var IMG = {};
   var assetsReady = false;
-  var ASSET_VER = '4';   // 素材版本号，改图后 +1 让微信不吃旧缓存
+  var ASSET_VER = '5';   // 素材版本号，改图后 +1 让微信不吃旧缓存
 
   function loadAssets(done) {
     var total = ASSET_LIST.length, settled = 0, called = false;
@@ -1275,46 +1275,17 @@
     c.transform(1, 0, shear, 1, 0, 0);   // 剪切：头脚错开，产生迈步感
     c.scale(sx, sy);
 
-    // 跑步固定用同一张立绘：run1/run2 有 97% 像素相同，切换反而造成 8Hz 的顿挫感
-    var key = this.artSlide ? 'hero_slide' : (this.artJump ? 'hero_jump' : 'hero_run1');
+    // 新素材 run1/run2 是两张真正不同的正背面迈步帧，直接交替即可
+    // runPhase 每增 1 走一步（约 0.45s），两张帧交替 = 左右脚轮换
+    var runFrame = (Math.floor(this.runPhase) % 2 === 0) ? 'hero_run1' : 'hero_run2';
+    var key = this.artSlide ? 'hero_slide' : (this.artJump ? 'hero_jump' : runFrame);
     var sp = img(key);
     var t = sp ? trim(sp, key) : null;
     if (t) {
       var hh = heroH;
       var ww = hh * t.w / t.h;
-      if (!this.artJump && !this.artSlide && runW > 0.1) {
-        /* 背对镜头跑：立绘竖切成左右两腿，各绕髋点反相摆动 —— 一腿抬起一腿蹬地 */
-        var split = Math.round(t.h * 0.55);             // 腰线
-        var midX = Math.round(t.w * 0.50);              // 两腿分界（背部中线）
-        var ov = Math.max(2, Math.round(t.h * 0.025));  // 上下重叠，防接缝露底
-        var legH = hh * (t.h - split) / t.h;
-        var waistY = -legH;
-        var legSrcH = t.h - split + ov;
-        var legDstH = legH + hh * ov / t.h;
-        var legDstY = -hh * ov / t.h;                    // 源图从 split-ov 起，目标要整体上移
-        var swing = stride * 0.14 * runW;               // 摆腿幅度
-        var hipL = 0.25, hipR = 0.75;                   // 左右髋在立绘横向的位置
-        // 上半身（含背包）保持完整
-        c.drawImage(t.cv, 0, 0, t.w, split + ov,
-                    -ww / 2, -hh, ww, hh * (split + ov) / t.h);
-        // 左腿：绕左髋旋转 +swing
-        c.save();
-        c.translate(-ww / 2 + ww * hipL, waistY);
-        c.rotate(swing);
-        c.drawImage(t.cv, 0, split - ov, midX, legSrcH,
-                    -ww * hipL, legDstY, ww * midX / t.w, legDstH);
-        c.restore();
-        // 右腿：绕右髋旋转 -swing，两腿反相 = 交替迈步
-        c.save();
-        c.translate(-ww / 2 + ww * hipR, waistY);
-        c.rotate(-swing);
-        c.drawImage(t.cv, midX, split - ov, t.w - midX, legSrcH,
-                    ww * (midX / t.w - hipR), legDstY,
-                    ww * (t.w - midX) / t.w, legDstH);
-        c.restore();
-      } else {
-        c.drawImage(t.cv, -ww / 2, -hh, ww, hh);
-      }
+      // 整张绘制：新立绘自带迈步姿态，不再竖切摆腿（会撕坏正背面）
+      c.drawImage(t.cv, -ww / 2, -hh, ww, hh);
     } else {
       this.drawHeroShape(c, heroH, this.artJump, this.artSlide);
     }
