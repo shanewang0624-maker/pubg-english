@@ -77,6 +77,7 @@
 
   var IMG = {};
   var assetsReady = false;
+  var ASSET_VER = '3';   // 素材版本号，改图后 +1 让微信不吃旧缓存
 
   function loadAssets(done) {
     var total = ASSET_LIST.length, settled = 0, called = false;
@@ -92,7 +93,7 @@
         if (i === 0) tryExt(name, 1);
         else { IMG[name] = null; settled++; finish(); }
       };
-      img.src = 'assets/' + name + '.' + ext;
+      img.src = 'assets/' + name + '.' + ext + '?v=' + ASSET_VER;
     }
     ASSET_LIST.forEach(function (n) { tryExt(n, 0); });
 
@@ -103,6 +104,58 @@
   }
 
   function img(name) { return IMG[name] || null; }
+
+  /* ------------------------------------------------ 裁掉贴图透明留白
+   * 素材是 512² 正方形，主体只占中间一块（步枪的透明区甚至 92%）。
+   * 直接按原图绘制会「看着小、脚底悬空」，所以按 alpha 求包围盒再裁。 */
+
+  var trimCache = {};
+
+  function trim(imgEl, key) {
+    if (trimCache[key]) return trimCache[key];
+    if (!imgEl || !imgEl.naturalWidth) return null;
+
+    var w = imgEl.naturalWidth, h = imgEl.naturalHeight;
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    var cx = cv.getContext('2d');
+    cx.drawImage(imgEl, 0, 0);
+
+    var data;
+    try { data = cx.getImageData(0, 0, w, h).data; } catch (e) { return null; }
+
+    var minX = w, minY = h, maxX = 0, maxY = 0, found = false;
+    for (var y = 0; y < h; y += 2) {
+      for (var x = 0; x < w; x += 2) {
+        if (data[(y * w + x) * 4 + 3] > 12) {
+          found = true;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (!found) return null;
+
+    minX = Math.max(0, minX - 2); minY = Math.max(0, minY - 2);
+    maxX = Math.min(w - 1, maxX + 2); maxY = Math.min(h - 1, maxY + 2);
+    var tw = maxX - minX, th = maxY - minY;
+
+    var out = document.createElement('canvas');
+    out.width = tw; out.height = th;
+    out.getContext('2d').drawImage(imgEl, minX, minY, tw, th, 0, 0, tw, th);
+
+    var res = { cv: out, w: tw, h: th, url: out.toDataURL('image/png') };
+    trimCache[key] = res;
+    return res;
+  }
+
+  /* 给 DOM 用的裁剪版地址（步枪这类超宽图必须裁，否则 contain 后小得看不见） */
+  function trimmedSrc(name) {
+    var t = trim(img(name), name);
+    return t ? t.url : null;
+  }
 
   /* ------------------------------------------------ 单词兜底贴图（SVG）
    * 不用 canvas fillText 画 emoji：iOS 上 canvas 的 font 串一旦被判定无效，
@@ -279,8 +332,9 @@
 
   /* ================================================================ 2.5D 跑酷 */
 
-  var HORIZON_RATIO = 0.36;
-  var BASE_RATIO = 0.86;
+  // 实拍背景的灭点约在画面 55% 处，本引擎的地平线与之对齐
+  var HORIZON_RATIO = 0.54;
+  var BASE_RATIO = 0.91;
 
   function Parkour(level, onDone) {
     this.level = level;
@@ -703,7 +757,7 @@
   /* ------------------------------------------------ 投影 */
 
   Parkour.prototype.project = function (z, lane) {
-    var p = 1 / (1 + Math.max(0, z) * 2.4);
+    var p = 1 / (1 + Math.max(0, z) * 2.0);
     return {
       x: this.cx + (lane || 0) * this.laneW * p,
       y: this.horizonY + (this.baseY - this.horizonY) * p,
@@ -761,22 +815,36 @@
   };
 
   Parkour.prototype.drawBackdrop = function (c, W, H) {
-    if (!this.backdrop) this.backdrop = this.paintBackdrop(W, H);
-
     var bg = img(this.level.bg);
+    var th = this.level.theme;
+
     if (bg) {
-      var bh = H * 0.62;
-      var scale = Math.max(W / bg.width, bh / bg.height);
-      var bw = bg.width * scale, bhh = bg.height * scale;
-      c.drawImage(bg, (W - bw) / 2, this.horizonY - bhh + H * 0.14, bw, bhh);
-      c.fillStyle = 'rgba(6,12,16,0.35)';
-      c.fillRect(0, 0, W, this.horizonY + 6);
-    } else {
-      c.drawImage(this.backdrop, 0, 0, W, H);
+      // 实拍图铺满，让图里的灭点正好落在本引擎的地平线上
+      var scale = Math.max(W / bg.width, H / bg.height);
+      var bw = bg.width * scale, bh = bg.height * scale;
+      c.drawImage(bg, (W - bw) / 2, this.horizonY - bh * 0.55, bw, bh);
+
+      // 顶部压暗（HUD 与泡泡要读得清）
+      var g1 = c.createLinearGradient(0, 0, 0, H * 0.30);
+      g1.addColorStop(0, 'rgba(4,10,14,0.70)');
+      g1.addColorStop(1, 'rgba(4,10,14,0)');
+      c.fillStyle = g1;
+      c.fillRect(0, 0, W, H * 0.30);
+
+      // 底部渐暗（让主角和箱子有落脚感）
+      var g2 = c.createLinearGradient(0, H * 0.58, 0, H);
+      g2.addColorStop(0, 'rgba(5,12,17,0)');
+      g2.addColorStop(1, 'rgba(5,12,17,0.72)');
+      c.fillStyle = g2;
+      c.fillRect(0, H * 0.58, W, H * 0.42);
+      return;
     }
 
+    // ---- 没有实拍图时的程序化兜底 ----
+    if (!this.backdrop) this.backdrop = this.paintBackdrop(W, H);
+    c.drawImage(this.backdrop, 0, 0, W, H);
+
     // 隧道应急灯流光
-    var th = this.level.theme;
     var t = performance.now() / 1000;
     for (var i = 0; i < 7; i++) {
       var f = ((i / 7) + (t * 0.18) % (1 / 7)) % 1;
@@ -862,6 +930,9 @@
   };
 
   Parkour.prototype.drawTrack = function (c, W, H) {
+    // 实拍背景自带铁轨与枕木，再画一遍会变成双重轨道
+    if (img(this.level.bg)) return;
+
     var th = this.level.theme;
     var hy = this.horizonY, by = H;
 
@@ -929,118 +1000,160 @@
     var s = p.s;
     var baseSize = this.W * 0.265;
 
+    /* ---------------- 跨轨路障 ---------------- */
     if (o.kind === 'barricade') {
-      var bw = this.laneW * 3.0 * s, bh = baseSize * 0.62 * s;
-      var real = img('prop_barricade');
-      if (real) {
-        c.drawImage(real, this.cx - bw / 2, p.y - bh, bw, bh);
+      var targetW = this.laneW * 2.9 * s;
+      var bar = trim(img('prop_barricade'), 'prop_barricade');
+      if (bar) {
+        var bh = targetW * bar.h / bar.w;
+        c.drawImage(bar.cv, this.cx - targetW / 2, p.y - bh, targetW, bh);
       } else {
+        var fbw = targetW, fbh = baseSize * 0.62 * s;
         c.fillStyle = '#c2410c';
-        roundRect(c, this.cx - bw / 2, p.y - bh, bw, bh, 4 * s + 2);
+        roundRect(c, this.cx - fbw / 2, p.y - fbh, fbw, fbh, 4 * s + 2);
         c.fill();
         c.fillStyle = '#fde68a';
-        var stripes = Math.max(3, Math.floor(bw / 26));
+        var stripes = Math.max(3, Math.floor(fbw / 26));
         for (var i = 0; i < stripes; i++) {
           if (i % 2) continue;
-          c.fillRect(this.cx - bw / 2 + i * (bw / stripes), p.y - bh * 0.75, bw / stripes, bh * 0.2);
+          c.fillRect(this.cx - fbw / 2 + i * (fbw / stripes), p.y - fbh * 0.75, fbw / stripes, fbh * 0.2);
         }
-        c.fillStyle = '#1e293b';
-        c.fillRect(this.cx - bw / 2, p.y - 4 * s, bw, 4 * s);
       }
       return;
     }
 
+    /* ---------------- 木箱 / 大金箱 ---------------- */
     var size = baseSize * s;
-    var glow = o.isAsk && o.fails >= 1;
 
+    // 落地阴影
+    c.save();
+    c.globalAlpha = 0.32;
+    c.fillStyle = '#000';
+    c.beginPath();
+    c.ellipse(p.x, p.y, size * 0.40, size * 0.11, 0, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // 大金箱光晕
     if (o.kind === 'gold') {
-      var gr = c.createRadialGradient(p.x, p.y - size / 2, size * 0.1, p.x, p.y - size / 2, size * 0.9);
-      gr.addColorStop(0, 'rgba(251,191,36,0.55)');
+      var gr = c.createRadialGradient(p.x, p.y - size * 0.45, size * 0.1, p.x, p.y - size * 0.45, size * 0.95);
+      gr.addColorStop(0, 'rgba(251,191,36,0.5)');
       gr.addColorStop(1, 'rgba(251,191,36,0)');
       c.fillStyle = gr;
-      c.fillRect(p.x - size, p.y - size * 1.5, size * 2, size * 1.8);
+      c.fillRect(p.x - size, p.y - size * 1.6, size * 2, size * 1.9);
     }
 
-    if (glow) {
-      c.save();
-      c.strokeStyle = 'rgba(245,185,66,0.95)';
-      c.lineWidth = 5 * s + 1;
-      c.shadowColor = 'rgba(245,185,66,0.9)';
-      c.shadowBlur = 18;
-      roundRect(c, p.x - size * 0.46, p.y - size * 0.92, size * 0.92, size * 0.92, 10 * s);
-      c.stroke();
-      c.restore();
-    }
+    var artKey = o.kind === 'gold' ? 'prop_gold' : 'prop_crate';
+    var art = trim(img(artKey), artKey);
+    var artW, artH;
 
-    var propImg = img(o.kind === 'gold' ? 'prop_gold' : 'prop_crate');
-    if (propImg) {
-      c.drawImage(propImg, p.x - size / 2, p.y - size, size, size);
+    if (art) {
+      var k = Math.min(size / art.w, size / art.h);
+      artW = art.w * k;
+      artH = art.h * k;
+      c.drawImage(art.cv, p.x - artW / 2, p.y - artH, artW, artH);
     } else {
       // 木箱兜底
-      var g2 = c.createLinearGradient(p.x - size / 2, p.y - size, p.x + size / 2, p.y);
+      artW = size * 0.9;
+      artH = size * 0.9;
+      var g2 = c.createLinearGradient(p.x - artW / 2, p.y - artH, p.x + artW / 2, p.y);
       g2.addColorStop(0, o.kind === 'gold' ? '#fcd34d' : '#c99a5b');
       g2.addColorStop(1, o.kind === 'gold' ? '#b45309' : '#7c5834');
       c.fillStyle = g2;
-      roundRect(c, p.x - size * 0.45, p.y - size * 0.9, size * 0.9, size * 0.9, 8 * s + 2);
+      roundRect(c, p.x - artW / 2, p.y - artH, artW, artH, 8 * s + 2);
       c.fill();
       c.strokeStyle = o.kind === 'gold' ? '#fff2c0' : '#5b3f24';
       c.lineWidth = 3 * s + 1;
       c.stroke();
-      c.beginPath();
-      c.moveTo(p.x - size * 0.45, p.y - size * 0.45);
-      c.lineTo(p.x + size * 0.45, p.y - size * 0.45);
-      c.stroke();
     }
 
-    // 箱面图案：铺满箱面，另加浅色托底，深色隧道里也能一眼认出
+    /* ---------------- 单词卡：浮在箱子上方，不糊住实拍箱面 ---------------- */
     if (o.word) {
       var tile = wordTile(o.word);
-      var ts = size * 0.78;
-      var tx = p.x - ts / 2;
-      var ty = p.y - size * 0.9 + (size * 0.9 - ts) / 2;
+      var laneGap = this.laneW * s;
+      // 卡片既要有屏幕空间下限，又不能宽过邻道，否则三张会互相压住
+      var cw = Math.min(Math.max(size * 0.72, this.W * 0.155), laneGap * 0.96);
+      var ch = cw;
+      var cx0 = p.x - cw / 2;
+      var cy0 = p.y - artH - ch - 11 * s;
 
+      var hintBorder = o.isAsk && o.fails >= 1;
+
+      // 白边衬底 + 阴影
       c.save();
-      c.shadowColor = 'rgba(0,0,0,0.5)';
+      c.shadowColor = 'rgba(0,0,0,0.55)';
       c.shadowBlur = 10 * s + 4;
-      c.fillStyle = o.kind === 'gold' ? '#fff3cf' : '#fdf6e6';
-      roundRect(c, tx - 3 * s, ty - 3 * s, ts + 6 * s, ts + 6 * s, 12 * s + 3);
+      c.fillStyle = '#fdfaf3';
+      roundRect(c, cx0 - 2, cy0 - 2, cw + 4, ch + 4, 9 * s + 3);
       c.fill();
       c.restore();
 
-      if (tile && tile.complete) c.drawImage(tile, tx, ty, ts, ts);
+      if (tile && tile.complete) {
+        c.save();
+        roundRect(c, cx0, cy0, cw, ch, 9 * s + 2);
+        c.clip();
+        c.drawImage(tile, cx0, cy0, cw, ch);
+        c.restore();
+      }
+
+      c.save();
+      c.strokeStyle = hintBorder ? 'rgba(245,185,66,0.98)' : 'rgba(245,185,66,0.6)';
+      c.lineWidth = (hintBorder ? 5 : 2) * s + 1;
+      if (hintBorder) { c.shadowColor = 'rgba(245,185,66,0.9)'; c.shadowBlur = 16; }
+      roundRect(c, cx0, cy0, cw, ch, 9 * s + 2);
+      c.stroke();
+      c.restore();
+
+      // 连错两次：卡上方加金箭头，孩子照着一看就懂
+      if (hintBorder && o.fails >= 2) {
+        var ay = Math.max(14, cy0 - 10 * s);
+        var pulse = 0.6 + 0.4 * Math.abs(Math.sin(Date.now() / 260));
+        c.save();
+        c.globalAlpha = pulse;
+        c.fillStyle = '#fbbf24';
+        c.beginPath();
+        c.moveTo(p.x, ay + 10);
+        c.lineTo(p.x - 11, ay - 5);
+        c.lineTo(p.x + 11, ay - 5);
+        c.closePath();
+        c.fill();
+        c.restore();
+      }
     }
   };
 
   Parkour.prototype.drawHero = function (c) {
     var x = this.cx + this.heroX;
-    var jumpOff = this.jumpT >= 0 ? Math.sin(Math.PI * this.jumpT) * this.H * 0.17 : 0;
+    var jumpOff = this.jumpT >= 0 ? Math.sin(Math.PI * this.jumpT) * this.H * 0.16 : 0;
     var y = this.baseY - jumpOff;
-    var squash = this.slideT >= 0 ? 0.55 : 1;
-    var heroH = this.H * 0.26;
+    var sliding = this.slideT >= 0;
+    var heroH = this.H * 0.235;
 
     // 影子
     c.save();
-    c.globalAlpha = 0.34 - (jumpOff / (this.H * 0.5)) * 0.2;
+    c.globalAlpha = Math.max(0.12, 0.38 - (jumpOff / (this.H * 0.5)) * 0.22);
     c.fillStyle = '#000';
     c.beginPath();
-    c.ellipse(x, this.baseY + 4, this.W * 0.09 * (1 - jumpOff / (this.H * 0.6)), 8, 0, 0, Math.PI * 2);
+    c.ellipse(x, this.baseY + 5, this.W * 0.085 * (1 - jumpOff / (this.H * 0.6)), 7, 0, 0, Math.PI * 2);
     c.fill();
     c.restore();
 
+    var frame = (Math.floor(this.runPhase) % 2 === 0) ? 'hero_run1' : 'hero_run2';
+    var key = this.jumpT >= 0 ? 'hero_jump' : (sliding ? 'hero_slide' : frame);
+    var sp = img(key);
+    var t = sp ? trim(sp, key) : null;
+
     c.save();
     c.translate(x, y);
-    c.rotate(this.heroTilt + (this.slideT >= 0 ? -0.35 : 0));
-    c.scale(1, squash);
+    c.rotate(this.heroTilt + (sliding ? -0.18 : 0));
 
-    var frame = (Math.floor(this.runPhase) % 2 === 0) ? 'hero_run1' : 'hero_run2';
-    var key = this.jumpT >= 0 ? 'hero_jump' : (this.slideT >= 0 ? 'hero_slide' : frame);
-    var sp = img(key);
-    if (sp) {
-      var hh = heroH * (this.slideT >= 0 ? 1.25 : 1);
-      var ww = hh * (sp.width / sp.height);
-      c.drawImage(sp, -ww / 2, -hh + 8, ww, hh);
+    if (t) {
+      var hh = heroH * (sliding ? 0.72 : 1);
+      var ww = hh * t.w / t.h;
+      c.drawImage(t.cv, -ww / 2, -hh, ww, hh);
     } else {
-      this.drawHeroShape(c, heroH, this.jumpT >= 0, this.slideT >= 0);
+      c.scale(1, sliding ? 0.55 : 1);
+      this.drawHeroShape(c, heroH, this.jumpT >= 0, sliding);
     }
     c.restore();
   };
@@ -1255,11 +1368,15 @@
       pool.forEach(function (w, i) {
         var card = document.createElement('button');
         card.className = 'bot-card' + (isGold ? ' gold' : '');
+        var face = trimmedSrc('prop_bot');
         card.innerHTML =
-          '<div class="bot-tag">' + (isGold ? '💰' : '🤖') + ' #' + (i + 1) + '</div>' +
-          '<img alt="' + w.en + '">' +
+          '<div class="bot-tag">' +
+            (face ? '<img class="bot-face" src="' + face + '" alt="">' : (isGold ? '💰' : '🤖')) +
+            ' <span>#' + (i + 1) + '</span>' +
+          '</div>' +
+          '<img class="bot-main" alt="' + w.en + '">' +
           '<div class="bot-name">TARGET</div>';
-        card.querySelector('img').src = wordTile(w).src;
+        card.querySelector('.bot-main').src = wordTile(w).src;
         card.addEventListener('click', function () {
           if (locked) return;
           S.sfx.laser();
@@ -1288,7 +1405,7 @@
             if (wrong >= 2) {
               var around = grid.querySelectorAll('.bot-card');
               for (var k = 0; k < around.length; k++) {
-                if (around[k].querySelector('img').src === wordTile(ask).src) around[k].classList.add('hint');
+                if (around[k].querySelector('.bot-main').src === wordTile(ask).src) around[k].classList.add('hint');
               }
             }
           }
@@ -1312,6 +1429,10 @@
 
     var idx = 0;
     var gained = 0;
+
+    // 密码箱用实拍图，缺图时退回 emoji
+    var safeSrc = trimmedSrc('prop_safe');
+    $('cipher-safe').innerHTML = safeSrc ? '<img src="' + safeSrc + '" alt="safe">' : '🔒';
 
     function render() {
       var clue = cfg.clues[idx];
@@ -1389,8 +1510,10 @@
     $('armory-status').textContent = '按字母顺序，把配件装进枪槽';
 
     var rifle = $('armory-rifle');
-    var rimg = img('prop_rifle');
-    rifle.innerHTML = rimg ? '<img src="assets/prop_rifle.webp" alt="rifle">' : '<div class="rifle-fallback">🔫</div>';
+    var rsrc = trimmedSrc('prop_rifle');
+    rifle.innerHTML = rsrc
+      ? '<img src="' + rsrc + '" alt="rifle">'
+      : '<div class="rifle-fallback">🔫</div>';
 
     var slotBox = $('armory-slots');
     slotBox.innerHTML = '';
