@@ -1547,6 +1547,7 @@
   /* ------------------------------------------------ 输入 */
 
   var pk = null;
+  var scopeStage = null;
 
   function bindParkourInput() {
     var canvas = $('pk-canvas');
@@ -1655,87 +1656,554 @@
 
   /* ================================================================ 开镜点射 */
 
-  function startScope() {
-    var lv = state.level;
-    var cfg = lv.scope;
-    showScreen('screen-scope');
-    setHud('开镜');
+  /* ================================================================ 开镜：第一人称 4x 光学倍镜
+   * 整块由 canvas 渲染：镜筒暗角、带刻度准星、掩体后探身的机器人、
+   * 准星吸附锁定、开火曳光弹与命中顿帧。答题流程（轮次/金币/答错提示）与原版一致。 */
 
-    var idx = 0, locked = false, wrong = 0;
-    var order = shuffle(lv.words);
-    var roundWords = [];
-    for (var i = 0; i < cfg.rounds; i++) roundWords.push(order[i % order.length]);
+  function ScopeStage(level, onDone) {
+    this.level = level;
+    this.cfg = level.scope;
+    this.onDone = onDone;
+    this.canvas = $('scope-canvas');
+    this.ctx = this.canvas.getContext('2d');
+    this.raf = null;
+    this.lastTs = 0;
+    this.t = 0;
 
-    $('scope-tip').textContent = '4x 倍镜已开启 · 听发音点机器人';
+    this.idx = 0;
+    this.wrong = 0;
+    this.locked = false;
+    this.bots = [];
+    this.aim = { x: 0, y: 0 };
+    this.tpos = { x: 0, y: 0 };
+    this.snap = -1;
+    this.flash = 0;
+    this.shake = 0;
+    this.hitstop = 0;
+    this.tracer = null;
+    this.parts = [];
+    this.dead = false;
+    this.zoomed = 0;
 
-    function render() {
-      var ask = roundWords[idx];
-      var isGold = cfg.goldRound && idx === cfg.goldRound;
-      var nOpt = cfg.options;
-      var others = shuffle(lv.words.filter(function (w) { return w.id !== ask.id; })).slice(0, nOpt - 1);
-      var pool = shuffle([ask].concat(others));
+    var order = shuffle(level.words);
+    this.roundWords = [];
+    for (var i = 0; i < this.cfg.rounds; i++) this.roundWords.push(order[i % order.length]);
 
-      $('scope-progress').textContent = (idx + 1) + ' / ' + cfg.rounds;
-      $('scope-title').textContent = isGold ? '💰 大金机器人' : '🤖 巡逻机器人';
+    this.resize();
+    var self = this;
+    window.addEventListener('resize', function () { if (!self.dead) self.resize(); });
+    this.bindInput();
+  }
 
-      var grid = $('scope-grid');
-      grid.innerHTML = '';
-      grid.style.gridTemplateColumns = nOpt >= 3 ? 'repeat(3,1fr)' : 'repeat(2,1fr)';
-      locked = false;
-      wrong = 0;
+  ScopeStage.prototype.resize = function () {
+    var rect = this.canvas.parentElement.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.W = Math.max(280, Math.round(rect.width));
+    this.H = Math.max(260, Math.round(rect.height));
+    this.canvas.width = this.W * dpr;
+    this.canvas.height = this.H * dpr;
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.cx = this.W / 2;
+    this.cy = this.H / 2;
+    this.radius = Math.min(this.W, this.H) * 0.40;   // 镜筒内视野半径
+    if (!this.aim.x) {
+      this.aim.x = this.cx; this.aim.y = this.cy;
+      this.tpos.x = this.cx; this.tpos.y = this.cy;
+    }
+  };
 
-      pool.forEach(function (w, i) {
-        var card = document.createElement('button');
-        card.className = 'bot-card' + (isGold ? ' gold' : '');
-        var face = trimmedSrc('prop_bot');
-        card.innerHTML =
-          '<div class="bot-tag">' +
-            (face ? '<img class="bot-face" src="' + face + '" alt="">' : (isGold ? '💰' : '🤖')) +
-            ' <span>#' + (i + 1) + '</span>' +
-          '</div>' +
-          '<img class="bot-main" alt="' + w.en + '">' +
-          '<div class="bot-name">TARGET</div>';
-        card.querySelector('.bot-main').src = wordTile(w).src;
-        card.addEventListener('click', function () {
-          if (locked) return;
-          S.sfx.laser();
-          if (w.id === ask.id) {
-            locked = true;
-            card.classList.add('hit');
-            S.sfx.gold();
-            S.speak(ask.en, 1.0);
-            bubble(ask, 1800);
-            var gain = isGold ? lv.reward.goldHit : lv.reward.hit;
-            state.runCoins += gain;
-            setHud('开镜');
-            $('scope-tip').textContent = '命中！+' + gain;
-            setTimeout(function () {
-              idx++;
-              if (idx >= cfg.rounds) { nextStage(); }
-              else { render(); }
-            }, 760);
-          } else {
-            wrong++;
-            card.classList.add('miss');
-            S.sfx.error();
-            bubble(ask, 1800);
-            S.speak(ask.en, 0.72);
-            $('scope-tip').textContent = wrong >= 2 ? '看金色边：正确的是它' : '再听一遍，别急';
-            if (wrong >= 2) {
-              var around = grid.querySelectorAll('.bot-card');
-              for (var k = 0; k < around.length; k++) {
-                if (around[k].querySelector('.bot-main').src === wordTile(ask).src) around[k].classList.add('hint');
-              }
-            }
-          }
-        });
-        grid.appendChild(card);
-      });
+  ScopeStage.prototype.bindInput = function () {
+    var self = this;
+    var downX = 0, downY = 0, isDown = false;
 
-      setTimeout(function () { S.speak(ask.en, 0.96); }, 220);
+    this.canvas.addEventListener('pointerdown', function (e) {
+      var r = self.canvas.getBoundingClientRect();
+      downX = e.clientX; downY = e.clientY; isDown = true;
+      self.tpos.x = e.clientX - r.left;
+      self.tpos.y = e.clientY - r.top;
+    });
+
+    this.canvas.addEventListener('pointermove', function (e) {
+      var r = self.canvas.getBoundingClientRect();
+      self.tpos.x = e.clientX - r.left;
+      self.tpos.y = e.clientY - r.top;
+    });
+
+    this.canvas.addEventListener('pointerup', function (e) {
+      if (!isDown) return;
+      isDown = false;
+      // 抬起位置与按下位置几乎相同 = 点击开火；拖动了就只是瞄准
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) < 16) self.fire();
+    });
+  };
+
+  ScopeStage.prototype.start = function () {
+    this.setupRound();
+    var self = this;
+    this.lastTs = performance.now();
+    (function loop(ts) {
+      if (self.dead) return;
+      var dt = Math.min((ts - self.lastTs) / 1000, 0.05);
+      self.lastTs = ts;
+      self.update(dt);
+      self.draw();
+      self.raf = requestAnimationFrame(loop);
+    })(this.lastTs);
+  };
+
+  ScopeStage.prototype.destroy = function () {
+    this.dead = true;
+    if (this.raf) cancelAnimationFrame(this.raf);
+  };
+
+  ScopeStage.prototype.setupRound = function () {
+    var ask = this.roundWords[this.idx];
+    var isGold = this.cfg.goldRound && this.idx === this.cfg.goldRound;
+    var nOpt = Math.max(2, this.cfg.options);
+    var others = shuffle(this.level.words.filter(function (w) { return w.id !== ask.id; })).slice(0, nOpt - 1);
+    var pool = shuffle([ask].concat(others));
+
+    this.wrong = 0;
+    this.locked = false;
+    this.tracer = null;
+    this.parts = [];
+    this.currentAsk = ask;
+
+    $('scope-progress').textContent = (this.idx + 1) + ' / ' + this.cfg.rounds;
+    $('scope-title').textContent = isGold ? '💰 大金机器人' : '🤖 巡逻机器人';
+    $('scope-tip').textContent = '拖动准星瞄准，点一下开火';
+
+    // 机器人只占镜片中间一段，别贴到圆边上被镜筒裁掉
+    var W = this.W;
+    var span = W * 0.40;
+    var startX = this.cx - span / 2;
+    this.bots = pool.map(function (w, i) {
+      var n = pool.length;
+      var fx = n === 1 ? 0.5 : i / (n - 1);
+      return {
+        word: w,
+        x: startX + span * fx + (Math.random() - 0.5) * W * 0.02,
+        y: this.cy + this.H * 0.055 + (Math.random() - 0.5) * this.H * 0.04,
+        r: Math.min(this.W, this.H) * 0.098,
+        alive: true,
+        gold: isGold && w.id === this.roundWords[this.idx].id,
+        hit: 0, miss: 0, born: 0
+      };
+    }, this);
+
+    var self = this;
+    setTimeout(function () { if (!self.dead) S.speak(ask.en, 0.96); }, 220);
+  };
+
+  ScopeStage.prototype.fire = function () {
+    if (this.locked || this.hitstop > 0) return;
+
+    // 找离准星最近、且在吸附范围内的机器人
+    var best = -1, bestD = Infinity;
+    for (var i = 0; i < this.bots.length; i++) {
+      var b = this.bots[i];
+      if (!b.alive) continue;
+      var d = Math.hypot(this.aim.x - b.x, this.aim.y - b.y);
+      if (d < bestD) { bestD = d; best = i; }
     }
 
-    render();
+    S.sfx.laser();
+    this.flash = 1;
+    this.shake = 1;
+    this.hitstop = 0.05;      // 50ms 顿帧
+    this.zoomed = 1;
+
+    if (best < 0 || bestD > this.radius * 0.55) {
+      // 空枪：有火光但不判定
+      this.tracer = { x2: this.aim.x, y2: this.aim.y, t: 0, hit: false };
+      return;
+    }
+
+    var bot = this.bots[best];
+    this.tracer = { x2: bot.x, y2: bot.y, t: 0, hit: true };
+
+    var ask = this.roundWords[this.idx];
+    if (bot.word.id === ask.id) {
+      this.locked = true;
+      bot.hit = 1;
+      bot.alive = false;
+      S.sfx.gold();
+      S.speak(ask.en, 1.0);
+      this.bubbleHint(ask);
+
+      var gain = bot.gold ? this.level.reward.goldHit : this.level.reward.hit;
+      state.runCoins += gain;
+      setHud('开镜');
+      $('scope-tip').textContent = '命中！+' + gain;
+
+      // 金色补给盒爆开 + 金币飞散
+      for (var k = 0; k < 14; k++) {
+        var a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 160;
+        this.parts.push({
+          x: bot.x, y: bot.y,
+          vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60,
+          life: 0.8 + Math.random() * 0.5, max: 1.3,
+          gold: Math.random() > 0.45
+        });
+      }
+
+      var self = this;
+      setTimeout(function () {
+        if (self.dead) return;
+        self.idx++;
+        if (self.idx >= self.cfg.rounds) { self.destroy(); self.onDone(); }
+        else self.setupRound();
+      }, 1150);
+    } else {
+      this.wrong++;
+      bot.miss = 1;
+      S.sfx.error();
+      S.speak(ask.en, 0.72);
+      this.bubbleHint(ask);
+      $('scope-tip').textContent = this.wrong >= 2 ? '看金框：正确的是它' : '再听一遍，别急';
+      if (this.wrong >= 2) {
+        for (var j = 0; j < this.bots.length; j++) {
+          if (this.bots[j].word.id === ask.id) this.bots[j].reveal = 1;
+        }
+      }
+    }
+  };
+
+  ScopeStage.prototype.bubbleHint = function (ask) {
+    var b = $('word-bubble');
+    if (!b) return;
+    b.querySelector('.wb-en').innerHTML = phonics(ask.en);
+    b.querySelector('.wb-zh').textContent = ask.zh;
+    b.classList.add('show');
+    clearTimeout(this._bt);
+    this._bt = setTimeout(function () { b.classList.remove('show'); }, 1500);
+  };
+
+  ScopeStage.prototype.update = function (dt) {
+    // 命中顿帧：画面冻住，只推进特效计时
+    if (this.hitstop > 0) {
+      this.hitstop -= dt;
+      dt *= 0.15;
+    }
+
+    this.t += dt;
+    if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 6);
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 7);
+    if (this.zoomed > 0) this.zoomed = Math.max(0, this.zoomed - dt * 3.2);
+
+    // 吸附：准星靠近机器人时平滑咬住
+    var snap = -1, snapD = Infinity;
+    for (var i = 0; i < this.bots.length; i++) {
+      var b = this.bots[i];
+      if (!b.alive) continue;
+      var d = Math.hypot(this.tpos.x - b.x, this.tpos.y - b.y);
+      if (d < b.r * 1.7 && d < snapD) { snapD = d; snap = i; }
+    }
+    this.snap = snap;
+
+    var tx = this.tpos.x, ty = this.tpos.y;
+    if (snap >= 0) {
+      var sb = this.bots[snap];
+      tx = sb.x; ty = sb.y;
+    }
+    // 阻尼跟手，不是硬贴
+    var k = snap >= 0 ? 0.34 : 0.24;
+    this.aim.x += (tx - this.aim.x) * k;
+    this.aim.y += (ty - this.aim.y) * k;
+
+    // 呼吸晃动：没锁定时轻微漂移
+    if (snap < 0) {
+      this.aim.x += Math.sin(this.t * 1.7) * 0.22;
+      this.aim.y += Math.cos(this.t * 1.31) * 0.18;
+    }
+
+    for (var p = 0; p < this.parts.length; p++) {
+      var q = this.parts[p];
+      q.vy += 420 * dt;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      q.life -= dt;
+    }
+    this.parts = this.parts.filter(function (q) { return q.life > 0; });
+
+    if (this.tracer) {
+      this.tracer.t += dt;
+      if (this.tracer.t > 0.35) this.tracer = null;
+    }
+    for (var m = 0; m < this.bots.length; m++) {
+      if (this.bots[m].miss > 0) this.bots[m].miss = Math.max(0, this.bots[m].miss - dt * 2.4);
+      if (this.bots[m].born < 1) this.bots[m].born = Math.min(1, this.bots[m].born + dt * 3.4);
+    }
+  };
+
+  ScopeStage.prototype.draw = function () {
+    var c = this.ctx, W = this.W, H = this.H;
+    c.clearRect(0, 0, W, H);
+
+    var shx = 0, shy = 0;
+    if (this.shake > 0) {
+      shx = (Math.random() - 0.5) * 12 * this.shake;
+      shy = (Math.random() - 0.5) * 12 * this.shake;
+    }
+    c.save();
+    c.translate(shx, shy);
+
+    this.drawScene(c, W, H);
+    this.drawScopeMask(c, W, H);
+    this.drawReticle(c, W, H);
+    this.drawFX(c, W, H);
+
+    c.restore();
+  };
+
+  ScopeStage.prototype.drawScene = function (c, W, H) {
+    // 背景：实拍场景 + 4 倍放大（模拟倍镜视野）
+    var bg = img(this.level.bg) || img('bg_station');
+    if (bg) {
+      // 开火瞬间微放大，营造后坐冲击
+      var zoom = 1.16 + this.zoomed * 0.05;
+      var bw = W * zoom, bh = bw * bg.height / bg.width;
+      c.drawImage(bg, (W - bw) / 2, (H - bh) / 2, bw, bh);
+    } else {
+      c.fillStyle = '#0a1119';
+      c.fillRect(0, 0, W, H);
+    }
+
+    // 场景压暗，突出镜筒内的目标
+    c.fillStyle = 'rgba(4,10,14,0.34)';
+    c.fillRect(0, 0, W, H);
+    var vg = c.createRadialGradient(this.cx, this.cy, this.radius * 0.3, this.cx, this.cy, this.radius * 1.15);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+    c.fillStyle = vg;
+    c.fillRect(0, 0, W, H);
+
+    // 机器人 + 举牌，按 y 排序（远的先画）
+    var arr = this.bots.slice().sort(function (a, b) { return a.y - b.y; });
+    for (var i = 0; i < arr.length; i++) this.drawBot(c, arr[i]);
+  };
+
+  ScopeStage.prototype.drawBot = function (c, b) {
+    if (b.hit) return;
+
+    var bob = Math.sin(this.t * 1.8 + b.x * 0.03) * 3;
+    var pop = b.born < 1 ? (1 - b.born) * 24 : 0;   // 入场：从掩体后升起
+    var x = b.x, y = b.y + bob + pop;
+    var r = b.r;
+
+    // 接地阴影
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,0.34)';
+    c.beginPath();
+    c.ellipse(x, y + r * 1.28, r * 0.82, r * 0.22, 0, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // 机器人本体
+    var bot = trim(img('prop_bot'), 'prop_bot');
+    if (bot) {
+      var bh = r * 2.7, bw2 = bh * bot.w / bot.h;
+      c.save();
+      if (b.miss > 0) c.globalAlpha = 0.45 + 0.55 * (1 - b.miss);
+      c.drawImage(bot.cv, x - bw2 / 2, y - bh * 0.86, bw2, bh);
+      c.restore();
+    } else {
+      c.fillStyle = b.gold ? '#c79a3c' : '#39485a';
+      c.beginPath(); c.arc(x, y - r * 0.3, r * 0.9, 0, Math.PI * 2); c.fill();
+    }
+
+    // 举着的目标牌：牌面就是单词贴图
+    var pw = r * 1.22, ph = pw;
+    var py = y - r * 2.15;
+    var px = x - pw / 2;
+
+    c.save();
+    c.shadowColor = 'rgba(0,0,0,0.5)';
+    c.shadowBlur = 12;
+    c.fillStyle = b.gold ? 'rgba(72,52,16,0.92)' : 'rgba(18,30,40,0.9)';
+    roundRect(c, px - 3, py - 3, pw + 6, ph + 6, 5);
+    c.fill();
+    c.restore();
+
+    var tile = wordTile(b.word);
+    if (tile && tile.complete) {
+      c.save();
+      roundRect(c, px, py, pw, ph, 4);
+      c.clip();
+      c.drawImage(tile, px, py, pw, ph);
+      c.restore();
+    }
+
+    // 边框：金色=大金目标，红色=刚打错，金闪=提示
+    var bc = 'rgba(245,185,66,0.55)';
+    var lw = 1.5;
+    if (b.gold) bc = 'rgba(245,185,66,0.95)';
+    if (b.miss > 0) bc = 'rgba(239,68,68,0.9)';
+    if (b.reveal) { bc = 'rgba(245,185,66,1)'; lw = 3; }
+    c.save();
+    if (b.reveal) { c.shadowColor = 'rgba(245,185,66,0.9)'; c.shadowBlur = 16; }
+    c.strokeStyle = bc;
+    c.lineWidth = lw;
+    roundRect(c, px, py, pw, ph, 4);
+    c.stroke();
+    c.restore();
+  };
+
+  ScopeStage.prototype.drawScopeMask = function (c, W, H) {
+    var cx = this.cx, cy = this.cy, R = this.radius;
+
+    // 圆外全黑（镜筒），圆内做边缘暗角
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, W, H);
+    c.arc(cx, cy, R, 0, Math.PI * 2, true);
+    c.fillStyle = '#04080b';
+    c.fill();
+    c.restore();
+
+    var g = c.createRadialGradient(cx, cy, R * 0.62, cx, cy, R);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.78, 'rgba(0,0,0,0.42)');
+    g.addColorStop(1, 'rgba(0,0,0,0.95)');
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(cx, cy, R, 0, Math.PI * 2);
+    c.fill();
+
+    // 镜圈亮边 + 边缘色差光环
+    c.strokeStyle = 'rgba(150,190,210,0.14)';
+    c.lineWidth = 1.2;
+    c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = 'rgba(255,90,95,0.07)';
+    c.lineWidth = 6;
+    c.beginPath(); c.arc(cx, cy, R - 4, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = 'rgba(90,150,255,0.07)';
+    c.beginPath(); c.arc(cx, cy, R - 9, 0, Math.PI * 2); c.stroke();
+  };
+
+  ScopeStage.prototype.drawReticle = function (c, W, H) {
+    var x = this.aim.x, y = this.aim.y;
+    var lock = this.snap >= 0;
+    var col = lock ? 'rgba(255,72,72,0.95)' : 'rgba(226,244,252,0.72)';
+
+    c.save();
+    c.strokeStyle = col;
+    c.lineWidth = lock ? 1.8 : 1.1;
+
+    // 十字：中心留空
+    var gap = 9, len = lock ? 22 : 16;
+    c.beginPath();
+    c.moveTo(x - gap - len, y); c.lineTo(x - gap, y);
+    c.moveTo(x + gap, y); c.lineTo(x + gap + len, y);
+    c.moveTo(x, y - gap - len); c.lineTo(x, y - gap);
+    c.moveTo(x, y + gap); c.lineTo(x, y + gap + len);
+    c.stroke();
+
+    // 中心点
+    c.fillStyle = lock ? 'rgba(255,72,72,0.95)' : 'rgba(226,244,252,0.55)';
+    c.beginPath(); c.arc(x, y, lock ? 2.2 : 1.4, 0, Math.PI * 2); c.fill();
+
+    // 刻度：沿十字外侧点几个小段（4x 镜的测距感）
+    c.globalAlpha = 0.5;
+    for (var i = 1; i <= 4; i++) {
+      var d = gap + len + i * 7;
+      c.beginPath();
+      c.moveTo(x - 2, y - d); c.lineTo(x + 2, y - d);
+      c.moveTo(x - 2, y + d); c.lineTo(x + 2, y + d);
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+
+    // 锁定框：四角括号
+    if (lock) {
+      var b = this.bots[this.snap];
+      var s = b.r * 1.25;
+      c.strokeStyle = 'rgba(255,72,72,0.95)';
+      c.lineWidth = 2;
+      var L = s * 0.38;
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (d) {
+        c.beginPath();
+        c.moveTo(b.x + d[0] * s, b.y + d[1] * s - d[1] * L);
+        c.lineTo(b.x + d[0] * s, b.y + d[1] * s);
+        c.lineTo(b.x + d[0] * s - d[0] * L, b.y + d[1] * s);
+        c.stroke();
+      });
+      // 角外轻微脉冲
+      c.globalAlpha = 0.28 + 0.22 * Math.abs(Math.sin(this.t * 6));
+      c.beginPath();
+      c.arc(b.x, b.y, s * 1.18, 0, Math.PI * 2);
+      c.stroke();
+      c.globalAlpha = 1;
+    }
+    c.restore();
+  };
+
+  ScopeStage.prototype.drawFX = function (c, W, H) {
+    // 曳光弹：从底部枪口指向目标，快速收缩
+    if (this.tracer) {
+      var tr = this.tracer;
+      var p = Math.min(1, tr.t / 0.12);
+      var x1 = W / 2, y1 = H * 0.99;
+      var x2 = tr.x2, y2 = tr.y2;
+      var ex = x1 + (x2 - x1) * p, ey = y1 + (y2 - y1) * p;
+
+      c.save();
+      c.globalAlpha = Math.max(0, 1 - tr.t / 0.35);
+      c.strokeStyle = 'rgba(255,214,120,0.95)';
+      c.lineWidth = 2.2;
+      c.shadowColor = 'rgba(255,214,120,0.9)';
+      c.shadowBlur = 12;
+      c.beginPath(); c.moveTo(x1, y1); c.lineTo(ex, ey); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,0.9)';
+      c.lineWidth = 0.9;
+      c.beginPath(); c.moveTo(x1, y1); c.lineTo(ex, ey); c.stroke();
+      c.restore();
+    }
+
+    // 枪口焰：底部中心一团短暂白光
+    if (this.flash > 0) {
+      var f = this.flash;
+      c.save();
+      var g = c.createRadialGradient(W / 2, H * 0.98, 0, W / 2, H * 0.98, W * 0.34 * f);
+      g.addColorStop(0, 'rgba(255,240,200,' + (0.85 * f) + ')');
+      g.addColorStop(0.4, 'rgba(255,190,90,' + (0.4 * f) + ')');
+      g.addColorStop(1, 'rgba(255,160,60,0)');
+      c.fillStyle = g;
+      c.fillRect(0, H * 0.55, W, H * 0.45);
+      c.restore();
+    }
+
+    // 金币粒子
+    for (var i = 0; i < this.parts.length; i++) {
+      var q = this.parts[i];
+      var a = Math.max(0, q.life / q.max);
+      c.save();
+      c.globalAlpha = a;
+      c.fillStyle = q.gold ? '#ffd479' : '#fff3c9';
+      c.beginPath();
+      c.arc(q.x, q.y, q.gold ? 3.2 * a + 1 : 2 * a + 0.8, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+
+    // 命中瞬间：绿白闪一下
+    if (this.locked && this.flash > 0.2) {
+      c.save();
+      c.globalAlpha = this.flash * 0.16;
+      c.fillStyle = '#a7f3d0';
+      c.fillRect(0, 0, W, H);
+      c.restore();
+    }
+  };
+
+  function startScope() {
+    showScreen('screen-scope');
+    setHud('开镜');
+    scopeStage = new ScopeStage(state.level, function () {
+      scopeStage = null;
+      nextStage();
+    });
+    scopeStage.start();
   }
 
   /* ================================================================ 密码箱（第 2 关） */
@@ -2020,6 +2488,7 @@
     debugStage: function (name) { runStage(name); },
     getState: function () { return state; },
     getParkour: function () { return pk; },
+    getScope: function () { return scopeStage; },
     wordTile: wordTile,
     phonics: phonics
   };
