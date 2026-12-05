@@ -85,7 +85,7 @@
 
   var IMG = {};
   var assetsReady = false;
-  var ASSET_VER = '5';   // 素材版本号，改图后 +1 让微信不吃旧缓存
+  var ASSET_VER = '6';   // 素材版本号，改图后 +1 让微信不吃旧缓存
 
   function loadAssets(done) {
     var total = ASSET_LIST.length, settled = 0, called = false;
@@ -683,8 +683,10 @@
       }
     }
 
-    // 跑步相位≈2.2Hz：真人步频一步约 0.45s。之前 8Hz 摆动过快，看着像抖/卡
-    this.runPhase += dt * 2.2;
+    // 步频 2.8Hz ≈ 真人跑速（180 步/分）。
+    // 这个值同时决定 128 帧精灵图的播放速度：每步 128/12≈10.67 帧，
+    // 2.8×10.67≈29.9 帧/秒，正好按生成时的 30fps 原速播放，不快不慢。
+    this.runPhase += dt * 2.8;
 
     // 切道：指数逼近 + 身体先倾后跟，帧率无关
     var targetX = (this.heroLane - 1) * this.laneW;
@@ -1189,6 +1191,28 @@
     }
   };
 
+  /* ------------------------------------------------ 128 帧跑步精灵图
+   * 由 hero_run1/run2 两帧关键帧插值生成：16 列 x 8 行，单格 80x128，
+   * 每格已按 alpha 包围盒裁到贴边（底对齐），所以能直接以脚底为基线绘制。
+   * 一个循环 = 6 个完整步态 = 12 步 -> 每步 128/12 帧。 */
+  var RUN_SHEET = { cols: 16, rows: 8, cw: 80, ch: 128, frames: 128, cycles: 6 };
+
+  function drawRunFrame(c, runPhase, heroH) {
+    var sp = img('hero_run_sheet');
+    if (!sp || !sp.naturalWidth) return false;
+
+    var perStep = RUN_SHEET.frames / (RUN_SHEET.cycles * 2);
+    var idx = Math.floor(runPhase * perStep) % RUN_SHEET.frames;
+    if (idx < 0) idx += RUN_SHEET.frames;
+
+    var sx = (idx % RUN_SHEET.cols) * RUN_SHEET.cw;
+    var sy = Math.floor(idx / RUN_SHEET.cols) * RUN_SHEET.ch;
+    var ww = heroH * RUN_SHEET.cw / RUN_SHEET.ch;
+
+    c.drawImage(sp, sx, sy, RUN_SHEET.cw, RUN_SHEET.ch, -ww / 2, -heroH, ww, heroH);
+    return true;
+  }
+
   Parkour.prototype.drawHero = function (c) {
     var x = this.cx + this.heroX;
     var jp = this.jumpT;
@@ -1230,7 +1254,8 @@
     var impact = Math.cos(pr * 2);             // 落脚冲击相位
 
     // 背对镜头往前跑：身体保持稳定朝向画面深处，只做垂直起伏，不做左右扭摆
-    var bob = impact * heroH * 0.055 * runW;
+    // 起伏主要由 128 帧精灵图自带（触地低、腾空高），这里只补一点呼吸感
+    var bob = impact * heroH * 0.015 * runW;
     var shear = 0;                      // 去掉斜切，角色正对前方
     var sway = stride * 0.012 * runW;   // 极轻摇摆，仅作呼吸感
     var runSY = 1 + impact * 0.10 * runW;
@@ -1275,19 +1300,20 @@
     c.transform(1, 0, shear, 1, 0, 0);   // 剪切：头脚错开，产生迈步感
     c.scale(sx, sy);
 
-    // 新素材 run1/run2 是两张真正不同的正背面迈步帧，直接交替即可
-    // runPhase 每增 1 走一步（约 0.45s），两张帧交替 = 左右脚轮换
-    var runFrame = (Math.floor(this.runPhase) % 2 === 0) ? 'hero_run1' : 'hero_run2';
-    var key = this.artSlide ? 'hero_slide' : (this.artJump ? 'hero_jump' : runFrame);
-    var sp = img(key);
-    var t = sp ? trim(sp, key) : null;
-    if (t) {
-      var hh = heroH;
-      var ww = hh * t.w / t.h;
-      // 整张绘制：新立绘自带迈步姿态，不再竖切摆腿（会撕坏正背面）
-      c.drawImage(t.cv, -ww / 2, -hh, ww, hh);
-    } else {
-      this.drawHeroShape(c, heroH, this.artJump, this.artSlide);
+    // 跑步走 128 帧精灵图；跳跃/滑铲仍是单张立绘 + 全程形变
+    var stillKey = this.artSlide ? 'hero_slide' : (this.artJump ? 'hero_jump' : null);
+    var painted = !stillKey && drawRunFrame(c, this.runPhase, heroH);
+    if (!painted) {
+      var key = stillKey || 'hero_run1';
+      var sp = img(key);
+      var t = sp ? trim(sp, key) : null;
+      if (t) {
+        var hh = heroH;
+        var ww = hh * t.w / t.h;
+        c.drawImage(t.cv, -ww / 2, -hh, ww, hh);
+      } else {
+        this.drawHeroShape(c, heroH, this.artJump, this.artSlide);
+      }
     }
     c.restore();
   };

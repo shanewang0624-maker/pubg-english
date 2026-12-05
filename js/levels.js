@@ -9,14 +9,14 @@
 (function () {
   'use strict';
 
-  /* 固定 25 个贴图资源名（与 assets/ 清单一一对应）
+  /* 固定 26 个贴图资源名（与 assets/ 清单一一对应）
      assets/<name>.webp 优先，缺失自动退 assets/<name>.png，
      再缺失则渲染 Canvas 兜底图，绝不白屏。 */
   window.METRO_ASSET_LIST = [
     // 场景背景 3
     'bg_station', 'bg_train', 'bg_vault',
-    // 主角动作 4
-    'hero_run1', 'hero_run2', 'hero_jump', 'hero_slide',
+    // 主角动作 5（run_sheet 是 128 帧跑步精灵图，run1/run2 留作兜底）
+    'hero_run1', 'hero_run2', 'hero_jump', 'hero_slide', 'hero_run_sheet',
     // 道具与敌人 6
     'prop_crate', 'prop_barricade', 'prop_bot', 'prop_safe', 'prop_gold', 'prop_rifle',
     // 单词卡片图 12
