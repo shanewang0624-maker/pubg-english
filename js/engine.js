@@ -1131,7 +1131,7 @@
     if (o.z < -0.05) return;
     var p = this.project(o.z, o.lane);
     var s = p.s;
-    var baseSize = this.W * 0.265;
+    var baseSize = this.W * 0.225;   // 箱子收一点，给人物让出比例
 
     /* ---------------- 跨轨路障 ---------------- */
     if (o.kind === 'barricade') {
@@ -1294,14 +1294,14 @@
     var y = this.baseY - jumpOff;
     var squashPulse = Math.max(this.takeoffSquash, this.landSquash);
     var squash = squashPulse * squashPulse * 0.20;
-    var heroH = this.H * 0.235;
+    var heroH = this.H * 0.282;   // 人物在最近处，应该是画面里最大的：0.235 -> 0.282
 
     // 影子：跳得越高越淡越小
     c.save();
     c.globalAlpha = Math.max(0.10, 0.38 - (jumpOff / (this.H * 0.5)) * 0.24);
     c.fillStyle = '#000';
     c.beginPath();
-    c.ellipse(x, this.baseY + 5, this.W * 0.085 * (1 - jumpOff / (this.H * 0.62)), 7, 0, 0, Math.PI * 2);
+    c.ellipse(x, this.baseY + 5, this.W * 0.105 * (1 - jumpOff / (this.H * 0.62)), 7, 0, 0, Math.PI * 2);
     c.fill();
     c.restore();
 
