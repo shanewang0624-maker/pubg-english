@@ -1,0 +1,1575 @@
+/* ==========================================================================
+ * js/engine.js —— 2.5D 地铁跑酷 / 开镜 / 密码箱 / 拼读装枪 引擎
+ * ========================================================================== */
+
+(function () {
+  'use strict';
+
+  var LEVELS = window.METRO_LEVELS;
+  var ASSET_LIST = window.METRO_ASSET_LIST;
+  var S = window.Sound;
+
+  /* ================================================================ 工具 */
+
+  function $(id) { return document.getElementById(id); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function shuffle(arr) {
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  var VOWELS = 'aeiou';
+
+  /* 自然拼读分色：元音珊瑚红，辅音深蓝 */
+  function phonics(en) {
+    return String(en).split('').map(function (c) {
+      var v = VOWELS.indexOf(c.toLowerCase()) >= 0;
+      return '<span class="' + (v ? 'ch-v' : 'ch-c') + '">' + c + '</span>';
+    }).join('');
+  }
+
+  /* ================================================================ 存档 */
+
+  var SAVE_KEY = 'metro_escape_en_v2';
+
+  var state = {
+    coins: 0,
+    unlocked: 1,
+    equip: 1,
+    weak: [],
+    levelIndex: 0,
+    level: null,
+    stage: 0,
+    runCoins: 0,
+    learned: []
+  };
+
+  function loadSave() {
+    try {
+      var raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return;
+      var d = JSON.parse(raw);
+      state.coins = d.coins || 0;
+      state.unlocked = clamp(d.unlocked || 1, 1, LEVELS.length);
+      state.equip = d.equip || 1;
+      state.weak = Array.isArray(d.weak) ? d.weak : [];
+    } catch (e) {}
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        coins: state.coins,
+        unlocked: state.unlocked,
+        equip: state.equip,
+        weak: state.weak
+      }));
+    } catch (e) {}
+  }
+
+  /* ================================================================ 资源 */
+
+  var IMG = {};
+  var assetsReady = false;
+
+  function loadAssets(done) {
+    var total = ASSET_LIST.length, settled = 0, called = false;
+    function finish() {
+      if (called) return;
+      if (settled >= total) { called = true; assetsReady = true; done(); }
+    }
+    function tryExt(name, i) {
+      var ext = i === 0 ? 'webp' : 'png';
+      var img = new Image();
+      img.onload = function () { IMG[name] = img; settled++; finish(); };
+      img.onerror = function () {
+        if (i === 0) tryExt(name, 1);
+        else { IMG[name] = null; settled++; finish(); }
+      };
+      img.src = 'assets/' + name + '.' + ext;
+    }
+    ASSET_LIST.forEach(function (n) { tryExt(n, 0); });
+
+    // 兜底：3.5 秒还没加载完也先让游戏跑起来
+    setTimeout(function () {
+      if (!called) { called = true; assetsReady = true; done(); }
+    }, 3500);
+  }
+
+  function img(name) { return IMG[name] || null; }
+
+  /* ------------------------------------------------ 单词兜底贴图（Canvas） */
+
+  var tileCache = {};
+
+  function wordTile(word) {
+    var real = img(word.img);
+    if (real) return real;
+    if (tileCache[word.id]) return tileCache[word.id];
+
+    var c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    var x = c.getContext('2d');
+
+    var g = x.createLinearGradient(0, 0, 256, 256);
+    g.addColorStop(0, '#1e3a5f');
+    g.addColorStop(1, '#0b1a2b');
+    x.fillStyle = g;
+    roundRect(x, 8, 8, 240, 240, 42);
+    x.fill();
+
+    x.strokeStyle = 'rgba(245,185,66,0.55)';
+    x.lineWidth = 6;
+    roundRect(x, 8, 8, 240, 240, 42);
+    x.stroke();
+
+    // 内圈高光
+    x.strokeStyle = 'rgba(255,255,255,0.10)';
+    x.lineWidth = 3;
+    roundRect(x, 24, 24, 208, 208, 32);
+    x.stroke();
+
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.font = '120px "Segoe UI Emoji","Apple Color Emoji",sans-serif';
+    x.fillText(word.emoji || '⭐', 128, 118);
+
+    x.font = 'bold 30px "Segoe UI",system-ui,sans-serif';
+    x.fillStyle = 'rgba(245,225,180,0.92)';
+    x.fillText(word.en.toUpperCase(), 128, 210);
+
+    var im = new Image();
+    im.src = c.toDataURL();
+    tileCache[word.id] = im;
+    return im;
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    if (c.roundRect) { c.roundRect(x, y, w, h, r); return; }
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  /* ================================================================ UI */
+
+  var toastTimer = null;
+  function toast(msg, ms) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, ms || 1300);
+  }
+
+  var bubbleTimer = null;
+  function bubble(word, hold) {
+    if (!word) return;
+    var el = $('word-bubble');
+    el.querySelector('.wb-en').innerHTML = phonics(word.en);
+    el.querySelector('.wb-zh').textContent = word.zh;
+    el.classList.add('show');
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(function () { el.classList.remove('show'); }, hold || 1700);
+  }
+
+  function showScreen(id) {
+    var list = document.querySelectorAll('.screen');
+    for (var i = 0; i < list.length; i++) list[i].classList.remove('active');
+    var el = $(id);
+    if (el) el.classList.add('active');
+  }
+
+  function setHud(title) {
+    $('hud-coins').textContent = state.coins + state.runCoins;
+    $('hud-title').textContent = title || '地铁逃生';
+    $('hud-equip').textContent = 'Lv.' + state.equip;
+  }
+
+  /* ================================================================ 留白大厅 */
+
+  function renderLobby() {
+    state.runCoins = 0;
+    showScreen('screen-lobby');
+    setHud('地铁逃生');
+    S.setEnergy(false);
+
+    $('lobby-coins').textContent = state.coins;
+    $('lobby-equip').textContent = 'Lv.' + state.equip;
+
+    var box = $('level-cards');
+    box.innerHTML = '';
+    LEVELS.forEach(function (lv, i) {
+      var locked = lv.id > state.unlocked;
+      var card = document.createElement('button');
+      card.className = 'level-card' + (locked ? ' locked' : '');
+      card.innerHTML =
+        '<div class="lc-badge">第 ' + lv.id + ' 关</div>' +
+        '<div class="lc-name">' + lv.name + '</div>' +
+        '<div class="lc-tag">' + lv.tagline + '</div>' +
+        '<div class="lc-words">' + lv.words.slice(0, 4).map(function (w) {
+          return '<span class="lc-word">' + phonics(w.en) + '</span>';
+        }).join('') + '</div>' +
+        '<div class="lc-go">' + (locked ? '🔒 未解锁' : '出发 →') + '</div>';
+      card.addEventListener('click', function () {
+        if (locked) { S.sfx.error(); toast('先通关第 ' + (lv.id - 1) + ' 关才能解锁'); return; }
+        S.sfx.click();
+        startLevel(i);
+      });
+      box.appendChild(card);
+    });
+  }
+
+  /* ================================================================ 战前装弹 / 学词 */
+
+  function startLoadout() {
+    var lv = state.level;
+    showScreen('screen-loadout');
+    setHud('战前装弹');
+    $('loadout-title').textContent = '第 ' + lv.id + ' 关 · ' + lv.name;
+    $('loadout-sub').textContent = '点开每张卡听真人发音，四个都听完才能出发';
+    $('btn-loadout-go').disabled = true;
+
+    var read = {};
+    var grid = $('loadout-cards');
+    grid.innerHTML = '';
+
+    lv.words.forEach(function (w) {
+      var card = document.createElement('button');
+      card.className = 'load-card';
+      card.innerHTML =
+        '<img class="load-img" alt="' + w.en + '">' +
+        '<div class="load-en">' + phonics(w.en) + '</div>' +
+        '<div class="load-zh">' + w.zh + '</div>' +
+        '<div class="load-check">点击装弹</div>';
+      card.querySelector('img').src = wordTile(w).src;
+      card.addEventListener('click', function () {
+        S.unlock();
+        S.sfx.click();
+        S.speak(w.en, 0.96);
+        bubble(w, 1500);
+        read[w.id] = true;
+        card.classList.add('read');
+        card.querySelector('.load-check').textContent = '✅ ' + w.en;
+        if (Object.keys(read).length >= lv.words.length) {
+          $('btn-loadout-go').disabled = false;
+          S.sfx.gold();
+        }
+      });
+      grid.appendChild(card);
+    });
+
+    $('btn-loadout-go').onclick = function () {
+      S.sfx.bolt();
+      nextStage();
+    };
+  }
+
+  /* ================================================================ 2.5D 跑酷 */
+
+  var HORIZON_RATIO = 0.36;
+  var BASE_RATIO = 0.86;
+
+  function Parkour(level, onDone) {
+    this.level = level;
+    this.cfg = level.parkour;
+    this.onDone = onDone;
+    this.canvas = $('pk-canvas');
+    this.ctx = this.canvas.getContext('2d');
+    this.raf = null;
+    this.lastTs = 0;
+
+    this.heroLane = 1;
+    this.heroX = 0;
+    this.heroTilt = 0;
+    this.jumpT = -1;
+    this.airGrace = 0;
+    this.slideT = -1;
+    this.runPhase = 0;
+
+    this.objects = [];
+    this.plan = [];
+    this.waveIndex = 0;
+    this.nextWaveIn = 0.6;
+
+    this.shield = null;
+    this.slow = 1;
+    this.btWave = -1;
+
+    this.combo = 0;
+    this.comboMax = 0;
+    this.coins = 0;
+    this.backpack = [];
+    this.particles = [];
+    this.flyers = [];
+    this.shake = 0;
+    this.finished = false;
+    this.finishT = 0;
+    this.dead = false;
+
+    this.askQueue = [];
+    this.currentAsk = null;
+
+    this.buildPlan();
+    this.resize();
+  }
+
+  Parkour.prototype.buildPlan = function () {
+    var cfg = this.cfg;
+    var n = cfg.waves;
+    var words = shuffle(this.level.words);
+
+    // 路障波均匀分布
+    var barIdx = [];
+    if (cfg.barricades > 0) {
+      var gap = Math.max(2, Math.floor(n / (cfg.barricades + 1)));
+      for (var b = 0; b < cfg.barricades; b++) barIdx.push(Math.min(n - 1, 2 + b * gap));
+    }
+
+    var wi = 0;
+    for (var i = 0; i < n; i++) {
+      if (barIdx.indexOf(i) >= 0) {
+        this.plan.push({ type: 'barricade' });
+      } else {
+        var ask = words[wi % words.length];
+        wi++;
+        this.plan.push({
+          type: 'crate',
+          ask: ask,
+          waveNo: wi,
+          two: (i % 2 === 1 && cfg.twoCrateWaves > 0),
+          gold: !!cfg.gold && (wi % 2 === 0)
+        });
+      }
+    }
+    this.askQueue = words;
+  };
+
+  Parkour.prototype.resize = function () {
+    var rect = this.canvas.parentElement.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.W = Math.max(280, Math.round(rect.width));
+    this.H = Math.max(260, Math.round(rect.height));
+    this.canvas.width = this.W * dpr;
+    this.canvas.height = this.H * dpr;
+    this.canvas.style.width = this.W + 'px';
+    this.canvas.style.height = this.H + 'px';
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.horizonY = this.H * HORIZON_RATIO;
+    this.baseY = this.H * BASE_RATIO;
+    this.laneW = this.W * 0.30;
+    this.cx = this.W / 2;
+    this.backdrop = null;
+  };
+
+  Parkour.prototype.start = function () {
+    var self = this;
+    this.resize();
+    this.nextWaveIn = 0.5;
+    S.preload(this.level.words);
+    S.setEnergy(false);
+    $('pk-hint').innerHTML = '<strong>' + this.level.name + '</strong>：听发音，切到装着对的图的那条跑道';
+    $('pk-progress').textContent = '0 / ' + this.cfg.waves;
+    $('pk-backpack').style.display = this.cfg.gold ? 'flex' : 'none';
+    $('pk-backpack').innerHTML = '';
+    if (this.cfg.gold) {
+      for (var i = 0; i < 6; i++) {
+        var s = document.createElement('div');
+        s.className = 'slot';
+        $('pk-backpack').appendChild(s);
+      }
+    }
+    this.spawnWave();
+    this.lastTs = performance.now();
+    var loop = function (ts) {
+      if (self.dead) return;
+      var dt = Math.min((ts - self.lastTs) / 1000, 0.05);
+      self.lastTs = ts;
+      // 单帧异常不许打死整局：抓住、记一次、继续跑
+      try {
+        self.update(dt);
+        self.render();
+      } catch (err) {
+        if (!self._err) { self._err = err; console.error('[parkour]', err); }
+      }
+      self.raf = requestAnimationFrame(loop);
+    };
+    this.raf = requestAnimationFrame(loop);
+  };
+
+  Parkour.prototype.destroy = function () {
+    this.dead = true;
+    if (this.raf) cancelAnimationFrame(this.raf);
+  };
+
+  /* ------------------------------------------------ 生成与判定 */
+
+  Parkour.prototype.spawnWave = function () {
+    if (this.waveIndex >= this.plan.length) return;
+    var step = this.plan[this.waveIndex];
+    this.waveIndex++;
+
+    if (step.type === 'barricade') {
+      this.objects.push({
+        kind: 'barricade', lane: 0, z: 1.02, resolved: false, value: 0
+      });
+      this.currentAsk = { en: 'jump', zh: '跳', id: 'jump', emoji: '⬆️', img: 'word_jump' };
+      $('pk-arrow').classList.add('show');
+      setTimeout(function () { S.speak('jump', 0.95); }, 120);
+      bubble({ en: 'jump', zh: '跳' }, 1400);
+      return;
+    }
+
+    var ask = step.ask;
+    this.currentAsk = ask;
+    var lanes = shuffle([-1, 0, 1]);
+    var nObj = step.two ? 2 : 3;
+
+    var others = this.level.words.filter(function (w) { return w.id !== ask.id; });
+    others = shuffle(others);
+
+    for (var i = 0; i < nObj; i++) {
+      var w = i === 0 ? ask : others[(i - 1) % others.length];
+      var isGold = step.gold && i === 0;
+      this.objects.push({
+        kind: isGold ? 'gold' : 'crate',
+        lane: lanes[i],
+        z: 1.02,
+        word: w,
+        isAsk: w.id === ask.id,
+        resolved: false,
+        fails: 0,
+        value: isGold ? this.level.reward.gold : this.level.reward.crate
+      });
+    }
+    this.btWave = -1;
+
+    var self = this;
+    setTimeout(function () { if (!self.dead) S.speak(ask.en, 0.96); }, 140);
+  };
+
+  Parkour.prototype.pass = function (obj) {
+    obj.resolved = true;
+    obj.z = -0.4;
+    if (obj.kind === 'barricade') {
+      $('pk-arrow').classList.remove('show');
+      this.combo++;
+      this.comboMax = Math.max(this.comboMax, this.combo);
+      this.coins += 50;
+      this.burst(this.W * 0.5, this.baseY - 40, 14, '#7dd3fc', 'spark');
+      toast('跳过去了！');
+      S.sfx.land();
+      this.showCombo();
+    }
+  };
+
+  Parkour.prototype.hit = function (obj) {
+    obj.resolved = true;
+    obj.z = -0.4;
+    this.combo++;
+    this.comboMax = Math.max(this.comboMax, this.combo);
+    this.coins += obj.value;
+    state.runCoins = this.coins;
+
+    var p = this.project(0, obj.lane);
+    this.burst(p.x, p.y - 30, obj.kind === 'gold' ? 26 : 18, obj.kind === 'gold' ? '#fbbf24' : '#d9a066', obj.kind === 'gold' ? 'gold' : 'wood');
+    this.flyers.push({ x: p.x, y: p.y - 30, t: 0 });
+
+    if (obj.kind === 'gold') { S.sfx.gold(); } else { S.sfx.metal(); }
+    this.shake = Math.max(this.shake, 5);
+    S.speak(obj.word.en, 1.0);
+    bubble(obj.word, 1600);
+
+    if (this.cfg.gold && this.backpack.length < 6) {
+      this.backpack.push(obj.word);
+      this.renderBackpack();
+    }
+
+    this.showCombo();
+    if (this.combo > 0 && this.combo % 3 === 0) {
+      if (this.combo % 6 === 0) { S.sfx.cheer2(); toast('Unstoppable! 连对 ' + this.combo + ' 个'); }
+      else { S.sfx.cheer(); toast('Awesome! 连对 ' + this.combo + ' 个'); }
+    }
+    setHud('跑酷');
+  };
+
+  Parkour.prototype.showCombo = function () {
+    if (this.combo < 2) return;
+    var el = $('pk-combo');
+    el.textContent = 'COMBO x' + this.combo;
+    el.classList.remove('pulse');
+    void el.offsetWidth;
+    el.classList.add('pulse', 'show');
+    clearTimeout(this._comboTimer);
+    var self = this;
+    this._comboTimer = setTimeout(function () { el.classList.remove('show'); }, 1200);
+  };
+
+  Parkour.prototype.shieldBounce = function (obj) {
+    obj.fails = (obj.fails || 0) + 1;
+    this.combo = 0;
+    this.shake = 7;
+    S.sfx.shield();
+    var p = this.project(0.05, obj.lane);
+    this.burst(p.x, p.y - 40, 20, '#60a5fa', 'shield');
+
+    if (this.currentAsk) {
+      bubble(this.currentAsk, 2200);
+      S.speak(this.currentAsk.en, 0.7);
+    }
+
+    if (obj.fails >= 4) {
+      toast('教练帮你破门！记住这个音~');
+      this.hit(obj);
+      return;
+    }
+    this.shield = { t: 2.4, obj: obj };
+    toast(obj.fails >= 2 ? '看金色高亮！切到那条道' : '护盾挡住啦！快切到对的跑道');
+  };
+
+  Parkour.prototype.resolveAt = function () {
+    var self = this;
+    this.objects.forEach(function (o) {
+      if (o.resolved) return;
+      if (o.z > 0.02) return;
+
+      if (o.kind === 'barricade') {
+        if (self.jumpT >= 0 || self.airGrace > 0) self.pass(o);
+        else self.shieldBounce(o);
+        return;
+      }
+      if (o.lane !== self.heroLane - 1) { o.resolved = true; o.z = -0.4; return; }
+      if (o.isAsk) self.hit(o);
+      else self.shieldBounce(o);
+    });
+  };
+
+  /* ------------------------------------------------ 更新 */
+
+  Parkour.prototype.update = function (dt) {
+    if (this.finished) {
+      this.finishT += dt;
+      this.updateParticles(dt);
+      if (this.finishT > 1.6 && !this._done) {
+        this._done = true;
+        this.destroy();
+        this.onDone({ coins: this.coins, comboMax: this.comboMax, backpack: this.backpack });
+      }
+      return;
+    }
+
+    if (this.jumpT >= 0) {
+      this.jumpT += dt / 0.70;
+      if (this.jumpT >= 1) { this.jumpT = -1; this.airGrace = 0.34; S.sfx.land(); }
+    } else if (this.airGrace > 0) {
+      this.airGrace -= dt;
+    }
+    if (this.slideT >= 0) {
+      this.slideT += dt / 0.55;
+      if (this.slideT >= 1) this.slideT = -1;
+    }
+
+    this.runPhase += dt * 9;
+
+    var targetX = (this.heroLane - 1) * this.laneW;
+    var before = this.heroX;
+    this.heroX = lerp(this.heroX, targetX, Math.min(1, dt * 12));
+    this.heroTilt = clamp((this.heroX - before) * 0.03, -0.35, 0.35);
+
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 26);
+    this.updateParticles(dt);
+
+    // 护盾期：世界冻结，允许改道
+    if (this.shield) {
+      this.shield.t -= dt;
+      var obj = this.shield.obj;
+      if (obj && this.heroLane - 1 === obj.lane && obj.isAsk) {
+        this.shield = null;
+        this.hit(obj);
+      } else if (this.shield.t <= 0) {
+        if (obj) obj.z = -0.4;
+        this.shield = null;
+        toast('继续跑！听清下一个~');
+      }
+      return;
+    }
+
+    // 子弹时间：最近的待判物体进入近场就减速
+    var near = null;
+    for (var i = 0; i < this.objects.length; i++) {
+      var o = this.objects[i];
+      if (o.resolved) continue;
+      if (o.z < this.cfg.bulletTimeAt && o.z > 0.02) { near = o; break; }
+    }
+    if (near) {
+      this.slow = lerp(this.slow, 0.34, Math.min(1, dt * 6));
+      $('pk-bullet').classList.add('show');
+      if (this.btWave !== this.waveIndex && this.currentAsk && this.currentAsk.id !== 'jump') {
+        this.btWave = this.waveIndex;
+        S.speak(this.currentAsk.en, 0.78);
+      }
+    } else {
+      this.slow = lerp(this.slow, 1, Math.min(1, dt * 5));
+      $('pk-bullet').classList.remove('show');
+    }
+
+    var dz = this.cfg.baseSpeed * dt * this.slow + this.cfg.baseSpeed * 0.28 * dt;
+    for (var k = 0; k < this.objects.length; k++) {
+      if (!this.objects[k].resolved) this.objects[k].z -= dz;
+    }
+
+    // 终点信号烟
+    if (this.waveIndex >= this.plan.length && this.objects.filter(function (o) { return !o.resolved; }).length === 0) {
+      if (!this.finished) {
+        this.finished = true;
+        this.finishT = 0;
+        $('pk-bullet').classList.remove('show');
+        $('pk-arrow').classList.remove('show');
+        S.sfx.upgrade();
+        toast('撤离信号烟已点燃！');
+      }
+      return;
+    }
+
+    this.resolveAt();
+
+    // 下一波
+    if (this.objects.every(function (o) { return o.resolved; })) {
+      this.objects = [];
+      if (this.waveIndex < this.plan.length) {
+        this.nextWaveIn -= dt;
+        if (this.nextWaveIn <= 0) {
+          this.nextWaveIn = 0.55;
+          this.spawnWave();
+        }
+      }
+    }
+
+    $('pk-progress').textContent = Math.min(this.waveIndex, this.cfg.waves) + ' / ' + this.cfg.waves;
+  };
+
+  Parkour.prototype.burst = function (x, y, n, color, kind) {
+    for (var i = 0; i < n; i++) {
+      this.particles.push({
+        x: x, y: y,
+        vx: rnd(-160, 160), vy: rnd(-260, -40),
+        life: rnd(0.4, 0.9), max: 0.9,
+        size: rnd(2, 6), color: color, kind: kind,
+        g: kind === 'shield' ? 240 : 620
+      });
+    }
+  };
+
+  Parkour.prototype.updateParticles = function (dt) {
+    // 跑动尘土
+    if (!this.finished && Math.random() < 0.4) {
+      var p = this.project(0.02, this.heroLane - 1);
+      this.particles.push({
+        x: p.x + rnd(-10, 10), y: this.baseY + rnd(-3, 4),
+        vx: rnd(-26, 26), vy: rnd(-44, -12),
+        life: 0.42, max: 0.42, size: rnd(1.4, 3.2),
+        color: 'rgba(196,212,224,0.30)', kind: 'dust', g: 30
+      });
+    }
+
+    for (var i = this.particles.length - 1; i >= 0; i--) {
+      var q = this.particles[i];
+      q.life -= dt;
+      if (q.life <= 0) { this.particles.splice(i, 1); continue; }
+      q.vy += q.g * dt;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+    }
+
+    for (var j = this.flyers.length - 1; j >= 0; j--) {
+      var f = this.flyers[j];
+      f.t += dt * 1.6;
+      if (f.t >= 1) this.flyers.splice(j, 1);
+    }
+  };
+
+  /* ------------------------------------------------ 投影 */
+
+  Parkour.prototype.project = function (z, lane) {
+    var p = 1 / (1 + Math.max(0, z) * 2.4);
+    return {
+      x: this.cx + (lane || 0) * this.laneW * p,
+      y: this.horizonY + (this.baseY - this.horizonY) * p,
+      s: p
+    };
+  };
+
+  /* ------------------------------------------------ 渲染 */
+
+  Parkour.prototype.render = function () {
+    var c = this.ctx, W = this.W, H = this.H, self = this;
+    c.save();
+    if (this.shake > 0) {
+      c.translate(rnd(-this.shake, this.shake) * 0.5, rnd(-this.shake, this.shake) * 0.5);
+    }
+
+    this.drawBackdrop(c, W, H);
+    this.drawTrack(c, W, H);
+
+    // 物体：远的先画
+    var list = this.objects.slice().sort(function (a, b) { return b.z - a.z; });
+    list.forEach(function (o) { self.drawObject(c, o); });
+
+    this.drawHero(c);
+
+    // 粒子
+    this.particles.forEach(function (q) {
+      var a = clamp(q.life / q.max, 0, 1);
+      c.globalAlpha = q.kind === 'dust' ? a * 0.85 : a;
+      c.fillStyle = q.color;
+      if (q.kind === 'wood') {
+        c.fillRect(q.x, q.y, q.size, q.size);
+      } else {
+        c.beginPath();
+        c.arc(q.x, q.y, q.size, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.globalAlpha = 1;
+    });
+
+    // 金币飞向背包
+    this.flyers.forEach(function (f) {
+      var tx = 34, ty = 28, t = Math.min(1, f.t);
+      var x = lerp(f.x, tx, t * t), y = lerp(f.y, ty, t * t) - Math.sin(Math.PI * t) * 60;
+      c.globalAlpha = 1 - t * 0.4;
+      c.fillStyle = '#fbbf24';
+      c.beginPath(); c.arc(x, y, 8 - t * 5, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#fff7d6'; c.lineWidth = 1.5; c.stroke();
+      c.globalAlpha = 1;
+    });
+
+    if (this.finished) this.drawEvac(c, W, H);
+
+    c.restore();
+  };
+
+  Parkour.prototype.drawBackdrop = function (c, W, H) {
+    if (!this.backdrop) this.backdrop = this.paintBackdrop(W, H);
+
+    var bg = img(this.level.bg);
+    if (bg) {
+      var bh = H * 0.62;
+      var scale = Math.max(W / bg.width, bh / bg.height);
+      var bw = bg.width * scale, bhh = bg.height * scale;
+      c.drawImage(bg, (W - bw) / 2, this.horizonY - bhh + H * 0.14, bw, bhh);
+      c.fillStyle = 'rgba(6,12,16,0.35)';
+      c.fillRect(0, 0, W, this.horizonY + 6);
+    } else {
+      c.drawImage(this.backdrop, 0, 0, W, H);
+    }
+
+    // 隧道应急灯流光
+    var th = this.level.theme;
+    var t = performance.now() / 1000;
+    for (var i = 0; i < 7; i++) {
+      var f = ((i / 7) + (t * 0.18) % (1 / 7)) % 1;
+      var p = 1 / (1 + (1 - f) * 5.4);
+      var y = lerp(this.horizonY, this.horizonY - H * 0.30, p);
+      var x1 = lerp(this.cx, W * 0.06, p);
+      var x2 = lerp(this.cx, W * 0.94, p);
+      c.globalAlpha = 0.5 * p + 0.12;
+      c.fillStyle = th.light;
+      c.beginPath(); c.arc(x1, y, 3 * p + 1, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(x2, y, 3 * p + 1, 0, Math.PI * 2); c.fill();
+      c.globalAlpha = 1;
+    }
+  };
+
+  Parkour.prototype.paintBackdrop = function (W, H) {
+    var cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    var c = cv.getContext('2d');
+    var th = this.level.theme;
+
+    var g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, th.sky[0]);
+    g.addColorStop(0.45, th.sky[1]);
+    g.addColorStop(1, th.sky[2]);
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+
+    // 远处拱门 / 车厢 / 金库门
+    c.save();
+    var horizon = H * HORIZON_RATIO;
+    if (this.level.id === 2) {
+      // 车厢剪影
+      for (var i = 0; i < 4; i++) {
+        var w = W * (0.10 - i * 0.015), h = H * (0.16 - i * 0.02);
+        var x = W * 0.5 + (i - 1.5) * W * 0.16, y = horizon - h * 0.55;
+        c.fillStyle = 'rgba(12,8,4,' + (0.75 - i * 0.1) + ')';
+        roundRect(c, x - w / 2, y - h / 2, w, h, 6);
+        c.fill();
+        c.fillStyle = 'rgba(255,180,90,' + (0.35 - i * 0.05) + ')';
+        for (var k = 0; k < 3; k++) {
+          c.fillRect(x - w * 0.32 + k * w * 0.28, y - h * 0.12, w * 0.16, h * 0.16);
+        }
+      }
+    } else if (this.level.id === 3) {
+      // 金库门
+      c.strokeStyle = 'rgba(255,120,90,0.22)';
+      c.lineWidth = 10;
+      c.beginPath(); c.arc(W / 2, horizon + 4, W * 0.26, Math.PI, 0); c.stroke();
+      c.lineWidth = 3;
+      c.beginPath(); c.arc(W / 2, horizon + 4, W * 0.19, Math.PI, 0); c.stroke();
+      for (var a = 0; a < 8; a++) {
+        var ang = Math.PI + a * Math.PI / 7;
+        c.beginPath();
+        c.moveTo(W / 2 + Math.cos(ang) * W * 0.19, horizon + 4 + Math.sin(ang) * W * 0.19);
+        c.lineTo(W / 2 + Math.cos(ang) * W * 0.26, horizon + 4 + Math.sin(ang) * W * 0.26);
+        c.stroke();
+      }
+    } else {
+      // 站台拱门
+      for (var s = 0; s < 3; s++) {
+        var rw = W * (0.30 - s * 0.06), rh = H * (0.22 - s * 0.04);
+        c.fillStyle = 'rgba(8,22,26,' + (0.7 - s * 0.14) + ')';
+        roundRect(c, W / 2 - rw / 2, horizon - rh, rw, rh, rw * 0.42);
+        c.fill();
+      }
+      // 立柱
+      c.fillStyle = this.level.theme.pillar;
+      c.fillRect(W * 0.04, horizon - H * 0.34, W * 0.05, H * 0.34);
+      c.fillRect(W * 0.91, horizon - H * 0.34, W * 0.05, H * 0.34);
+    }
+    c.restore();
+
+    // 雾带
+    var fg = c.createLinearGradient(0, horizon - H * 0.16, 0, horizon + H * 0.04);
+    fg.addColorStop(0, 'rgba(0,0,0,0)');
+    fg.addColorStop(0.6, th.fog);
+    fg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = fg;
+    c.fillRect(0, horizon - H * 0.16, W, H * 0.22);
+
+    return cv;
+  };
+
+  Parkour.prototype.drawTrack = function (c, W, H) {
+    var th = this.level.theme;
+    var hy = this.horizonY, by = H;
+
+    // 地面
+    var g = c.createLinearGradient(0, hy, 0, by);
+    g.addColorStop(0, th.floor[1]);
+    g.addColorStop(1, th.floor[0]);
+    c.fillStyle = g;
+    c.beginPath();
+    c.moveTo(this.cx - this.laneW * 1.62, hy);
+    c.lineTo(this.cx + this.laneW * 1.62, hy);
+    c.lineTo(this.cx + this.laneW * 1.95, by);
+    c.lineTo(this.cx - this.laneW * 1.95, by);
+    c.closePath();
+    c.fill();
+
+    // 枕木：由远及近
+    var phase = (performance.now() / 1000 * 1.25) % 1;
+    var sleepers = [];
+    for (var i = 0; i < 20; i++) {
+      var z = ((i + 1 - phase) % 20) / 20;
+      if (z < 0.02) continue;
+      sleepers.push(z);
+    }
+    sleepers.sort(function (a, b) { return b - a; });
+    sleepers.forEach(function (z) {
+      var p = 1 / (1 + z * 2.4);
+      var y = hy + (by - hy) * p;
+      var halfW = this.laneW * 1.5 * p;
+      c.fillStyle = th.sleeper;
+      c.fillRect(this.cx - halfW, y, halfW * 2, Math.max(1.5, 7 * p));
+    }, this);
+
+    // 铁轨：4 根，向灭点收敛
+    var rails = [-1.5, -0.5, 0.5, 1.5];
+    rails.forEach(function (rb) {
+      var grad = c.createLinearGradient(0, by, 0, hy);
+      grad.addColorStop(0, th.rail);
+      grad.addColorStop(1, 'rgba(255,255,255,0.12)');
+      c.strokeStyle = grad;
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(this.cx + rb * this.laneW, by);
+      c.lineTo(this.cx + rb * this.laneW * 0.055, hy);
+      c.stroke();
+    }, this);
+
+    // 轨道反光
+    var rg = c.createLinearGradient(0, hy, 0, by);
+    rg.addColorStop(0, 'rgba(255,255,255,0)');
+    rg.addColorStop(1, 'rgba(255,255,255,0.05)');
+    c.fillStyle = rg;
+    c.beginPath();
+    c.moveTo(this.cx - this.laneW * 0.5, hy);
+    c.lineTo(this.cx + this.laneW * 0.5, hy);
+    c.lineTo(this.cx + this.laneW * 1.2, by);
+    c.lineTo(this.cx - this.laneW * 1.2, by);
+    c.closePath();
+    c.fill();
+  };
+
+  Parkour.prototype.drawObject = function (c, o) {
+    if (o.z < -0.05) return;
+    var p = this.project(o.z, o.lane);
+    var s = p.s;
+    var baseSize = this.W * 0.235;
+
+    if (o.kind === 'barricade') {
+      var bw = this.laneW * 3.0 * s, bh = baseSize * 0.62 * s;
+      var real = img('prop_barricade');
+      if (real) {
+        c.drawImage(real, this.cx - bw / 2, p.y - bh, bw, bh);
+      } else {
+        c.fillStyle = '#c2410c';
+        roundRect(c, this.cx - bw / 2, p.y - bh, bw, bh, 4 * s + 2);
+        c.fill();
+        c.fillStyle = '#fde68a';
+        var stripes = Math.max(3, Math.floor(bw / 26));
+        for (var i = 0; i < stripes; i++) {
+          if (i % 2) continue;
+          c.fillRect(this.cx - bw / 2 + i * (bw / stripes), p.y - bh * 0.75, bw / stripes, bh * 0.2);
+        }
+        c.fillStyle = '#1e293b';
+        c.fillRect(this.cx - bw / 2, p.y - 4 * s, bw, 4 * s);
+      }
+      return;
+    }
+
+    var size = baseSize * s;
+    var glow = o.isAsk && o.fails >= 1;
+
+    if (o.kind === 'gold') {
+      var gr = c.createRadialGradient(p.x, p.y - size / 2, size * 0.1, p.x, p.y - size / 2, size * 0.9);
+      gr.addColorStop(0, 'rgba(251,191,36,0.55)');
+      gr.addColorStop(1, 'rgba(251,191,36,0)');
+      c.fillStyle = gr;
+      c.fillRect(p.x - size, p.y - size * 1.5, size * 2, size * 1.8);
+    }
+
+    if (glow) {
+      c.save();
+      c.strokeStyle = 'rgba(245,185,66,0.95)';
+      c.lineWidth = 5 * s + 1;
+      c.shadowColor = 'rgba(245,185,66,0.9)';
+      c.shadowBlur = 18;
+      roundRect(c, p.x - size * 0.46, p.y - size * 0.92, size * 0.92, size * 0.92, 10 * s);
+      c.stroke();
+      c.restore();
+    }
+
+    var propImg = img(o.kind === 'gold' ? 'prop_gold' : 'prop_crate');
+    if (propImg) {
+      c.drawImage(propImg, p.x - size / 2, p.y - size, size, size);
+    } else {
+      // 木箱兜底
+      var g2 = c.createLinearGradient(p.x - size / 2, p.y - size, p.x + size / 2, p.y);
+      g2.addColorStop(0, o.kind === 'gold' ? '#fcd34d' : '#c99a5b');
+      g2.addColorStop(1, o.kind === 'gold' ? '#b45309' : '#7c5834');
+      c.fillStyle = g2;
+      roundRect(c, p.x - size * 0.45, p.y - size * 0.9, size * 0.9, size * 0.9, 8 * s + 2);
+      c.fill();
+      c.strokeStyle = o.kind === 'gold' ? '#fff2c0' : '#5b3f24';
+      c.lineWidth = 3 * s + 1;
+      c.stroke();
+      c.beginPath();
+      c.moveTo(p.x - size * 0.45, p.y - size * 0.45);
+      c.lineTo(p.x + size * 0.45, p.y - size * 0.45);
+      c.stroke();
+    }
+
+    // 箱面图案：单词图
+    if (o.word) {
+      var tile = wordTile(o.word);
+      var ts = size * 0.52;
+      if (tile && tile.complete !== false) {
+        c.save();
+        roundRect(c, p.x - ts / 2, p.y - size * 0.9 + size * 0.10, ts, ts, 8 * s + 2);
+        c.clip();
+        c.drawImage(tile, p.x - ts / 2, p.y - size * 0.9 + size * 0.10, ts, ts);
+        c.restore();
+      }
+    }
+  };
+
+  Parkour.prototype.drawHero = function (c) {
+    var x = this.cx + this.heroX;
+    var jumpOff = this.jumpT >= 0 ? Math.sin(Math.PI * this.jumpT) * this.H * 0.17 : 0;
+    var y = this.baseY - jumpOff;
+    var squash = this.slideT >= 0 ? 0.55 : 1;
+    var heroH = this.H * 0.26;
+
+    // 影子
+    c.save();
+    c.globalAlpha = 0.34 - (jumpOff / (this.H * 0.5)) * 0.2;
+    c.fillStyle = '#000';
+    c.beginPath();
+    c.ellipse(x, this.baseY + 4, this.W * 0.09 * (1 - jumpOff / (this.H * 0.6)), 8, 0, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    c.save();
+    c.translate(x, y);
+    c.rotate(this.heroTilt + (this.slideT >= 0 ? -0.35 : 0));
+    c.scale(1, squash);
+
+    var frame = (Math.floor(this.runPhase) % 2 === 0) ? 'hero_run1' : 'hero_run2';
+    var key = this.jumpT >= 0 ? 'hero_jump' : (this.slideT >= 0 ? 'hero_slide' : frame);
+    var sp = img(key);
+    if (sp) {
+      var hh = heroH * (this.slideT >= 0 ? 1.25 : 1);
+      var ww = hh * (sp.width / sp.height);
+      c.drawImage(sp, -ww / 2, -hh + 8, ww, hh);
+    } else {
+      this.drawHeroShape(c, heroH, this.jumpT >= 0, this.slideT >= 0);
+    }
+    c.restore();
+  };
+
+  Parkour.prototype.drawHeroShape = function (c, h, jumping, sliding) {
+    var s = h / 200;
+    var bob = sliding ? 0 : Math.sin(this.runPhase * 2) * 3 * s;
+
+    // 腿
+    c.strokeStyle = '#1f2937';
+    c.lineWidth = 12 * s;
+    c.lineCap = 'round';
+    var swing = sliding ? 0.2 : Math.sin(this.runPhase) * 0.7;
+    c.beginPath();
+    c.moveTo(-4 * s, -62 * s + bob);
+    c.lineTo(-4 * s + Math.sin(swing) * 26 * s, -4 * s);
+    c.moveTo(6 * s, -62 * s + bob);
+    c.lineTo(6 * s - Math.sin(swing) * 26 * s, -4 * s);
+    c.stroke();
+
+    // 躯干
+    c.fillStyle = '#1d4ed8';
+    roundRect(c, -20 * s, -128 * s + bob, 40 * s, 70 * s, 12 * s);
+    c.fill();
+
+    // 战术背心
+    c.fillStyle = '#0f766e';
+    roundRect(c, -15 * s, -116 * s + bob, 30 * s, 44 * s, 8 * s);
+    c.fill();
+
+    // 背包
+    c.fillStyle = '#c2410c';
+    roundRect(c, 14 * s, -118 * s + bob, 18 * s, 40 * s, 6 * s);
+    c.fill();
+
+    // 头
+    c.fillStyle = '#f2c9a0';
+    c.beginPath(); c.arc(0, -146 * s + bob, 19 * s, 0, Math.PI * 2); c.fill();
+    // 头盔
+    c.fillStyle = '#374151';
+    c.beginPath();
+    c.arc(0, -150 * s + bob, 20 * s, Math.PI, 0);
+    c.fill();
+    c.fillRect(-20 * s, -152 * s + bob, 40 * s, 6 * s);
+
+    // 手臂
+    c.strokeStyle = '#f2c9a0';
+    c.lineWidth = 9 * s;
+    c.beginPath();
+    if (jumping) {
+      c.moveTo(-18 * s, -112 * s + bob); c.lineTo(-30 * s, -150 * s + bob);
+      c.moveTo(18 * s, -112 * s + bob); c.lineTo(30 * s, -150 * s + bob);
+    } else {
+      c.moveTo(-18 * s, -112 * s + bob); c.lineTo(-26 * s - Math.sin(swing) * 14 * s, -74 * s);
+      c.moveTo(18 * s, -112 * s + bob); c.lineTo(26 * s + Math.sin(swing) * 14 * s, -74 * s);
+    }
+    c.stroke();
+  };
+
+  Parkour.prototype.drawEvac = function (c, W, H) {
+    var t = this.finishT;
+    var a = clamp(t / 0.8, 0, 1);
+    var cx = this.cx, cy = this.horizonY + 6;
+
+    c.save();
+    c.globalAlpha = a * 0.85;
+    var g = c.createRadialGradient(cx, cy, 4, cx, cy, W * 0.42);
+    g.addColorStop(0, 'rgba(74,222,128,0.85)');
+    g.addColorStop(0.4, 'rgba(34,197,94,0.28)');
+    g.addColorStop(1, 'rgba(34,197,94,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H * 0.7);
+    c.restore();
+
+    // 烟柱
+    for (var i = 0; i < 9; i++) {
+      var p = ((t * 0.5 + i / 9) % 1);
+      var y = cy - p * H * 0.30;
+      var r = 8 + p * 26;
+      c.globalAlpha = (1 - p) * 0.35 * a;
+      c.fillStyle = '#86efac';
+      c.beginPath(); c.arc(cx + Math.sin(p * 6 + i) * 14, y, r, 0, Math.PI * 2); c.fill();
+    }
+    c.globalAlpha = 1;
+
+    c.fillStyle = 'rgba(240,253,244,' + (a * 0.95) + ')';
+    c.font = 'bold 20px system-ui,sans-serif';
+    c.textAlign = 'center';
+    c.fillText('绿色信号烟已点燃 · 撤离成功', W / 2, H * 0.58);
+    c.textAlign = 'left';
+  };
+
+  Parkour.prototype.renderBackpack = function () {
+    var box = $('pk-backpack');
+    if (!box) return;
+    var slots = box.querySelectorAll('.slot');
+    for (var i = 0; i < slots.length; i++) {
+      var w = this.backpack[i];
+      slots[i].innerHTML = w ? '<img src="' + wordTile(w).src + '" alt="">' : '';
+      slots[i].classList.toggle('full', !!w);
+    }
+  };
+
+  /* ------------------------------------------------ 输入 */
+
+  var pk = null;
+
+  function bindParkourInput() {
+    var canvas = $('pk-canvas');
+    var sx = 0, sy = 0, moved = false;
+
+    canvas.addEventListener('pointerdown', function (e) {
+      sx = e.clientX; sy = e.clientY; moved = true;
+    }, { passive: true });
+
+    canvas.addEventListener('pointerup', function (e) {
+      if (!moved || !pk) return;
+      moved = false;
+      var dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) > 26 && Math.abs(dx) > Math.abs(dy)) {
+        pkMove(dx > 0 ? 1 : -1);
+      } else if (dy < -30) {
+        pkJump();
+      } else if (dy > 30) {
+        pkSlide();
+      }
+    }, { passive: true });
+
+    $('btn-left').addEventListener('click', function () { pkMove(-1); });
+    $('btn-right').addEventListener('click', function () { pkMove(1); });
+    $('btn-jump').addEventListener('click', pkJump);
+    $('btn-slide').addEventListener('click', pkSlide);
+    $('pk-replay').addEventListener('click', function () {
+      S.sfx.click();
+      if (pk && pk.currentAsk) S.speak(pk.currentAsk.en, 0.85);
+    });
+
+    window.addEventListener('keydown', function (e) {
+      if (!pk || !$('screen-parkour').classList.contains('active')) return;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') pkMove(-1);
+      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') pkMove(1);
+      else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') pkJump();
+      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') pkSlide();
+    });
+  }
+
+  function pkMove(dir) {
+    if (!pk) return;
+    var next = clamp(pk.heroLane + dir, 0, 2);
+    if (next === pk.heroLane) return;
+    pk.heroLane = next;
+    S.sfx.whoosh();
+  }
+
+  function pkJump() {
+    if (!pk || pk.jumpT >= 0 || pk.slideT >= 0) return;
+    pk.jumpT = 0;
+    pk.airGrace = 0;
+    S.sfx.jump();
+  }
+
+  function pkSlide() {
+    if (!pk || pk.slideT >= 0 || pk.jumpT >= 0) return;
+    pk.slideT = 0;
+    S.sfx.whoosh();
+  }
+
+  function startParkour() {
+    var lv = state.level;
+    showScreen('screen-parkour');
+    setHud('跑酷');
+    pk = new Parkour(lv, function (res) {
+      state.runCoins = res.coins;
+      state.learned = lv.words.slice();
+      pk = null;
+      nextStage();
+    });
+    pk.start();
+  }
+
+  /* ================================================================ 开镜点射 */
+
+  function startScope() {
+    var lv = state.level;
+    var cfg = lv.scope;
+    showScreen('screen-scope');
+    setHud('开镜');
+
+    var idx = 0, locked = false, wrong = 0;
+    var order = shuffle(lv.words);
+    var roundWords = [];
+    for (var i = 0; i < cfg.rounds; i++) roundWords.push(order[i % order.length]);
+
+    $('scope-tip').textContent = '4x 倍镜已开启 · 听发音点机器人';
+
+    function render() {
+      var ask = roundWords[idx];
+      var isGold = cfg.goldRound && idx === cfg.goldRound;
+      var nOpt = cfg.options;
+      var others = shuffle(lv.words.filter(function (w) { return w.id !== ask.id; })).slice(0, nOpt - 1);
+      var pool = shuffle([ask].concat(others));
+
+      $('scope-progress').textContent = (idx + 1) + ' / ' + cfg.rounds;
+      $('scope-title').textContent = isGold ? '💰 大金机器人' : '🤖 巡逻机器人';
+
+      var grid = $('scope-grid');
+      grid.innerHTML = '';
+      grid.style.gridTemplateColumns = nOpt >= 3 ? 'repeat(3,1fr)' : 'repeat(2,1fr)';
+      locked = false;
+      wrong = 0;
+
+      pool.forEach(function (w, i) {
+        var card = document.createElement('button');
+        card.className = 'bot-card' + (isGold ? ' gold' : '');
+        card.innerHTML =
+          '<div class="bot-tag">' + (isGold ? '💰' : '🤖') + ' #' + (i + 1) + '</div>' +
+          '<img alt="' + w.en + '">' +
+          '<div class="bot-name">TARGET</div>';
+        card.querySelector('img').src = wordTile(w).src;
+        card.addEventListener('click', function () {
+          if (locked) return;
+          S.sfx.laser();
+          if (w.id === ask.id) {
+            locked = true;
+            card.classList.add('hit');
+            S.sfx.gold();
+            S.speak(ask.en, 1.0);
+            bubble(ask, 1800);
+            var gain = isGold ? lv.reward.goldHit : lv.reward.hit;
+            state.runCoins += gain;
+            setHud('开镜');
+            $('scope-tip').textContent = '命中！+' + gain;
+            setTimeout(function () {
+              idx++;
+              if (idx >= cfg.rounds) { nextStage(); }
+              else { render(); }
+            }, 760);
+          } else {
+            wrong++;
+            card.classList.add('miss');
+            S.sfx.error();
+            bubble(ask, 1800);
+            S.speak(ask.en, 0.72);
+            $('scope-tip').textContent = wrong >= 2 ? '看金色边：正确的是它' : '再听一遍，别急';
+            if (wrong >= 2) {
+              var around = grid.querySelectorAll('.bot-card');
+              for (var k = 0; k < around.length; k++) {
+                if (around[k].querySelector('img').src === wordTile(ask).src) around[k].classList.add('hint');
+              }
+            }
+          }
+        });
+        grid.appendChild(card);
+      });
+
+      setTimeout(function () { S.speak(ask.en, 0.96); }, 220);
+    }
+
+    render();
+  }
+
+  /* ================================================================ 密码箱（第 2 关） */
+
+  function startCipher() {
+    var lv = state.level;
+    var cfg = lv.cipher;
+    showScreen('screen-cipher');
+    setHud('密码箱');
+
+    var idx = 0;
+    var gained = 0;
+
+    function render() {
+      var clue = cfg.clues[idx];
+      $('cipher-clue').innerHTML = '<div class="clue-emoji">' + clue.hint + '</div><div class="clue-text">' + clue.text + '</div>';
+      $('cipher-status').textContent = '线索 ' + (idx + 1) + ' / ' + cfg.clues.length + ' · 每对一条开一节锁';
+      $('cipher-safe').classList.remove('open');
+
+      var answer = lv.words.filter(function (w) { return w.id === clue.answer; })[0];
+      var others = shuffle(lv.words.filter(function (w) { return w.id !== clue.answer; })).slice(0, 2);
+      var pool = shuffle([answer].concat(others));
+
+      var box = $('cipher-options');
+      box.innerHTML = '';
+      var done = false;
+
+      pool.forEach(function (w) {
+        var btn = document.createElement('button');
+        btn.className = 'cipher-opt';
+        btn.innerHTML = '<img alt=""><div class="co-en">' + phonics(w.en) + '</div><div class="co-zh">' + w.zh + '</div>';
+        btn.querySelector('img').src = wordTile(w).src;
+        btn.addEventListener('click', function () {
+          if (done) return;
+          if (w.id === clue.answer) {
+            done = true;
+            btn.classList.add('right');
+            S.sfx.metal();
+            S.speak(w.en, 1.0);
+            bubble(w, 1600);
+            gained += 1000;
+            state.runCoins += 1000;
+            setHud('密码箱');
+            $('cipher-status').textContent = '咔哒！一节锁开了 +1000';
+            setTimeout(function () {
+              idx++;
+              if (idx >= cfg.clues.length) {
+                $('cipher-safe').classList.add('open');
+                S.sfx.gold();
+                $('cipher-status').textContent = '金库箱全开！+' + gained + ' 金币';
+                setTimeout(nextStage, 1200);
+              } else {
+                render();
+              }
+            }, 800);
+          } else {
+            btn.classList.add('wrong');
+            S.sfx.error();
+            bubble(answer, 1800);
+            S.speak(answer.en, 0.7);
+            $('cipher-status').textContent = '再想想线索～听一遍正确发音';
+          }
+        });
+        box.appendChild(btn);
+      });
+    }
+
+    render();
+  }
+
+  /* ================================================================ 拼读装枪（第 3 关） */
+
+  function startArmory() {
+    var lv = state.level;
+    var cfg = lv.armory;
+    showScreen('screen-armory');
+    setHud('军械库');
+
+    var target = pick(cfg.targets);
+    var letters = target.split('');
+    var filled = [];
+    var done = false;
+
+    $('armory-title').textContent = '拼出这个单词：' + target.toUpperCase();
+    $('armory-zh').textContent = '（' + (lv.words.filter(function (w) { return w.id === target; })[0] || {}).zh + '）';
+    $('armory-word').innerHTML = phonics(target);
+    $('armory-status').textContent = '按字母顺序，把配件装进枪槽';
+
+    var rifle = $('armory-rifle');
+    var rimg = img('prop_rifle');
+    rifle.innerHTML = rimg ? '<img src="assets/prop_rifle.webp" alt="rifle">' : '<div class="rifle-fallback">🔫</div>';
+
+    var slotBox = $('armory-slots');
+    slotBox.innerHTML = '';
+    letters.forEach(function (ch, i) {
+      var s = document.createElement('div');
+      s.className = 'gun-slot';
+      s.dataset.i = i;
+      s.innerHTML = '<span class="gs-empty">' + (i + 1) + '</span>';
+      slotBox.appendChild(s);
+    });
+
+    var chips = shuffle(letters.map(function (ch, i) { return { ch: ch, i: i, used: false }; }));
+    var chipBox = $('armory-chips');
+    chipBox.innerHTML = '';
+    chips.forEach(function (c) {
+      var b = document.createElement('button');
+      b.className = 'chip';
+      b.textContent = c.ch.toUpperCase();
+      b.addEventListener('click', function () {
+        if (done || c.used) return;
+        S.letter(c.ch);
+        var need = letters[filled.length];
+        if (c.ch === need) {
+          c.used = true;
+          filled.push(c.ch);
+          b.classList.add('used');
+          var slot = slotBox.children[filled.length - 1];
+          slot.innerHTML = '<span class="gs-ch ' + (VOWELS.indexOf(c.ch) >= 0 ? 'ch-v' : 'ch-c') + '">' + c.ch + '</span>';
+          slot.classList.add('filled');
+          S.sfx.bolt();
+          $('armory-status').textContent = '咔！装好第 ' + filled.length + ' 个配件';
+          if (filled.length === letters.length) {
+            done = true;
+            S.sfx.upgrade();
+            S.speak(target, 0.95);
+            bubble(lv.words.filter(function (w) { return w.id === target; })[0], 2200);
+            state.runCoins += cfg.rewardCoins;
+            setHud('军械库');
+            $('armory-word').classList.add('glow');
+            $('armory-status').textContent = '枪械完成！+' + cfg.rewardCoins + '，火力升级';
+            setTimeout(nextStage, 1800);
+          }
+        } else {
+          S.sfx.error();
+          $('armory-status').textContent = '顺序不对，从第一个字母重来';
+          b.classList.add('shake');
+          setTimeout(function () { b.classList.remove('shake'); }, 400);
+          filled = [];
+          var slots = slotBox.children;
+          for (var i = 0; i < slots.length; i++) {
+            slots[i].innerHTML = '<span class="gs-empty">' + (i + 1) + '</span>';
+            slots[i].classList.remove('filled');
+          }
+          chips.forEach(function (x) { x.used = false; });
+          var all = chipBox.querySelectorAll('.chip');
+          for (var j = 0; j < all.length; j++) all[j].classList.remove('used');
+        }
+      });
+      chipBox.appendChild(b);
+    });
+  }
+
+  /* ================================================================ 撤离结算 */
+
+  function startEvac() {
+    var lv = state.level;
+    showScreen('screen-evac');
+    S.setEnergy(false);
+
+    var total = state.runCoins + (lv.reward ? lv.reward.clear : 0);
+    state.coins += total;
+    state.runCoins = 0;
+
+    if (state.unlocked < lv.id + 1) state.unlocked = Math.min(LEVELS.length, lv.id + 1);
+    state.equip = Math.max(state.equip, lv.id + 1);
+    persist();
+    setHud('撤离成功');
+
+    $('evac-title').textContent = '撤离成功 · ' + lv.name;
+    $('evac-coins').textContent = total;
+    $('evac-total').textContent = state.coins;
+    $('evac-equip').textContent = 'Lv.' + state.equip;
+
+    var grid = $('evac-words');
+    grid.innerHTML = '';
+    lv.words.forEach(function (w) {
+      var item = document.createElement('button');
+      item.className = 'evac-word';
+      item.innerHTML =
+        '<img alt="">' +
+        '<div class="ew-en">' + phonics(w.en) + '</div>' +
+        '<div class="ew-zh">' + w.zh + '</div>';
+      item.querySelector('img').src = wordTile(w).src;
+      item.addEventListener('click', function () {
+        S.sfx.click();
+        S.speak(w.en, 0.96);
+        bubble(w, 1400);
+        item.classList.add('read');
+      });
+      grid.appendChild(item);
+    });
+  }
+
+  /* ================================================================ 流程 */
+
+  function startLevel(index) {
+    state.levelIndex = index;
+    state.level = LEVELS[index];
+    state.stage = 0;
+    state.runCoins = 0;
+    state.learned = [];
+    S.preload(state.level.words);
+    S.setEnergy(false);
+    runStage(state.level.flow[0]);
+  }
+
+  function runStage(name) {
+    switch (name) {
+      case 'loadout': return startLoadout();
+      case 'parkour': return startParkour();
+      case 'scope': return startScope();
+      case 'cipher': return startCipher();
+      case 'armory': return startArmory();
+      case 'evac': return startEvac();
+    }
+  }
+
+  function nextStage() {
+    if (!state.level) return;
+    state.stage++;
+    var flow = state.level.flow;
+    if (state.stage >= flow.length) return;
+    runStage(flow[state.stage]);
+  }
+
+  /* ================================================================ 初始化 */
+
+  function init() {
+    loadSave();
+    bindParkourInput();
+
+    $('btn-music').addEventListener('click', function () {
+      var on = S.toggleMusic();
+      this.classList.toggle('off', !on);
+      this.textContent = on ? '🎵' : '🔇';
+      toast(on ? '音乐开' : '音乐关');
+    });
+
+    $('btn-replay').addEventListener('click', function () {
+      S.sfx.click();
+      var w = pk && pk.currentAsk ? pk.currentAsk : null;
+      if (w) S.speak(w.en, 1.0);
+      else S.replayLast(1.0);
+    });
+
+    $('btn-slow').addEventListener('click', function () {
+      S.sfx.click();
+      var w = pk && pk.currentAsk ? pk.currentAsk : null;
+      if (w) { S.speak(w.en, 0.72); bubble(w, 1800); }
+      else S.replayLast(0.72);
+    });
+
+    $('btn-evac-home').addEventListener('click', function () { S.sfx.click(); renderLobby(); });
+    $('btn-evac-again').addEventListener('click', function () {
+      S.sfx.click();
+      startLevel(state.levelIndex);
+    });
+
+    window.addEventListener('resize', function () {
+      if (pk) pk.resize();
+    });
+
+    loadAssets(function () {
+      $('boot').classList.add('hide');
+      renderLobby();
+    });
+  }
+
+  window.GameApp = {
+    init: init,
+    startLevel: startLevel,
+    nextStage: nextStage,
+    debugStage: function (name) { runStage(name); },
+    getState: function () { return state; },
+    getParkour: function () { return pk; },
+    wordTile: wordTile,
+    phonics: phonics
+  };
+})();

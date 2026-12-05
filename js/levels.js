@@ -1,0 +1,162 @@
+/* ==========================================================================
+ * 和平精英 · 地铁逃生英语版 V2
+ * js/levels.js —— 关卡与词库配置
+ *
+ * 扩到第 20 关只需要在 METRO_LEVELS 里继续 push 新对象，
+ * 引擎不认关卡号，只认 flow / words / 各阶段配置。
+ * ========================================================================== */
+
+(function () {
+  'use strict';
+
+  /* 固定 25 个贴图资源名（与 assets/ 清单一一对应）
+     assets/<name>.webp 优先，缺失自动退 assets/<name>.png，
+     再缺失则渲染 Canvas 兜底图，绝不白屏。 */
+  window.METRO_ASSET_LIST = [
+    // 场景背景 3
+    'bg_station', 'bg_train', 'bg_vault',
+    // 主角动作 4
+    'hero_run1', 'hero_run2', 'hero_jump', 'hero_slide',
+    // 道具与敌人 6
+    'prop_crate', 'prop_barricade', 'prop_bot', 'prop_safe', 'prop_gold', 'prop_rifle',
+    // 单词卡片图 12
+    'word_map', 'word_bag', 'word_box', 'word_sun',
+    'word_dog', 'word_cat', 'word_jump', 'word_run',
+    'word_red', 'word_gold', 'word_hat', 'word_bat'
+  ];
+
+  /* 一个词 = 英文 + 中文 + 贴图名 + 兜底 emoji */
+  function word(en, zh, emoji, img) {
+    return { id: en, en: en, zh: zh, emoji: emoji, img: img || ('word_' + en) };
+  }
+
+  /* 三套配色，按关卡换氛围 */
+  var THEMES = {
+    station: {
+      sky: ['#0b1a24', '#12303c', '#1d4a52'],
+      fog: 'rgba(120, 220, 210, 0.055)',
+      floor: ['#182a30', '#0b1418'],
+      rail: '#8fd6cf',
+      light: '#66e6d2',
+      accent: '#f5b942',
+      sleeper: 'rgba(150, 205, 200, 0.16)',
+      pillar: '#0e2229'
+    },
+    train: {
+      sky: ['#1a1208', '#2e2011', '#4a3418'],
+      fog: 'rgba(255, 190, 110, 0.06)',
+      floor: ['#2a2015', '#120d07'],
+      rail: '#d9b070',
+      light: '#ffb95e',
+      accent: '#ffcf6b',
+      sleeper: 'rgba(230, 190, 120, 0.16)',
+      pillar: '#1a1309'
+    },
+    vault: {
+      sky: ['#1d0a0e', '#38131a', '#5a1b1d'],
+      fog: 'rgba(255, 90, 95, 0.07)',
+      floor: ['#2a1418', '#120709'],
+      rail: '#e08a7a',
+      light: '#ff6b5e',
+      accent: '#ffd166',
+      sleeper: 'rgba(240, 150, 130, 0.15)',
+      pillar: '#1d0a0d'
+    }
+  };
+
+  window.METRO_LEVELS = [
+    /* ------------------------------------------------------------------ 第 1 关 */
+    {
+      id: 1,
+      name: '荒岛地铁站',
+      tagline: '听音切道 · 破箱推进',
+      bg: 'bg_station',
+      theme: THEMES.station,
+      words: [
+        word('map', '地图', '🗺️'),
+        word('bag', '背包', '🎒'),
+        word('box', '箱子', '📦'),
+        word('sun', '太阳', '☀️')
+      ],
+      flow: ['loadout', 'parkour', 'scope', 'evac'],
+      parkour: {
+        waves: 6,          // 总波数
+        twoCrateWaves: 2,  // 其中两箱（留一条空道）的波数
+        barricades: 0,     // 路障波（第 2 关起用）
+        gold: false,       // 是否刷大金箱
+        baseSpeed: 0.155,  // 每秒推进的 z 值，越大越快
+        bulletTimeAt: 0.30
+      },
+      scope: { rounds: 4, options: 2 },
+      reward: { crate: 100, hit: 120, clear: 600 }
+    },
+
+    /* ------------------------------------------------------------------ 第 2 关 */
+    {
+      id: 2,
+      name: '废弃车厢区',
+      tagline: '听指令跳跃 · 密码箱推理',
+      bg: 'bg_train',
+      theme: THEMES.train,
+      words: [
+        word('dog', '小狗', '🐶'),
+        word('cat', '小猫', '🐱'),
+        word('jump', '跳', '🦘'),
+        word('run', '跑', '🏃')
+      ],
+      flow: ['loadout', 'parkour', 'cipher', 'evac'],
+      parkour: {
+        waves: 7,
+        twoCrateWaves: 2,
+        barricades: 2,     // 刷 2 次跨轨路障，必须跳
+        gold: false,
+        baseSpeed: 0.17,
+        bulletTimeAt: 0.30
+      },
+      cipher: {
+        // 线索图 → 正确答案。emoji 充当线索图，后期可换成 assets 里的写实图
+        clues: [
+          { hint: '🦴', text: '地上有根骨头，箱子该给谁开？', answer: 'dog' },
+          { hint: '🐟', text: '还有一条小鱼，这次是谁的？', answer: 'cat' }
+        ],
+        wrong: ['jump', 'run']
+      },
+      reward: { crate: 100, hit: 120, cipher: 1000, clear: 700 }
+    },
+
+    /* ------------------------------------------------------------------ 第 3 关 */
+    {
+      id: 3,
+      name: '辐射区金库',
+      tagline: '六格背包 · 拼读装枪',
+      bg: 'bg_vault',
+      theme: THEMES.vault,
+      words: [
+        word('red', '红色', '🟥'),
+        word('gold', '金色', '🪙'),
+        word('hat', '帽子', '🎩'),
+        word('bat', '球拍', '🏏')
+      ],
+      flow: ['loadout', 'parkour', 'scope', 'armory', 'evac'],
+      parkour: {
+        waves: 7,
+        twoCrateWaves: 1,
+        barricades: 1,
+        gold: true,        // 刷大金箱
+        baseSpeed: 0.175,
+        bulletTimeAt: 0.30
+      },
+      scope: { rounds: 4, options: 3, goldRound: 2 },
+      armory: {
+        // 拼读目标词：从本关词里选，字母顺序装到枪槽
+        targets: ['hat', 'bat'],
+        rewardCoins: 800
+      },
+      reward: { crate: 100, gold: 500, hit: 150, goldHit: 500, clear: 900 }
+    }
+  ];
+
+  /* 供引擎快速按 id 取关 */
+  window.METRO_LEVEL_BY_ID = {};
+  window.METRO_LEVELS.forEach(function (lv) { window.METRO_LEVEL_BY_ID[lv.id] = lv; });
+})();

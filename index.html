@@ -2,26 +2,29 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>英语吃鸡 · 零基础第 1 关 (微信兼容版)</title>
+<meta name="theme-color" content="#0a1218">
+<title>和平精英 · 地铁逃生英语版 V2</title>
 <style>
   :root {
-    --bg-dark: #0f172a;
-    --bg-panel: #1e293b;
-    --bg-card: #ffffff;
-    --accent-gold: #f59e0b;
-    --accent-gold-light: #fef3c7;
-    --accent-green: #10b981;
-    --accent-blue: #3b82f6;
-    --accent-red: #ef4444;
-    --vowel-coral: #ff5a5f;
-    --consonant-navy: #1e3a8a;
-    --text-light: #f8fafc;
-    --text-muted: #94a3b8;
-    --radius-lg: 20px;
-    --radius-md: 14px;
-    --radius-pill: 999px;
+    --bg: #08111a;
+    --bg-2: #0d1c26;
+    --panel: #12232e;
+    --panel-2: #17303c;
+    --line: rgba(255,255,255,0.09);
+    --gold: #f5b942;
+    --gold-2: #ffd479;
+    --green: #22c55e;
+    --red: #ef4444;
+    --blue: #3b82f6;
+    --text: #eef4f8;
+    --muted: #8fa6b4;
+    --vowel: #ff5a5f;
+    --consonant: #1e3a8a;
+    --r-lg: 20px;
+    --r-md: 14px;
+    --r-sm: 10px;
   }
 
   * {
@@ -34,110 +37,98 @@
   html, body {
     margin: 0;
     padding: 0;
-    width: 100%;
     height: 100%;
-    height: 100dvh;
-    background: var(--bg-dark);
-    color: var(--text-light);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
   }
 
   #app {
+    position: relative;
     width: 100%;
-    max-width: 520px;
-    height: 100%;
+    max-width: 560px;
     height: 100dvh;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    position: relative;
-    background: linear-gradient(180deg, #131c31 0%, #0b1120 100%);
-    box-shadow: 0 0 40px rgba(0,0,0,0.6);
-  }
-
-  /* Top PUBG HUD */
-  .hud {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px 14px;
-    background: rgba(15, 23, 42, 0.94);
-    border-bottom: 1px solid rgba(255,255,255,0.08);
-    z-index: 20;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-
-  .alive-box {
-    display: flex;
-    align-items: center;
-    background: rgba(255,255,255,0.08);
-    border-radius: 8px;
+    background: radial-gradient(120% 80% at 50% 0%, #16303d 0%, #08111a 62%);
     overflow: hidden;
-    font-weight: 800;
-    font-size: 13px;
-    letter-spacing: 0.5px;
   }
 
-  .alive-num {
-    background: var(--accent-gold);
-    color: #0f172a;
-    padding: 5px 9px;
-    min-width: 32px;
-    text-align: center;
-    font-size: 15px;
-  }
-
-  .alive-label {
-    padding: 5px 8px;
-    color: #e2e8f0;
-  }
-
-  .stage-pill {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--accent-gold);
-    background: rgba(245, 158, 11, 0.14);
-    border: 1px solid rgba(245, 158, 11, 0.35);
-    padding: 5px 10px;
-    border-radius: var(--radius-pill);
-    white-space: nowrap;
-  }
-
-  .audio-controls {
+  /* ---------------------------------------------------------- HUD */
+  .hud {
+    flex: 0 0 auto;
     display: flex;
-    gap: 6px;
+    align-items: center;
+    gap: 8px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+    background: rgba(6,14,20,0.86);
+    border-bottom: 1px solid var(--line);
+    z-index: 30;
   }
 
-  .btn-audio {
-    background: rgba(255,255,255,0.1);
-    border: 1px solid rgba(255,255,255,0.16);
-    color: #fff;
-    border-radius: 10px;
-    padding: 6px 9px;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-    display: flex;
+  .hud-left { display: flex; align-items: center; gap: 10px; }
+
+  .chip {
+    display: inline-flex;
     align-items: center;
     gap: 4px;
-    transition: transform 0.1s, background 0.15s;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 5px 9px;
+    border-radius: 999px;
+    background: rgba(245,185,66,0.14);
+    border: 1px solid rgba(245,185,66,0.35);
+    color: var(--gold-2);
   }
 
-  .btn-audio:active {
-    transform: scale(0.93);
-    background: rgba(245, 158, 11, 0.3);
+  .chip.equip {
+    background: rgba(59,130,246,0.14);
+    border-color: rgba(59,130,246,0.35);
+    color: #93c5fd;
   }
 
-  /* Main Stage Area */
-  .stage-container {
-    flex: 1;
-    position: relative;
+  .hud-title {
+    flex: 1 1 auto;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 800;
+    color: #cfe3ee;
+    white-space: nowrap;
     overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hud-right { display: flex; gap: 5px; }
+
+  .hud-btn {
+    width: 34px;
+    height: 32px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: rgba(255,255,255,0.06);
+    color: var(--text);
+    font-size: 15px;
+    line-height: 1;
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .hud-btn:active { transform: scale(0.93); }
+  .hud-btn.off { opacity: 0.45; }
+
+  /* ---------------------------------------------------------- 舞台 */
+  #stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .screen {
@@ -145,1565 +136,827 @@
     inset: 0;
     display: none;
     flex-direction: column;
-    align-items: center;
-    justify-content: space-between;
-    padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 12px calc(18px + env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
   }
 
-  .screen.active {
-    display: flex;
-  }
+  .screen.active { display: flex; }
+  .screen.no-scroll { overflow: hidden; }
 
-  /* Typography & Phonics */
-  .phonics-word {
-    font-size: 40px;
-    font-weight: 900;
-    letter-spacing: 3px;
-    line-height: 1.1;
-    font-family: "Trebuchet MS", "Arial Rounded MT Bold", Arial, sans-serif;
-  }
-
-  .ch-v { color: var(--vowel-coral); }
-  .ch-c { color: var(--consonant-navy); }
-
-  .hint-banner {
+  /* ---------------------------------------------------------- 通用组件 */
+  .btn {
     width: 100%;
-    background: rgba(30, 41, 59, 0.9);
-    border: 1px solid rgba(255,255,255,0.1);
-    border-radius: var(--radius-md);
-    padding: 11px 14px;
-    text-align: center;
-    font-size: 14px;
-    font-weight: 600;
-    color: #e2e8f0;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.25);
-    line-height: 1.45;
-  }
-
-  .hint-banner strong {
-    color: var(--accent-gold);
-  }
-
-  /* Buttons */
-  .btn-primary {
-    width: 100%;
-    max-width: 340px;
-    padding: 15px 24px;
+    padding: 14px 18px;
+    border-radius: 999px;
     border: none;
-    border-radius: var(--radius-pill);
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-    color: #0f172a;
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 900;
-    letter-spacing: 1px;
+    letter-spacing: 0.5px;
     cursor: pointer;
-    box-shadow: 0 8px 24px rgba(245, 158, 11, 0.38);
-    transition: transform 0.12s, box-shadow 0.12s;
-    flex-shrink: 0;
+    background: linear-gradient(135deg, #f5b942, #d98b1f);
+    color: #10202a;
+    box-shadow: 0 8px 22px rgba(245,185,66,0.28);
+    flex: 0 0 auto;
   }
 
-  .btn-primary:active {
-    transform: scale(0.96);
-  }
+  .btn:active { transform: scale(0.97); }
+  .btn[disabled] { opacity: 0.4; box-shadow: none; }
 
-  .btn-primary:disabled {
-    opacity: 0.45;
+  .btn.ghost {
+    background: rgba(255,255,255,0.07);
+    color: var(--text);
+    border: 1px solid var(--line);
     box-shadow: none;
-    cursor: not-allowed;
   }
 
-  /* Welcome Screen */
-  .hero-badge {
+  .row { display: flex; gap: 10px; flex: 0 0 auto; }
+
+  /* .btn 默认 width:100%，进了 .row 必须让它们平分而不是各自占满 */
+  .row > .btn {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .phonics { font-family: "Trebuchet MS", "Segoe UI", sans-serif; font-weight: 900; }
+  .ch-v { color: var(--vowel); }
+  .ch-c { color: var(--consonant); }
+
+  /* 英文必须落在浅底上，深蓝辅音才读得清 */
+  .plate {
+    background: #fdfaf3;
+    border-radius: 8px;
+    padding: 2px 8px;
     display: inline-block;
-    background: rgba(245, 158, 11, 0.16);
-    border: 1px solid rgba(245, 158, 11, 0.45);
-    color: var(--accent-gold);
-    padding: 6px 14px;
-    border-radius: var(--radius-pill);
+    letter-spacing: 1px;
+  }
+
+  /* 所有分色英文的落点都铺浅底 */
+  .load-en, .co-en, .ew-en {
+    background: #fdfaf3;
+    border-radius: 8px;
+    padding: 1px 7px;
+    display: inline-block;
+    letter-spacing: 1px;
+  }
+
+  .ew-en { font-size: 19px; }
+
+  #armory-word {
+    background: #fdfaf3;
+    border-radius: 14px;
+    padding: 4px 16px;
+    display: inline-block;
+  }
+
+  /* ---------------------------------------------------------- 顶部单词泡泡 */
+  .word-bubble {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-14px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    background: rgba(10,24,32,0.96);
+    border: 2px solid var(--gold);
+    box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s, transform 0.18s;
+    z-index: 40;
+    max-width: 92%;
+  }
+
+  .word-bubble.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .wb-en { font-size: 19px; font-weight: 900; }
+  .wb-zh { font-size: 12px; color: #cfe3ee; font-weight: 700; }
+
+  /* ---------------------------------------------------------- Toast */
+  #toast {
+    position: absolute;
+    left: 50%;
+    bottom: 24%;
+    transform: translateX(-50%) translateY(8px);
+    background: rgba(6,16,22,0.94);
+    border: 1px solid var(--gold);
+    color: #fff8e6;
     font-size: 13px;
     font-weight: 800;
-    margin-bottom: 8px;
+    padding: 8px 15px;
+    border-radius: 999px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+    z-index: 45;
+    white-space: nowrap;
+    max-width: 90%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .hero-title {
-    font-size: 30px;
-    font-weight: 900;
-    margin: 0;
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ---------------------------------------------------------- 大厅 */
+  .lobby-head {
     text-align: center;
-    background: linear-gradient(180deg, #ffffff 0%, #fde68a 100%);
+    padding: 10px 0 4px;
+    flex: 0 0 auto;
+  }
+
+  .lobby-kicker {
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: var(--muted);
+    font-weight: 800;
+  }
+
+  .lobby-title {
+    font-size: 25px;
+    font-weight: 900;
+    margin: 4px 0 0;
+    background: linear-gradient(180deg, #ffffff, #ffd479);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
   }
 
-  .hero-sub {
-    color: var(--text-muted);
-    font-size: 13px;
-    text-align: center;
-    margin: 8px 0 0;
-    line-height: 1.55;
-  }
-
-  .mission-steps {
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin: 12px 0;
-  }
-
-  .mission-card {
-    background: rgba(30, 41, 59, 0.85);
-    border: 1px solid rgba(255,255,255,0.08);
-    border-radius: var(--radius-md);
-    padding: 11px;
+  .lobby-stats {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .mission-card .m-icon { font-size: 20px; }
-  .mission-card .m-title { font-size: 14px; font-weight: 800; color: #fff; }
-  .mission-card .m-desc { font-size: 12px; color: var(--text-muted); }
-
-  /* Stage 1: Ammo Load & Drop */
-  .ammo-grid {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin: auto 0;
-  }
-
-  .ammo-card {
-    background: var(--bg-card);
-    color: #0f172a;
-    border-radius: var(--radius-lg);
-    padding: 13px 16px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border: 4px solid transparent;
-    cursor: pointer;
-    transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s;
-    box-shadow: 0 8px 20px rgba(0,0,0,0.25);
-  }
-
-  .ammo-card:active { transform: scale(0.97); }
-  .ammo-card.loaded {
-    border-color: var(--accent-green);
-    background: #ecfdf5;
-  }
-
-  .ammo-left {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-  }
-
-  .ammo-svg {
-    width: 64px;
-    height: 64px;
-    flex-shrink: 0;
-  }
-
-  .ammo-status {
-    font-size: 13px;
-    font-weight: 800;
-    padding: 6px 11px;
-    border-radius: var(--radius-pill);
-    background: #f1f5f9;
-    color: #64748b;
-    white-space: nowrap;
-  }
-
-  .ammo-card.loaded .ammo-status {
-    background: var(--accent-green);
-    color: #fff;
-  }
-
-  /* Drop Zone */
-  .drop-grid {
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 14px;
-    margin: auto 0;
-  }
-
-  .drop-card {
-    background: #fff;
-    border-radius: var(--radius-lg);
-    padding: 22px 12px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    border: 4px solid #334155;
-    cursor: pointer;
-    transition: transform 0.15s, opacity 0.2s, border-color 0.2s;
-    box-shadow: 0 10px 24px rgba(0,0,0,0.3);
-  }
-
-  .drop-card:active { transform: scale(0.95); }
-  .drop-card.wrong {
-    animation: shake 0.35s ease;
-    opacity: 0.42;
-    border-color: var(--accent-red);
-  }
-  .drop-card.correct {
-    border-color: var(--accent-green);
-    background: #dcfce7;
-    transform: scale(1.04);
-  }
-
-  .drop-svg { width: 96px; height: 96px; }
-
-  /* Stage 2: Parkour Canvas */
-  #screen-parkour {
-    padding: 10px 12px calc(14px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .parkour-wrap {
-    width: 100%;
-    flex: 1;
-    position: relative;
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-    border: 2px solid rgba(59, 130, 246, 0.45);
-    background: #1e293b;
-    margin: 8px 0 10px;
-  }
-
-  #parkour-canvas {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  .bullet-time-badge {
-    position: absolute;
-    top: 10px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: rgba(59, 130, 246, 0.9);
-    color: #fff;
-    padding: 5px 14px;
-    border-radius: var(--radius-pill);
-    font-size: 13px;
-    font-weight: 800;
-    opacity: 0;
-    transition: opacity 0.2s;
-    pointer-events: none;
-    white-space: nowrap;
-  }
-
-  .bullet-time-badge.show { opacity: 1; }
-
-  .parkour-controls {
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    flex-shrink: 0;
-  }
-
-  .lane-btn {
-    padding: 16px 12px;
-    border-radius: var(--radius-md);
-    border: 2px solid rgba(255,255,255,0.18);
-    background: rgba(30, 41, 59, 0.95);
-    color: #fff;
-    font-size: 17px;
-    font-weight: 900;
-    cursor: pointer;
-    transition: transform 0.1s, background 0.15s, border-color 0.15s;
-  }
-
-  .lane-btn.active-lane {
-    border-color: var(--accent-gold);
-    background: rgba(245, 158, 11, 0.22);
-    color: var(--accent-gold);
-  }
-
-  .lane-btn:active { transform: scale(0.96); }
-
-  /* Stage 3: Sniper Scope */
-  .sniper-arena {
-    width: 100%;
-    flex: 1;
-    position: relative;
-    border-radius: var(--radius-lg);
-    background: radial-gradient(circle at 50% 45%, #334155 0%, #1e293b 65%, #0f172a 100%);
-    border: 3px solid rgba(245, 158, 11, 0.4);
-    overflow: hidden;
-    margin: 10px 0 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    padding: 14px;
-  }
-
-  .scope-crosshair {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-      linear-gradient(to right, transparent calc(50% - 1px), rgba(245,158,11,0.18) 50%, transparent calc(50% + 1px)),
-      linear-gradient(to bottom, transparent calc(50% - 1px), rgba(245,158,11,0.18) 50%, transparent calc(50% + 1px));
-  }
-
-  .scope-ring {
-    position: absolute;
-    top: 50%; left: 50%;
-    width: 210px; height: 210px;
-    transform: translate(-50%, -50%);
-    border: 2px dashed rgba(245, 158, 11, 0.28);
-    border-radius: 50%;
-    pointer-events: none;
-  }
-
-  .targets-grid {
-    position: relative;
-    z-index: 5;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin: auto 0;
-  }
-
-  .target-bot {
-    background: #fff;
-    border-radius: var(--radius-lg);
-    padding: 14px 8px 12px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    border: 4px solid #475569;
-    cursor: crosshair;
-    position: relative;
-    transition: transform 0.15s, opacity 0.2s;
-    box-shadow: 0 10px 20px rgba(0,0,0,0.35);
-  }
-
-  .target-bot:active { transform: scale(0.93); }
-  .target-bot.hit {
-    border-color: var(--accent-green);
-    background: #dcfce7;
-    transform: scale(1.06);
-  }
-  .target-bot.missed {
-    animation: shake 0.35s ease;
-    opacity: 0.38;
-    border-color: var(--accent-red);
-  }
-
-  .bot-helmet {
-    font-size: 11px;
-    font-weight: 800;
-    background: #1e293b;
-    color: var(--accent-gold);
-    padding: 3px 9px;
-    border-radius: var(--radius-pill);
-  }
-
-  .cooldown-bar {
-    position: relative;
-    z-index: 5;
-    text-align: center;
-    font-size: 13px;
-    font-weight: 800;
-    min-height: 24px;
-    color: #fca5a5;
-  }
-
-  /* Stage 4: 1v1 Walkie Talkie */
-  .boss-card {
-    width: 100%;
-    background: #fff;
-    color: #0f172a;
-    border-radius: var(--radius-lg);
-    padding: 18px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    box-shadow: 0 12px 30px rgba(0,0,0,0.35);
-    border: 4px solid var(--accent-gold);
-  }
-
-  .charge-track {
-    width: 100%;
-    height: 16px;
-    background: #e2e8f0;
-    border-radius: var(--radius-pill);
-    overflow: hidden;
-    margin-top: 4px;
-  }
-
-  .charge-fill {
-    width: 0%;
-    height: 100%;
-    background: linear-gradient(90deg, #f59e0b, #10b981);
-    transition: width 0.25s ease;
-  }
-
-  .walkie-actions {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .mic-btn {
-    width: 100%;
-    max-width: 320px;
-    padding: 16px 20px;
-    border-radius: var(--radius-pill);
-    border: none;
-    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-    color: #fff;
-    font-size: 17px;
-    font-weight: 900;
-    cursor: pointer;
-    box-shadow: 0 8px 24px rgba(16, 185, 129, 0.38);
-    display: flex;
-    align-items: center;
     justify-content: center;
     gap: 8px;
+    margin-top: 8px;
   }
 
-  .mic-btn.listening {
-    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
-    animation: pulse 1s infinite;
-  }
-
-  .tap-charge-btn {
-    width: 100%;
-    max-width: 320px;
-    padding: 15px 20px;
-    border-radius: var(--radius-pill);
-    border: 2px solid rgba(245, 158, 11, 0.75);
-    background: rgba(245, 158, 11, 0.18);
-    color: #fde68a;
-    font-size: 16px;
-    font-weight: 800;
-    cursor: pointer;
-  }
-
-  .tap-charge-btn:active { transform: scale(0.96); }
-
-  /* Victory Screen */
-  .winner-banner {
+  .stat {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 7px 13px;
     text-align: center;
-    margin-top: 6px;
+    min-width: 84px;
   }
 
-  .winner-en {
-    font-size: 28px;
-    font-weight: 900;
-    color: var(--accent-gold);
-    text-shadow: 0 4px 16px rgba(245, 158, 11, 0.45);
-    letter-spacing: 1px;
-  }
+  .stat b { display: block; font-size: 16px; color: var(--gold-2); }
+  .stat span { font-size: 10px; color: var(--muted); }
 
-  .winner-cn {
-    font-size: 15px;
-    font-weight: 700;
-    color: #cbd5e1;
-    margin-top: 4px;
-  }
-
-  .loot-box {
-    width: 100%;
-    background: rgba(30, 41, 59, 0.9);
-    border: 1px solid rgba(245, 158, 11, 0.35);
-    border-radius: var(--radius-lg);
-    padding: 14px;
+  #level-cards {
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-  }
-
-  .loot-title {
-    font-size: 14px;
-    font-weight: 800;
-    color: var(--accent-gold);
-    text-align: center;
-  }
-
-  .loot-words {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
     gap: 10px;
+    padding: 10px 0 4px;
+    min-height: 0;
   }
 
-  .loot-item {
-    background: #fff;
-    border-radius: var(--radius-md);
-    padding: 10px 6px;
+  .level-card {
+    position: relative;
+    text-align: left;
+    padding: 13px 15px;
+    border-radius: var(--r-lg);
+    border: 1px solid rgba(245,185,66,0.28);
+    background: linear-gradient(135deg, rgba(20,44,56,0.96), rgba(10,22,30,0.96));
+    color: var(--text);
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  .level-card::after {
+    content: '';
+    position: absolute;
+    right: -30px;
+    top: -30px;
+    width: 110px;
+    height: 110px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(245,185,66,0.18), transparent 70%);
+  }
+
+  .level-card.locked { opacity: 0.55; border-color: var(--line); }
+
+  .lc-badge { font-size: 11px; color: var(--gold); font-weight: 800; letter-spacing: 1px; }
+  .lc-name { font-size: 18px; font-weight: 900; margin-top: 2px; }
+  .lc-tag { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+  .lc-words { display: flex; gap: 6px; margin-top: 9px; flex-wrap: wrap; }
+
+  .lc-word {
+    background: #fdfaf3;
+    border-radius: 6px;
+    padding: 1px 6px;
+    font-family: "Trebuchet MS", sans-serif;
+    font-weight: 900;
+    font-size: 13px;
+  }
+
+  .lc-go {
+    margin-top: 9px;
+    font-size: 13px;
+    font-weight: 900;
+    color: var(--gold-2);
+  }
+
+  /* ---------------------------------------------------------- 战前装弹 */
+  .sec-title { font-size: 18px; font-weight: 900; flex: 0 0 auto; }
+  .sec-sub { font-size: 12px; color: var(--muted); margin: 4px 0 8px; flex: 0 0 auto; }
+
+  #loadout-cards {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    align-content: start;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 6px;
+  }
+
+  .load-card {
+    background: linear-gradient(160deg, #16303c, #0c1a22);
+    border: 2px solid rgba(255,255,255,0.09);
+    border-radius: var(--r-lg);
+    padding: 10px 8px 9px;
+    color: var(--text);
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 6px;
     cursor: pointer;
-    border: 3px solid transparent;
-    transition: transform 0.12s, border-color 0.2s;
   }
 
-  .loot-item:active { transform: scale(0.94); }
-  .loot-item.reviewed { border-color: var(--accent-green); background: #ecfdf5; }
-  .loot-item svg { width: 52px; height: 52px; }
-  .loot-item .phonics-word { font-size: 22px; letter-spacing: 1px; }
+  .load-card.read { border-color: rgba(34,197,94,0.75); background: linear-gradient(160deg, #123a2c, #0b1f18); }
+  .load-img { width: 74px; height: 74px; border-radius: 14px; }
+  .load-en { font-size: 26px; line-height: 1; }
+  .load-zh { font-size: 12px; color: #b8ccd8; font-weight: 700; }
+  .load-check { font-size: 11px; color: var(--muted); font-weight: 800; }
+  .load-card.read .load-check { color: #86efac; }
 
-  /* Toast feedback */
-  .toast {
+  /* ---------------------------------------------------------- 跑酷 */
+  #screen-parkour { overflow: hidden; }
+
+  #pk-hint {
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: #cbe0ec;
+    background: rgba(9,22,30,0.9);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 7px 11px;
+    line-height: 1.4;
+  }
+
+  #pk-hint strong { color: var(--gold); }
+
+  .pk-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 8px 0 6px;
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    border: 1px solid rgba(245,185,66,0.22);
+    background: #0a151c;
+  }
+
+  #pk-canvas { display: block; width: 100%; height: 100%; }
+
+  .pk-topbar {
     position: absolute;
-    top: 60px;
+    top: 8px;
+    left: 10px;
+    right: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  .pk-progress {
+    font-size: 11px;
+    font-weight: 900;
+    color: var(--gold-2);
+    background: rgba(6,16,22,0.8);
+    border: 1px solid rgba(245,185,66,0.3);
+    padding: 4px 9px;
+    border-radius: 999px;
+  }
+
+  #pk-bullet {
+    position: absolute;
+    top: 8px;
     left: 50%;
-    transform: translateX(-50%) translateY(-10px);
-    background: rgba(15, 23, 42, 0.95);
-    border: 2px solid var(--accent-gold);
+    transform: translateX(-50%) translateY(-6px);
+    background: rgba(59,130,246,0.92);
     color: #fff;
-    padding: 8px 18px;
-    border-radius: var(--radius-pill);
-    font-size: 14px;
-    font-weight: 800;
+    font-size: 11px;
+    font-weight: 900;
+    padding: 4px 11px;
+    border-radius: 999px;
+    opacity: 0;
+    transition: opacity 0.18s, transform 0.18s;
+    pointer-events: none;
+    z-index: 6;
+  }
+
+  #pk-bullet.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #pk-arrow {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%) scale(0.7);
+    font-size: 30px;
+    opacity: 0;
+    transition: opacity 0.2s, transform 0.2s;
+    pointer-events: none;
+    z-index: 6;
+    filter: drop-shadow(0 0 10px rgba(245,185,66,0.9));
+  }
+
+  #pk-arrow.show { opacity: 1; transform: translateX(-50%) scale(1); animation: bob 0.7s infinite; }
+
+  @keyframes bob {
+    0%, 100% { margin-bottom: 0; }
+    50% { margin-bottom: 12px; }
+  }
+
+  #pk-combo {
+    position: absolute;
+    top: 40%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0.6);
+    font-size: 26px;
+    font-weight: 900;
+    color: var(--gold-2);
+    text-shadow: 0 4px 18px rgba(0,0,0,0.6);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.2s, transform 0.2s;
-    z-index: 50;
-    white-space: nowrap;
+    z-index: 7;
+    letter-spacing: 1px;
   }
 
-  .toast.show {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0);
+  #pk-combo.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #pk-combo.pulse { animation: comboPop 0.45s ease; }
+
+  @keyframes comboPop {
+    0% { transform: translate(-50%, -50%) scale(0.6); }
+    60% { transform: translate(-50%, -50%) scale(1.18); }
+    100% { transform: translate(-50%, -50%) scale(1); }
   }
+
+  #pk-replay {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 6;
+    border: 2px solid rgba(245,185,66,0.85);
+    background: rgba(6,16,22,0.85);
+    color: var(--gold-2);
+    font-size: 12px;
+    font-weight: 900;
+    padding: 7px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  #pk-backpack {
+    display: none;
+    gap: 6px;
+    flex: 0 0 auto;
+    margin-bottom: 6px;
+  }
+
+  .slot {
+    flex: 1 1 0;
+    aspect-ratio: 1 / 1;
+    border-radius: 10px;
+    border: 1px dashed rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.04);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .slot.full { border: 1px solid var(--gold); background: rgba(245,185,66,0.12); }
+  .slot img { width: 100%; height: 100%; object-fit: cover; }
+
+  .pk-pad {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    gap: 7px;
+  }
+
+  .pad-btn {
+    padding: 12px 4px;
+    border-radius: var(--r-md);
+    border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(18,35,46,0.95);
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 900;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    cursor: pointer;
+  }
+
+  .pad-btn span { font-size: 9px; color: var(--muted); font-weight: 700; }
+  .pad-btn:active { transform: scale(0.95); background: rgba(245,185,66,0.22); }
+  .pad-btn.jump { border-color: rgba(34,197,94,0.5); color: #86efac; }
+  .pad-btn.slide { border-color: rgba(59,130,246,0.5); color: #93c5fd; }
+
+  /* ---------------------------------------------------------- 开镜 */
+  .scope-head { display: flex; justify-content: space-between; align-items: center; flex: 0 0 auto; z-index: 2; }
+  .scope-head .sec-title { font-size: 15px; }
+  .scope-progress { font-size: 12px; font-weight: 900; color: var(--gold-2); }
+  #scope-tip { font-size: 12px; color: var(--muted); margin: 4px 0 8px; flex: 0 0 auto; z-index: 2; }
+
+  #scope-grid {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    align-content: center;
+    min-height: 0;
+    z-index: 2;
+  }
+
+  .bot-card {
+    position: relative;
+    background: linear-gradient(160deg, #142832, #0a161d);
+    border: 3px solid #3f5561;
+    border-radius: var(--r-lg);
+    padding: 9px 6px 7px;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    cursor: crosshair;
+  }
+
+  .bot-card img { width: 100%; border-radius: 12px; }
+  .bot-tag { font-size: 10px; font-weight: 900; color: var(--gold); }
+  .bot-name { font-size: 9px; color: var(--muted); letter-spacing: 2px; }
+
+  .bot-card.gold { border-color: rgba(245,185,66,0.6); box-shadow: 0 0 22px rgba(245,185,66,0.25) inset; }
+  .bot-card.hit { border-color: var(--green); background: rgba(34,197,94,0.16); transform: scale(1.03); }
+  .bot-card.miss { animation: shake 0.35s; border-color: var(--red); opacity: 0.6; }
+  .bot-card.hint { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(245,185,66,0.45); }
 
   @keyframes shake {
     0%, 100% { transform: translateX(0); }
-    25% { transform: translateX(-8px); }
-    75% { transform: translateX(8px); }
+    25% { transform: translateX(-7px); }
+    75% { transform: translateX(7px); }
   }
 
-  @keyframes pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6); }
-    50% { box-shadow: 0 0 0 14px rgba(239, 68, 68, 0); }
+  .scope-frame {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(to right, transparent calc(50% - 1px), rgba(245,185,66,0.12) 50%, transparent calc(50% + 1px)),
+      linear-gradient(to bottom, transparent calc(50% - 1px), rgba(245,185,66,0.12) 50%, transparent calc(50% + 1px));
+    z-index: 0;
+  }
+
+  /* ---------------------------------------------------------- 密码箱 */
+  .cipher-top {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  #cipher-safe {
+    width: 108px;
+    height: 108px;
+    border-radius: 18px;
+    border: 4px solid #8a6a2a;
+    background: radial-gradient(circle at 40% 30%, #4a3a1c, #241a0c);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 44px;
+    transition: box-shadow 0.4s, border-color 0.4s;
+  }
+
+  #cipher-safe.open {
+    border-color: var(--gold);
+    box-shadow: 0 0 30px rgba(245,185,66,0.65);
+  }
+
+  .clue-emoji { font-size: 42px; text-align: center; }
+  .clue-text { font-size: 13px; color: #cfe3ee; text-align: center; margin-top: 4px; line-height: 1.5; }
+  #cipher-status { font-size: 12px; color: var(--gold-2); font-weight: 800; text-align: center; flex: 0 0 auto; }
+
+  #cipher-options {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px;
+    align-content: center;
+    min-height: 0;
+  }
+
+  .cipher-opt {
+    background: #0f2430;
+    border: 2px solid rgba(255,255,255,0.12);
+    border-radius: var(--r-md);
+    padding: 8px 5px;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+
+  .cipher-opt img { width: 100%; border-radius: 10px; }
+  .co-en { font-size: 20px; }
+  .co-zh { font-size: 11px; color: #b8ccd8; font-weight: 700; }
+  .cipher-opt.right { border-color: var(--green); background: rgba(34,197,94,0.16); }
+  .cipher-opt.wrong { border-color: var(--red); opacity: 0.55; animation: shake 0.35s; }
+
+  /* ---------------------------------------------------------- 军械库 */
+  .armory-head { flex: 0 0 auto; text-align: center; }
+  #armory-title { font-size: 13px; color: var(--muted); font-weight: 800; }
+  #armory-word { font-size: 40px; line-height: 1.1; margin-top: 2px; }
+  #armory-zh { font-size: 12px; color: #b8ccd8; margin-top: 2px; }
+
+  #armory-rifle {
+    flex: 1 1 auto;
+    min-height: 90px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  #armory-rifle img { max-width: 92%; max-height: 100%; object-fit: contain; }
+  .rifle-fallback { font-size: 84px; filter: drop-shadow(0 8px 20px rgba(0,0,0,0.6)); }
+
+  #armory-slots { flex: 0 0 auto; display: flex; gap: 8px; justify-content: center; }
+
+  .gun-slot {
+    width: 62px;
+    height: 62px;
+    border-radius: 12px;
+    border: 2px dashed rgba(245,185,66,0.45);
+    background: rgba(245,185,66,0.06);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    font-weight: 900;
+    color: rgba(255,255,255,0.25);
+  }
+
+  .gun-slot.filled { border-style: solid; border-color: var(--gold); background: #fdfaf3; }
+  .gs-empty { font-size: 14px; }
+  .gs-ch { font-size: 30px; font-family: "Trebuchet MS", sans-serif; font-weight: 900; }
+
+  #armory-status {
+    flex: 0 0 auto;
+    text-align: center;
+    font-size: 12px;
+    color: var(--gold-2);
+    font-weight: 800;
+    margin: 6px 0;
+    min-height: 18px;
+  }
+
+  #armory-chips { flex: 0 0 auto; display: flex; gap: 10px; justify-content: center; padding-bottom: 4px; }
+
+  .chip {
+    width: 66px;
+    height: 66px;
+    border-radius: 16px;
+    border: 2px solid rgba(255,255,255,0.18);
+    background: linear-gradient(160deg, #1b3a48, #0d1f28);
+    color: #fff;
+    font-size: 26px;
+    font-weight: 900;
+    font-family: "Trebuchet MS", sans-serif;
+    cursor: pointer;
+  }
+
+  .chip:active { transform: scale(0.93); }
+  .chip.used { opacity: 0.28; pointer-events: none; }
+  .chip.shake { animation: shake 0.35s; border-color: var(--red); }
+
+  #armory-word.glow { text-shadow: 0 0 22px rgba(245,185,66,0.9); }
+
+  /* ---------------------------------------------------------- 撤离 */
+  .evac-head { flex: 0 0 auto; text-align: center; padding-top: 6px; }
+  .evac-title { font-size: 19px; font-weight: 900; }
+  .evac-coins-big { font-size: 40px; font-weight: 900; color: var(--gold-2); margin: 2px 0 0; }
+  .evac-coins-big small { font-size: 13px; color: var(--muted); font-weight: 700; }
+
+  .evac-stats { display: flex; justify-content: center; gap: 8px; margin-top: 6px; }
+
+  #evac-words {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    align-content: start;
+    overflow-y: auto;
+    min-height: 0;
+    padding: 10px 0;
+  }
+
+  .evac-word {
+    background: #0f2430;
+    border: 2px solid rgba(255,255,255,0.1);
+    border-radius: var(--r-md);
+    padding: 7px;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .evac-word img { width: 44px; height: 44px; border-radius: 10px; flex: 0 0 auto; }
+  .ew-en { font-size: 20px; }
+  .ew-zh { font-size: 11px; color: #b8ccd8; font-weight: 700; }
+  .evac-word.read { border-color: rgba(34,197,94,0.7); }
+
+  /* ---------------------------------------------------------- 启动遮罩 */
+  #boot {
+    position: absolute;
+    inset: 0;
+    z-index: 90;
+    background: #08111a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    transition: opacity 0.45s;
+  }
+
+  #boot.hide { opacity: 0; pointer-events: none; }
+  .boot-logo { font-size: 40px; }
+  .boot-text { font-size: 13px; color: var(--muted); font-weight: 800; letter-spacing: 2px; }
+
+  @media (max-height: 680px) {
+    .lobby-title { font-size: 21px; }
+    .load-img { width: 60px; height: 60px; }
+    .load-en { font-size: 22px; }
+    .pad-btn { padding: 9px 3px; font-size: 14px; }
+    #armory-word { font-size: 32px; }
+    .gun-slot { width: 52px; height: 52px; }
+    .chip { width: 56px; height: 56px; font-size: 22px; }
   }
 </style>
 </head>
 <body>
 <div id="app">
-  <!-- Top HUD -->
-  <div class="hud">
-    <div class="alive-box">
-      <div class="alive-num" id="hud-alive">12</div>
-      <div class="alive-label">ALIVE</div>
+
+  <header class="hud">
+    <div class="hud-left">
+      <div class="chip">💰 <span id="hud-coins">0</span></div>
+      <div class="chip equip" id="hud-equip">Lv.1</div>
     </div>
-    <div class="stage-pill" id="hud-stage">准备登机</div>
-    <div class="audio-controls">
-      <button class="btn-audio" id="btn-replay" title="重听">🔊 重听</button>
-      <button class="btn-audio" id="btn-slow" title="慢速0.72x">🐢 慢速</button>
+    <div class="hud-title" id="hud-title">地铁逃生</div>
+    <div class="hud-right">
+      <button class="hud-btn" id="btn-music" title="音乐开关">🎵</button>
+      <button class="hud-btn" id="btn-replay" title="重听">🔊</button>
+      <button class="hud-btn" id="btn-slow" title="慢速">🐢</button>
     </div>
+  </header>
+
+  <div class="word-bubble" id="word-bubble">
+    <span class="wb-en plate phonics"></span>
+    <span class="wb-zh"></span>
   </div>
 
-  <div class="toast" id="toast">NICE!</div>
+  <div id="toast"></div>
 
-  <div class="stage-container">
-    <!-- 0. Welcome Screen -->
-    <section class="screen active" id="screen-start">
-      <div style="text-align:center; margin-top: 6px;">
-        <div class="hero-badge">二年级零基础 · 第 1 关 · 微信兼容版</div>
-        <h1 class="hero-title">英语吃鸡大作战</h1>
-        <p class="hero-sub">听真人美式发音找目标，零压力闯过 4 关吃鸡！<br>（红字=元音，蓝字=辅音）</p>
-      </div>
+  <main id="stage">
 
-      <div class="mission-steps">
-        <div class="mission-card">
-          <span class="m-icon">🪂</span>
-          <span class="m-title">1. 航线装弹跳伞</span>
-          <span class="m-desc">听 3 个新词，选对降落点</span>
-        </div>
-        <div class="mission-card">
-          <span class="m-icon">🏃</span>
-          <span class="m-title">2. 跑毒双道跑酷</span>
-          <span class="m-desc">听音切道，撞碎能量门</span>
-        </div>
-        <div class="mission-card">
-          <span class="m-icon">🎯</span>
-          <span class="m-title">3. 决赛圈开镜</span>
-          <span class="m-desc">倍镜瞄准，听音点射机器人</span>
-        </div>
-        <div class="mission-card">
-          <span class="m-icon">📻</span>
-          <span class="m-title">4. 1v1 对讲机</span>
-          <span class="m-desc">跟读单词，召唤空投吃鸡</span>
+    <!-- 大厅 -->
+    <section class="screen active" id="screen-lobby">
+      <div class="lobby-head">
+        <div class="lobby-kicker">METRO ESCAPE · ENGLISH</div>
+        <h1 class="lobby-title">地铁逃生 · 英语版</h1>
+        <div class="lobby-stats">
+          <div class="stat"><b id="lobby-coins">0</b><span>总资产金币</span></div>
+          <div class="stat"><b id="lobby-equip">Lv.1</b><span>装备等级</span></div>
         </div>
       </div>
+      <div id="level-cards"></div>
+    </section>
 
-      <div style="width:100%; display:flex; flex-direction:column; align-items:center; gap:8px;">
-        <button class="btn-primary" id="btn-start-game">✈️ 登机出发！</button>
-        <div style="font-size:12px; color:#64748b; text-align:center;">
-          已适配苹果/安卓微信内置浏览器 · 请关闭手机静音开关
+    <!-- 战前装弹 -->
+    <section class="screen" id="screen-loadout">
+      <div class="sec-title" id="loadout-title">战前装弹</div>
+      <div class="sec-sub" id="loadout-sub">点开每张卡听真人发音</div>
+      <div id="loadout-cards"></div>
+      <button class="btn" id="btn-loadout-go" disabled>装弹完毕，出发</button>
+    </section>
+
+    <!-- 跑酷 -->
+    <section class="screen no-scroll" id="screen-parkour">
+      <div id="pk-hint"><strong>跑毒</strong>：听发音，切到对的跑道</div>
+      <div class="pk-wrap">
+        <canvas id="pk-canvas"></canvas>
+        <div class="pk-topbar">
+          <div class="pk-progress" id="pk-progress">0 / 6</div>
+          <div id="pk-bullet">⚡ 子弹时间</div>
         </div>
+        <div id="pk-arrow">⬆️</div>
+        <div id="pk-combo">COMBO x2</div>
+        <button id="pk-replay">🔊 再听</button>
+      </div>
+      <div id="pk-backpack"></div>
+      <div class="pk-pad">
+        <button class="pad-btn" id="btn-left">◀<span>左移</span></button>
+        <button class="pad-btn jump" id="btn-jump">▲<span>跳</span></button>
+        <button class="pad-btn slide" id="btn-slide">▼<span>滑铲</span></button>
+        <button class="pad-btn" id="btn-right">▶<span>右移</span></button>
       </div>
     </section>
 
-    <!-- 1A. Stage 1: Ammo Load -->
-    <section class="screen" id="screen-ammo">
-      <div class="hint-banner">
-        <strong>第 1 关 · 战前装弹</strong><br>
-        点一下每张空投卡，听声音并装进能量枪（共 3 发）
+    <!-- 开镜 -->
+    <section class="screen" id="screen-scope">
+      <div class="scope-frame"></div>
+      <div class="scope-head">
+        <div class="sec-title" id="scope-title">🤖 巡逻机器人</div>
+        <div class="scope-progress" id="scope-progress">1 / 4</div>
       </div>
-
-      <div class="ammo-grid" id="ammo-grid"></div>
-
-      <button class="btn-primary" id="btn-to-drop" disabled>🪂 装弹完毕，准备跳伞</button>
+      <div id="scope-tip">4x 倍镜已开启</div>
+      <div id="scope-grid"></div>
     </section>
 
-    <!-- 1B. Stage 1: Parachute Drop -->
-    <section class="screen" id="screen-drop">
-      <div class="hint-banner" id="drop-hint">
-        <strong>🪂 听耳机报点，点击正确降落区！</strong><br>
-        （点右上角 🔊 可以随时重听）
+    <!-- 密码箱 -->
+    <section class="screen" id="screen-cipher">
+      <div class="cipher-top">
+        <div id="cipher-safe">🔒</div>
+        <div id="cipher-clue"></div>
       </div>
-
-      <div class="drop-grid" id="drop-grid"></div>
-
-      <div style="font-size:13px; color:#94a3b8; font-weight:700;" id="drop-progress">跳伞进度：1 / 3</div>
+      <div id="cipher-options"></div>
+      <div id="cipher-status">线索 1 / 2</div>
     </section>
 
-    <!-- 2. Stage 2: Blue Zone Parkour -->
-    <section class="screen" id="screen-parkour">
-      <div class="hint-banner" id="parkour-hint" style="padding:8px 12px; font-size:13px;">
-        <strong>🏃 跑毒冲刺</strong>：听英文切跑道，撞碎正确能量门！
+    <!-- 军械库 -->
+    <section class="screen" id="screen-armory">
+      <div class="armory-head">
+        <div id="armory-title">拼出这个单词</div>
+        <div id="armory-word" class="phonics"></div>
+        <div id="armory-zh"></div>
       </div>
-
-      <div class="parkour-wrap">
-        <canvas id="parkour-canvas"></canvas>
-        <div class="bullet-time-badge" id="bullet-badge">⚡ 子弹时间：慢动作听清再选</div>
-      </div>
-
-      <div class="parkour-controls">
-        <button class="lane-btn active-lane" id="btn-lane-left">⬅️ 左跑道</button>
-        <button class="lane-btn" id="btn-lane-right">右跑道 ➡️</button>
-      </div>
+      <div id="armory-rifle"></div>
+      <div id="armory-slots"></div>
+      <div id="armory-status">按顺序装配件</div>
+      <div id="armory-chips"></div>
     </section>
 
-    <!-- 3. Stage 3: Final Circle Sniper -->
-    <section class="screen" id="screen-sniper">
-      <div class="hint-banner" id="sniper-hint">
-        <strong>🎯 决赛圈开镜</strong>：听声音，点击正确的卡通机器人！
-      </div>
-
-      <div class="sniper-arena">
-        <div class="scope-crosshair"></div>
-        <div class="scope-ring"></div>
-        <div style="position:relative; z-index:5; display:flex; justify-content:space-between; font-size:12px; font-weight:800; color:#f59e0b;">
-          <span>4x 倍镜已开启</span>
-          <span id="sniper-progress">目标：1 / 4</span>
+    <!-- 撤离 -->
+    <section class="screen" id="screen-evac">
+      <div class="evac-head">
+        <div class="evac-title" id="evac-title">撤离成功</div>
+        <div class="evac-coins-big"><span id="evac-coins">0</span><small> 本局金币</small></div>
+        <div class="evac-stats">
+          <div class="stat"><b id="evac-total">0</b><span>累计资产</span></div>
+          <div class="stat"><b id="evac-equip">Lv.1</b><span>装备等级</span></div>
         </div>
-
-        <div class="targets-grid" id="sniper-targets"></div>
-
-        <div class="cooldown-bar" id="sniper-cooldown"></div>
+      </div>
+      <div id="evac-words"></div>
+      <div class="row">
+        <button class="btn ghost" id="btn-evac-home">回大厅</button>
+        <button class="btn" id="btn-evac-again">再来一次</button>
       </div>
     </section>
 
-    <!-- 4. Stage 4: 1v1 Walkie Talkie -->
-    <section class="screen" id="screen-boss">
-      <div class="hint-banner">
-        <strong>📻 最后 1v1 决战！</strong><br>
-        大声跟读这个单词，点下方按钮召唤空投绝杀！
-      </div>
+    <!-- 启动遮罩 -->
+    <div id="boot">
+      <div class="boot-logo">🚇</div>
+      <div class="boot-text">LOADING ASSETS</div>
+    </div>
 
-      <div class="boss-card" id="boss-card">
-        <div id="boss-svg-wrap" style="width:116px; height:116px;"></div>
-        <div class="phonics-word" id="boss-word"></div>
-        <div class="charge-track">
-          <div class="charge-fill" id="charge-fill"></div>
-        </div>
-        <div style="font-size:13px; color:#64748b; font-weight:700;" id="boss-status">空投能量：0%</div>
-      </div>
-
-      <div class="walkie-actions">
-        <button class="tap-charge-btn" id="btn-tap-charge">⚡ 大声跟读 + 点 3 下充能 (0/3)</button>
-        <button class="mic-btn" id="btn-mic">🎤 语音识别挑战（部分浏览器支持）</button>
-      </div>
-    </section>
-
-    <!-- 5. Victory Screen -->
-    <section class="screen" id="screen-win">
-      <div class="winner-banner">
-        <div style="font-size:44px;">🏆🍗</div>
-        <div class="winner-en">WINNER! WINNER!</div>
-        <div class="winner-cn">大吉大利，今晚吃鸡！解锁「黄金平底锅」</div>
-      </div>
-
-      <div class="loot-box">
-        <div class="loot-title">🎒 战利品图鉴（点一遍收进背包）</div>
-        <div class="loot-words" id="loot-words"></div>
-      </div>
-
-      <button class="btn-primary" id="btn-restart">🔄 再来一局</button>
-    </section>
-  </div>
+  </main>
 </div>
 
+<script src="js/levels.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/engine.js"></script>
 <script>
-(function() {
-  // === 0. Optional Custom Offline Audio (Base64 Data URI or local MP3 path) ===
-  // 如果后续想完全离线自托管，把 MP3 路径或 data:audio/mp3;base64,... 填在这里即可优先播放
-  const CUSTOM_AUDIO = {
-    sun: '',
-    ant: '',
-    pan: ''
-  };
-
-  // === 1. Vocabulary Data (Zero-base Level 1: sun, ant, pan) ===
-  const WORDS = [
-    {
-      id: 'sun',
-      text: 'sun',
-      letters: [{c:'s',v:false},{c:'u',v:true},{c:'n',v:false}],
-      svg: `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
-        <rect width="120" height="120" rx="20" fill="#E0F2FE"/>
-        <g stroke="#F59E0B" stroke-width="6" stroke-linecap="round">
-          <line x1="60" y1="12" x2="60" y2="24"/>
-          <line x1="60" y1="96" x2="60" y2="108"/>
-          <line x1="12" y1="60" x2="24" y2="60"/>
-          <line x1="96" y1="60" x2="108" y2="60"/>
-          <line x1="26" y1="26" x2="35" y2="35"/>
-          <line x1="85" y1="85" x2="94" y2="94"/>
-          <line x1="94" y1="26" x2="85" y2="35"/>
-          <line x1="35" y1="85" x2="26" y2="94"/>
-        </g>
-        <circle cx="60" cy="60" r="28" fill="#FBBF24" stroke="#F59E0B" stroke-width="4"/>
-        <circle cx="50" cy="56" r="3.5" fill="#78350F"/>
-        <circle cx="70" cy="56" r="3.5" fill="#78350F"/>
-        <path d="M51 67 Q60 75 69 67" fill="none" stroke="#78350F" stroke-width="3.5" stroke-linecap="round"/>
-      </svg>`
-    },
-    {
-      id: 'ant',
-      text: 'ant',
-      letters: [{c:'a',v:true},{c:'n',v:false},{c:'t',v:false}],
-      svg: `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
-        <rect width="120" height="120" rx="20" fill="#FEF3C7"/>
-        <path d="M40 72 L28 90 M56 72 L52 92 M72 72 L86 90 M46 72 L38 88 M64 72 L70 90" stroke="#78350F" stroke-width="4" stroke-linecap="round"/>
-        <ellipse cx="34" cy="66" rx="16" ry="13" fill="#B45309"/>
-        <ellipse cx="58" cy="64" rx="13" ry="11" fill="#D97706"/>
-        <circle cx="82" cy="56" r="15" fill="#B45309"/>
-        <path d="M84 42 Q90 26 98 28 M76 42 Q76 26 68 28" fill="none" stroke="#78350F" stroke-width="3.5" stroke-linecap="round"/>
-        <circle cx="87" cy="53" r="3.5" fill="#fff"/>
-        <circle cx="88" cy="53" r="1.8" fill="#0f172a"/>
-        <path d="M82 63 Q88 67 93 62" fill="none" stroke="#FEF3C7" stroke-width="2.5" stroke-linecap="round"/>
-      </svg>`
-    },
-    {
-      id: 'pan',
-      text: 'pan',
-      letters: [{c:'p',v:false},{c:'a',v:true},{c:'n',v:false}],
-      svg: `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
-        <rect width="120" height="120" rx="20" fill="#E2E8F0"/>
-        <rect x="66" y="76" width="38" height="12" rx="6" transform="rotate(32 66 76)" fill="#475569" stroke="#1E293B" stroke-width="3"/>
-        <circle cx="50" cy="56" r="34" fill="#334155" stroke="#0F172A" stroke-width="4"/>
-        <circle cx="50" cy="56" r="24" fill="#1E293B"/>
-        <path d="M35 46 Q42 36 55 38" fill="none" stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round"/>
-        <circle cx="50" cy="56" r="10" fill="#F8FAFC"/>
-        <circle cx="52" cy="56" r="5" fill="#F59E0B"/>
-      </svg>`
-    }
-  ];
-
-  function renderPhonicsHTML(wordObj) {
-    return wordObj.letters.map(l => `<span class="${l.v ? 'ch-v' : 'ch-c'}">${l.c}</span>`).join('');
-  }
-
-  // === 2. WeChat-Compatible Audio Engine ===
-  // Layer 1: Custom Base64 / local MP3
-  // Layer 2: Preloaded HTML5 <audio> (Youdao US Human Voice, fast & stable in China WeChat)
-  // Layer 3: Fallback to Web SpeechSynthesis
-  let audioCtx = null;
-  let currentPromptWord = 'sun';
-  let wxUnlocked = false;
-  const wordAudioPool = {};
-
-  function getWordAudioUrl(word) {
-    if (CUSTOM_AUDIO[word]) return CUSTOM_AUDIO[word];
-    return `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word)}&type=2`;
-  }
-
-  function preloadWordAudios() {
-    WORDS.forEach(w => {
-      if (!wordAudioPool[w.id]) {
-        const a = new Audio();
-        a.preload = 'auto';
-        a.setAttribute('playsinline', '');
-        a.setAttribute('webkit-playsinline', '');
-        a.src = getWordAudioUrl(w.id);
-        wordAudioPool[w.id] = a;
-      }
-    });
-  }
-
-  function initAudio() {
-    if (!audioCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) audioCtx = new AC();
-    }
-    if (audioCtx && audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
-    }
-    preloadWordAudios();
-  }
-
-  // Unlock audio in iOS / Android WeChat WebView
-  function unlockWeChatAudio() {
-    if (wxUnlocked) return;
-    wxUnlocked = true;
-    initAudio();
-    Object.values(wordAudioPool).forEach(a => {
-      try {
-        a.muted = true;
-        const p = a.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => {
-            a.pause();
-            a.currentTime = 0;
-            a.muted = false;
-          }).catch(() => {
-            a.muted = false;
-          });
-        } else {
-          a.pause();
-          a.currentTime = 0;
-          a.muted = false;
-        }
-      } catch (e) {
-        a.muted = false;
-      }
-    });
-  }
-
-  document.addEventListener('WeixinJSBridgeReady', unlockWeChatAudio, false);
-  preloadWordAudios();
-
-  // 兜底：微信里 WeixinJSBridgeReady 有时早已触发过，用首次触摸再解锁一次
-  ['touchstart', 'touchend', 'click'].forEach(function(evt) {
-    document.addEventListener(evt, unlockWeChatAudio, { once: true, passive: true });
+  window.addEventListener('load', function () {
+    window.GameApp.init();
   });
-
-  function playTone(freq, type, duration, vol = 0.15, slideTo = null) {
-    try {
-      initAudio();
-      if (!audioCtx) return;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      if (slideTo) {
-        osc.frequency.exponentialRampToValueAtTime(slideTo, audioCtx.currentTime + duration);
-      }
-      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + duration);
-    } catch (e) {}
-  }
-
-  const SFX = {
-    click: () => playTone(520, 'sine', 0.08, 0.12, 680),
-    good: () => {
-      playTone(523, 'triangle', 0.12, 0.16);
-      setTimeout(() => playTone(659, 'triangle', 0.12, 0.16), 90);
-      setTimeout(() => playTone(784, 'triangle', 0.18, 0.18), 180);
-    },
-    wrong: () => {
-      playTone(220, 'sawtooth', 0.15, 0.1, 160);
-    },
-    laser: () => {
-      playTone(880, 'sawtooth', 0.14, 0.12, 180);
-    },
-    win: () => {
-      [523, 659, 784, 1046].forEach((f, i) => {
-        setTimeout(() => playTone(f, 'triangle', 0.22, 0.18), i * 120);
-      });
-    }
-  };
-
-  function fallbackTTS(word, rate) {
-    try {
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(word);
-        u.lang = 'en-US';
-        u.rate = rate;
-        u.pitch = 1.05;
-        window.speechSynthesis.speak(u);
-      }
-    } catch (e) {}
-  }
-
-  function speakWord(word, rate = 1.0) {
-    currentPromptWord = word;
-    const key = word.toLowerCase();
-    // Stop any currently playing word audio
-    Object.values(wordAudioPool).forEach(a => {
-      try {
-        a.pause();
-        a.currentTime = 0;
-      } catch (e) {}
-    });
-
-    const audio = wordAudioPool[key];
-    if (audio) {
-      try {
-        audio.muted = false;
-        audio.currentTime = 0;
-        audio.playbackRate = Math.max(0.65, Math.min(1.2, rate));
-        const playPromise = audio.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => fallbackTTS(word, rate));
-        }
-        return;
-      } catch (e) {}
-    }
-    fallbackTTS(word, rate);
-  }
-
-  // === 3. UI Helpers ===
-  const hudAlive = document.getElementById('hud-alive');
-  const hudStage = document.getElementById('hud-stage');
-  const toastEl = document.getElementById('toast');
-  let toastTimer = null;
-
-  function showToast(msg) {
-    toastEl.textContent = msg;
-    toastEl.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1200);
-  }
-
-  function setAlive(n) {
-    hudAlive.textContent = n;
-  }
-
-  function switchScreen(id, stageText) {
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById(id).classList.add('active');
-    if (stageText) hudStage.textContent = stageText;
-  }
-
-  document.getElementById('btn-replay').addEventListener('click', () => {
-    SFX.click();
-    speakWord(currentPromptWord, 1.0);
-  });
-
-  document.getElementById('btn-slow').addEventListener('click', () => {
-    SFX.click();
-    speakWord(currentPromptWord, 0.72);
-  });
-
-  // === 4. Stage 1A: Ammo Load ===
-  let loadedSet = new Set();
-
-  function startAmmoStage() {
-    loadedSet.clear();
-    setAlive(12);
-    switchScreen('screen-ammo', '1/4 战前装弹');
-    const grid = document.getElementById('ammo-grid');
-    grid.innerHTML = '';
-    const nextBtn = document.getElementById('btn-to-drop');
-    nextBtn.disabled = true;
-
-    WORDS.forEach(w => {
-      const card = document.createElement('div');
-      card.className = 'ammo-card';
-      card.innerHTML = `
-        <div class="ammo-left">
-          <div class="ammo-svg">${w.svg}</div>
-          <div class="phonics-word">${renderPhonicsHTML(w)}</div>
-        </div>
-        <div class="ammo-status">点击装弹</div>
-      `;
-      card.addEventListener('click', () => {
-        initAudio();
-        SFX.click();
-        speakWord(w.text, 0.96);
-        if (!loadedSet.has(w.id)) {
-          loadedSet.add(w.id);
-          card.classList.add('loaded');
-          card.querySelector('.ammo-status').textContent = '✅ 已装填';
-          showToast('装填成功：' + w.text.toUpperCase());
-          if (loadedSet.size === WORDS.length) {
-            nextBtn.disabled = false;
-            SFX.good();
-          }
-        }
-      });
-      grid.appendChild(card);
-    });
-  }
-
-  document.getElementById('btn-start-game').addEventListener('click', () => {
-    unlockWeChatAudio();
-    SFX.good();
-    startAmmoStage();
-  });
-
-  document.getElementById('btn-to-drop').addEventListener('click', () => {
-    SFX.click();
-    startDropStage();
-  });
-
-  // === 5. Stage 1B: Parachute Drop ===
-  let dropOrder = [];
-  let dropIdx = 0;
-
-  function shuffle(arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const t = a[i]; a[i] = a[j]; a[j] = t;
-    }
-    return a;
-  }
-
-  function startDropStage() {
-    dropOrder = shuffle(WORDS);
-    dropIdx = 0;
-    setAlive(12);
-    switchScreen('screen-drop', '1/4 听音跳伞');
-    renderDropRound();
-  }
-
-  function renderDropRound() {
-    const target = dropOrder[dropIdx];
-    const distractors = WORDS.filter(w => w.id !== target.id);
-    const other = distractors[Math.floor(Math.random() * distractors.length)];
-    const pair = Math.random() < 0.5 ? [target, other] : [other, target];
-
-    document.getElementById('drop-progress').textContent = `跳伞进度：${dropIdx + 1} / ${dropOrder.length}`;
-    const grid = document.getElementById('drop-grid');
-    grid.innerHTML = '';
-
-    let locked = false;
-    pair.forEach(w => {
-      const card = document.createElement('div');
-      card.className = 'drop-card';
-      card.innerHTML = `
-        <div class="drop-svg">${w.svg}</div>
-        <div style="font-size:13px; font-weight:800; color:#475569;">🪂 降落这里</div>
-      `;
-      card.addEventListener('click', () => {
-        if (locked) return;
-        if (w.id === target.id) {
-          locked = true;
-          card.classList.add('correct');
-          SFX.good();
-          speakWord(target.text, 1.0);
-          setAlive(12 - (dropIdx + 1));
-          showToast('🎯 精准落地：' + target.text.toUpperCase());
-          setTimeout(() => {
-            dropIdx++;
-            if (dropIdx >= dropOrder.length) {
-              startParkourStage();
-            } else {
-              renderDropRound();
-            }
-          }, 900);
-        } else {
-          card.classList.add('wrong');
-          SFX.wrong();
-          showToast('再听一遍哦~');
-          setTimeout(() => speakWord(target.text, 0.72), 260);
-        }
-      });
-      grid.appendChild(card);
-    });
-
-    setTimeout(() => speakWord(target.text, 0.96), 280);
-  }
-
-  // === 6. Stage 2: Blue Zone Parkour (Canvas) ===
-  let pkAnimId = null;
-  let pkState = null;
-
-  const btnLaneLeft = document.getElementById('btn-lane-left');
-  const btnLaneRight = document.getElementById('btn-lane-right');
-  const bulletBadge = document.getElementById('bullet-badge');
-
-  function setPlayerLane(lane) {
-    if (!pkState) return;
-    pkState.playerLane = lane;
-    btnLaneLeft.classList.toggle('active-lane', lane === 0);
-    btnLaneRight.classList.toggle('active-lane', lane === 1);
-    SFX.click();
-  }
-
-  btnLaneLeft.addEventListener('click', () => setPlayerLane(0));
-  btnLaneRight.addEventListener('click', () => setPlayerLane(1));
-
-  window.addEventListener('keydown', (e) => {
-    if (!document.getElementById('screen-parkour').classList.contains('active')) return;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') setPlayerLane(0);
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') setPlayerLane(1);
-  });
-
-  function startParkourStage() {
-    switchScreen('screen-parkour', '2/4 跑毒跑酷');
-    setAlive(9);
-
-    const canvas = document.getElementById('parkour-canvas');
-    const rect = canvas.parentElement.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const W = Math.max(300, rect.width);
-    const H = Math.max(300, rect.height);
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(dpr, dpr);
-
-    // Preload SVG images for canvas
-    const imgMap = {};
-    WORDS.forEach(w => {
-      const img = new Image();
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(w.svg);
-      imgMap[w.id] = img;
-    });
-
-    const rounds = [WORDS[0], WORDS[1], WORDS[2], WORDS[Math.floor(Math.random() * 3)]];
-
-    pkState = {
-      W, H, ctx, imgMap,
-      rounds,
-      roundIdx: 0,
-      playerLane: 0,
-      playerX: W * 0.25,
-      gateY: -90,
-      correctLane: 0,
-      leftWord: WORDS[0],
-      rightWord: WORDS[1],
-      slowTriggered: false,
-      roadOffset: 0,
-      flashColor: null,
-      flashTimer: 0,
-      paused: false
-    };
-
-    setPlayerLane(0);
-    setupParkourGate();
-
-    let lastTime = performance.now();
-    function loop(now) {
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
-      updateParkour(dt);
-      drawParkour();
-      if (pkState) {
-        pkAnimId = requestAnimationFrame(loop);
-      }
-    }
-    cancelAnimationFrame(pkAnimId);
-    pkAnimId = requestAnimationFrame(loop);
-  }
-
-  function setupParkourGate() {
-    const s = pkState;
-    const target = s.rounds[s.roundIdx];
-    const others = WORDS.filter(w => w.id !== target.id);
-    const wrong = others[Math.floor(Math.random() * others.length)];
-    s.correctLane = Math.random() < 0.5 ? 0 : 1;
-    s.leftWord = s.correctLane === 0 ? target : wrong;
-    s.rightWord = s.correctLane === 1 ? target : wrong;
-    s.gateY = -85;
-    s.slowTriggered = false;
-    bulletBadge.classList.remove('show');
-    speakWord(target.text, 0.96);
-  }
-
-  function updateParkour(dt) {
-    const s = pkState;
-    if (!s || s.paused) return;
-
-    const targetX = s.playerLane === 0 ? s.W * 0.25 : s.W * 0.75;
-    s.playerX += (targetX - s.playerX) * Math.min(1, dt * 14);
-
-    const playerY = s.H - 74;
-    const dist = playerY - s.gateY;
-    let speed = 135;
-    if (dist < 175 && dist > 30) {
-      speed = 52;
-      if (!s.slowTriggered) {
-        s.slowTriggered = true;
-        bulletBadge.classList.add('show');
-        speakWord(s.rounds[s.roundIdx].text, 0.78);
-      }
-    } else {
-      bulletBadge.classList.remove('show');
-    }
-
-    s.roadOffset = (s.roadOffset + speed * dt * 1.4) % 44;
-    s.gateY += speed * dt;
-
-    if (s.flashTimer > 0) s.flashTimer -= dt;
-
-    if (s.gateY >= playerY - 26) {
-      const target = s.rounds[s.roundIdx];
-      if (s.playerLane === s.correctLane) {
-        SFX.good();
-        s.flashColor = 'rgba(16, 185, 129, 0.32)';
-        s.flashTimer = 0.3;
-        showToast('⚡ 破门加速！' + target.text.toUpperCase());
-        s.roundIdx++;
-        setAlive(9 - s.roundIdx);
-        if (s.roundIdx >= s.rounds.length) {
-          s.paused = true;
-          bulletBadge.classList.remove('show');
-          setTimeout(() => {
-            cancelAnimationFrame(pkAnimId);
-            pkState = null;
-            startSniperStage();
-          }, 700);
-        } else {
-          setupParkourGate();
-        }
-      } else {
-        SFX.wrong();
-        s.flashColor = 'rgba(59, 130, 246, 0.35)';
-        s.flashTimer = 0.35;
-        showToast('🛡️ 护盾弹开！再听一遍~');
-        s.gateY = -75;
-        s.slowTriggered = false;
-        speakWord(target.text, 0.72);
-      }
-    }
-  }
-
-  function drawRoundRect(ctx, x, y, w, h, r) {
-    if (ctx.roundRect) {
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h, r);
-      return;
-    }
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-  }
-
-  function drawParkour() {
-    const s = pkState;
-    if (!s) return;
-    const { ctx, W, H } = s;
-
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(0, 0, W, H);
-
-    const grad = ctx.createLinearGradient(0, H - 70, 0, H);
-    grad.addColorStop(0, 'rgba(59, 130, 246, 0)');
-    grad.addColorStop(1, 'rgba(59, 130, 246, 0.55)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, H - 70, W, 70);
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([22, 22]);
-    ctx.lineDashOffset = -s.roadOffset;
-    ctx.beginPath();
-    ctx.moveTo(W / 2, 0);
-    ctx.lineTo(W / 2, H);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    const gateW = W * 0.42;
-    const gateH = 90;
-    const drawGate = (xCenter, wordObj) => {
-      const gx = xCenter - gateW / 2;
-      const gy = s.gateY - gateH / 2;
-
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 4;
-      drawRoundRect(ctx, gx, gy, gateW, gateH, 16);
-      ctx.fill();
-      ctx.stroke();
-
-      const img = s.imgMap[wordObj.id];
-      if (img && img.complete) {
-        const size = 70;
-        ctx.drawImage(img, xCenter - size / 2, s.gateY - size / 2, size, size);
-      }
-    };
-
-    drawGate(W * 0.25, s.leftWord);
-    drawGate(W * 0.75, s.rightWord);
-
-    const py = H - 70;
-    ctx.save();
-    ctx.translate(s.playerX, py);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath();
-    ctx.ellipse(0, 26, 22, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f59e0b';
-    drawRoundRect(ctx, -16, -6, 32, 30, 10);
-    ctx.fill();
-    ctx.fillStyle = '#334155';
-    ctx.beginPath();
-    ctx.arc(0, -14, 18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#38bdf8';
-    drawRoundRect(ctx, -11, -19, 22, 9, 4);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
-    drawRoundRect(ctx, 10, 10, 88, 26, 13);
-    ctx.fill();
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 12px sans-serif';
-    ctx.fillText(`冲刺 ${Math.min(s.roundIdx + 1, s.rounds.length)}/${s.rounds.length}`, 22, 27);
-
-    if (s.flashTimer > 0 && s.flashColor) {
-      ctx.fillStyle = s.flashColor;
-      ctx.fillRect(0, 0, W, H);
-    }
-  }
-
-  // === 7. Stage 3: Sniper Scope ===
-  let sniperRounds = [];
-  let sniperIdx = 0;
-  let wrongClicks = 0;
-  let sniperCooling = false;
-
-  function startSniperStage() {
-    switchScreen('screen-sniper', '3/4 决赛圈开镜');
-    setAlive(5);
-    sniperRounds = [WORDS[2], WORDS[0], WORDS[1], WORDS[0]];
-    sniperIdx = 0;
-    renderSniperRound();
-  }
-
-  function renderSniperRound() {
-    const target = sniperRounds[sniperIdx];
-    const others = WORDS.filter(w => w.id !== target.id);
-    const d1 = others[0];
-    const d2 = others[1];
-    const pool = sniperIdx < 2 ? [target, d1] : [target, d1, d2];
-    pool.sort(() => Math.random() - 0.5);
-
-    wrongClicks = 0;
-    sniperCooling = false;
-    document.getElementById('sniper-cooldown').textContent = '';
-    document.getElementById('sniper-progress').textContent = `目标：${sniperIdx + 1} / ${sniperRounds.length}`;
-
-    const container = document.getElementById('sniper-targets');
-    container.innerHTML = '';
-    container.style.gridTemplateColumns = pool.length === 3 ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)';
-
-    let locked = false;
-    pool.forEach((w, idx) => {
-      const bot = document.createElement('div');
-      bot.className = 'target-bot';
-      bot.innerHTML = `
-        <div class="bot-helmet">🤖 机器人 #${idx + 1}</div>
-        <div style="width:${pool.length === 3 ? '74px' : '92px'}; height:${pool.length === 3 ? '74px' : '92px'};">${w.svg}</div>
-      `;
-      bot.addEventListener('click', () => {
-        if (locked || sniperCooling) return;
-        SFX.laser();
-        if (w.id === target.id) {
-          locked = true;
-          bot.classList.add('hit');
-          SFX.good();
-          speakWord(target.text, 1.0);
-          setAlive(5 - (sniperIdx + 1));
-          showToast('💥 命中变木盒！' + target.text.toUpperCase());
-          setTimeout(() => {
-            sniperIdx++;
-            if (sniperIdx >= sniperRounds.length) {
-              startBossStage();
-            } else {
-              renderSniperRound();
-            }
-          }, 850);
-        } else {
-          bot.classList.add('missed');
-          wrongClicks++;
-          SFX.wrong();
-          if (wrongClicks >= 2) {
-            sniperCooling = true;
-            document.getElementById('sniper-cooldown').textContent = '🔥 枪口过热冷却 1.2 秒，听清再开枪~';
-            speakWord(target.text, 0.72);
-            setTimeout(() => {
-              sniperCooling = false;
-              wrongClicks = 0;
-              document.getElementById('sniper-cooldown').textContent = '';
-            }, 1200);
-          } else {
-            showToast('差一点！再听一遍~');
-            speakWord(target.text, 0.75);
-          }
-        }
-      });
-      container.appendChild(bot);
-    });
-
-    setTimeout(() => speakWord(target.text, 0.96), 280);
-  }
-
-  // === 8. Stage 4: 1v1 Walkie Talkie Boss ===
-  let bossWord = WORDS[0];
-  let tapCharge = 0;
-  let recognition = null;
-  const isWeChat = /MicroMessenger/i.test(navigator.userAgent);
-
-  function startBossStage() {
-    switchScreen('screen-boss', '4/4 1v1 决战');
-    setAlive(2);
-    bossWord = WORDS[Math.floor(Math.random() * WORDS.length)];
-    tapCharge = 0;
-
-    document.getElementById('boss-svg-wrap').innerHTML = bossWord.svg;
-    document.getElementById('boss-word').innerHTML = renderPhonicsHTML(bossWord);
-    updateBossCharge(0);
-
-    // Hide unsupported Web SpeechRecognition in WeChat to keep UI clean
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const micBtn = document.getElementById('btn-mic');
-    if (isWeChat || !SR) {
-      micBtn.style.display = 'none';
-    } else {
-      micBtn.style.display = 'flex';
-    }
-
-    setTimeout(() => speakWord(bossWord.text, 0.92), 320);
-  }
-
-  function updateBossCharge(count) {
-    tapCharge = Math.min(3, count);
-    const pct = Math.round((tapCharge / 3) * 100);
-    document.getElementById('charge-fill').style.width = pct + '%';
-    document.getElementById('boss-status').textContent = `空投能量：${pct}%`;
-    document.getElementById('btn-tap-charge').textContent = `⚡ 大声跟读 + 点 3 下充能 (${tapCharge}/3)`;
-
-    if (tapCharge >= 3) {
-      setAlive(1);
-      SFX.win();
-      showToast('🚀 召唤空投绝杀成功！');
-      setTimeout(() => startWinStage(), 850);
-    }
-  }
-
-  document.getElementById('btn-tap-charge').addEventListener('click', () => {
-    if (tapCharge >= 3) return;
-    SFX.good();
-    speakWord(bossWord.text, 0.96);
-    updateBossCharge(tapCharge + 1);
-  });
-
-  const btnMic = document.getElementById('btn-mic');
-  btnMic.addEventListener('click', () => {
-    initAudio();
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      showToast('请大声跟读并点击上方充能按钮！');
-      speakWord(bossWord.text, 0.92);
-      return;
-    }
-
-    try {
-      if (recognition) recognition.abort();
-      recognition = new SR();
-      recognition.lang = 'en-US';
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 3;
-
-      btnMic.classList.add('listening');
-      btnMic.textContent = '🔴 正在听你读：' + bossWord.text + '...';
-
-      recognition.onresult = (e) => {
-        btnMic.classList.remove('listening');
-        btnMic.textContent = '🎤 语音识别挑战（部分浏览器支持）';
-        const transcript = Array.from(e.results[0])
-          .map(r => r.transcript.toLowerCase().trim())
-          .join(' ');
-        const target = bossWord.text.toLowerCase();
-        const fuzzy = {
-          sun: ['sun', 'son', 'san', 'sum', 'some'],
-          ant: ['ant', 'and', 'aunt', 'end', 'at'],
-          pan: ['pan', 'pen', 'ban', 'plan', 'can']
-        };
-        const hit = (fuzzy[target] || [target]).some(k => transcript.includes(k));
-        if (hit) {
-          SFX.win();
-          showToast('🎙️ 发音超棒！直接满能量！');
-          updateBossCharge(3);
-        } else {
-          SFX.click();
-          showToast('很勇敢！能量 +1，再试一次或点充能~');
-          speakWord(bossWord.text, 0.82);
-          updateBossCharge(tapCharge + 1);
-        }
-      };
-
-      recognition.onerror = () => {
-        btnMic.classList.remove('listening');
-        btnMic.textContent = '🎤 语音识别挑战（部分浏览器支持）';
-        showToast('没听清，可直接点上方充能按钮过关！');
-      };
-
-      recognition.onend = () => {
-        btnMic.classList.remove('listening');
-        btnMic.textContent = '🎤 语音识别挑战（部分浏览器支持）';
-      };
-
-      recognition.start();
-    } catch (err) {
-      btnMic.classList.remove('listening');
-      btnMic.textContent = '🎤 语音识别挑战（部分浏览器支持）';
-      showToast('请点上方充能按钮召唤空投！');
-    }
-  });
-
-  // === 9. Victory & Loot Review ===
-  function startWinStage() {
-    switchScreen('screen-win', '🏆 成功吃鸡');
-    setAlive(1);
-    const loot = document.getElementById('loot-words');
-    loot.innerHTML = '';
-
-    WORDS.forEach(w => {
-      const item = document.createElement('div');
-      item.className = 'loot-item';
-      item.innerHTML = `
-        ${w.svg}
-        <div class="phonics-word">${renderPhonicsHTML(w)}</div>
-      `;
-      item.addEventListener('click', () => {
-        SFX.good();
-        speakWord(w.text, 0.96);
-        item.classList.add('reviewed');
-      });
-      loot.appendChild(item);
-    });
-  }
-
-  document.getElementById('btn-restart').addEventListener('click', () => {
-    SFX.click();
-    startAmmoStage();
-  });
-})();
 </script>
 </body>
 </html>
