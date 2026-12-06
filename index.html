@@ -9,7 +9,7 @@
 <link rel="preload" as="image" href="assets/splash_portrait.webp?v=pubg3" media="(max-aspect-ratio: 999/1000)" fetchpriority="high">
 <link rel="preload" as="image" href="assets/splash_landscape.webp?v=pubg3" media="(min-aspect-ratio: 1/1)" fetchpriority="high">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1218'/%3E%3Ctext x='32' y='45' font-size='34' text-anchor='middle'%3E%F0%9F%9A%87%3C/text%3E%3C/svg%3E">
-<title>和平精英 · 地铁逃生英语版 V2</title>
+<title>PUBG 英语特训</title>
 <style>
   :root {
     --bg: #08111a;
@@ -1374,6 +1374,9 @@
     inset: 0;
     display: block;
   }
+
+  /* 只在横屏出现：竖屏保持原来的单层封面 */
+  .splash-base { display: none; }
   .splash-bg {
     position: absolute;
     inset: 0;
@@ -2667,29 +2670,94 @@
   /* 横屏海报的标题到画面 84%，底部 15% 是预留暗区。
      宽屏裁切会把这段暗区先裁掉（竖屏比例比海报更宽），所以把图对齐到底边，
      让预留区完整露出来，CTA 才能居中放下而不压字。 */
-  body.is-landscape .splash-bg { object-position: center bottom; }
-  body.is-landscape .splash-cta {
-    left: 0;
-    right: 0;
-    align-items: center;
-    gap: 7px;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    padding: 0 18px;
+  /* 底层：同图放大模糊压暗，超宽屏两侧不再是死黑 */
+  body.is-landscape .splash-base {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center center;
+    filter: blur(18px) brightness(0.42);
+    transform: scale(1.08);
+    z-index: 0;
   }
-  body.is-landscape .splash-sub { font-size: 11.5px; letter-spacing: 1.8px; }
-  body.is-landscape #btn-enter { padding: 7px 24px; }
+  body.is-landscape .splash-pic { z-index: 1; }
+
+  /* 前景主图：默认（≤16:9，如 iPad 横屏）优先保住头部 */
+  body.is-landscape .splash-bg {
+    object-fit: cover;
+    object-position: center 20%;
+  }
+  body.is-landscape .splash-veil { z-index: 2; }
+
+  /* 超宽视口（手机横屏 + 微信顶栏）：整张主图完整显示，左右羽化融入氛围层 */
+  @media (min-aspect-ratio: 16/9) {
+    body.is-landscape .splash-pic {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    body.is-landscape .splash-bg {
+      position: relative;
+      inset: auto;
+      width: auto;
+      height: 100%;
+      max-width: none;
+      object-fit: contain;
+      object-position: center center;
+      -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%);
+    }
+  }
+
+  /* 横屏行动组：右下角，右对齐紧凑 */
+  body.is-landscape .splash-cta {
+    left: auto;
+    right: calc(28px + env(safe-area-inset-right, 0px));
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+    align-items: flex-end;
+    gap: 8px;
+    padding: 0;
+    max-width: 46vw;
+    z-index: 3;
+  }
+  /* 轻微径向暗角托底，让按钮落在铁轨暗区里 */
+  body.is-landscape .splash-cta::before {
+    content: '';
+    position: absolute;
+    inset: -44px -30px -26px -64px;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(122% 142% at 90% 100%,
+      rgba(3,7,10,0.84) 0%, rgba(3,7,10,0.52) 44%, rgba(3,7,10,0) 78%);
+  }
+  body.is-landscape .splash-sub { font-size: 11px; letter-spacing: 1.6px; }
+  body.is-landscape #btn-enter {
+    min-height: 44px;
+    padding: 0 22px;
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+  }
   body.is-landscape .cta-main { font-size: 13.5px; }
   body.is-landscape .splash-tip { display: none; }
 
-  /* 电脑宽屏：同一套布局，按钮与副标题按屏幕宽度放大一档 */
+  /* 版本号让位到左下，不跟右下按钮打架 */
+  body.is-landscape .splash-ver {
+    right: auto;
+    left: calc(16px + env(safe-area-inset-left, 0px));
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 电脑宽屏：按钮与副标题按屏宽放大一档 */
   @media (min-width: 900px) {
-    body.is-landscape .splash-cta {
-      bottom: calc(26px + env(safe-area-inset-bottom, 0px));
-      gap: 10px;
-    }
-    body.is-landscape .splash-sub { font-size: 14px; letter-spacing: 2px; }
-    body.is-landscape #btn-enter { padding: 11px 34px; }
-    body.is-landscape .cta-main { font-size: 16px; }
+    body.is-landscape .splash-cta { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); gap: 10px; }
+    body.is-landscape .splash-sub { font-size: 13px; letter-spacing: 2px; }
+    body.is-landscape #btn-enter { min-height: 48px; padding: 0 30px; }
+    body.is-landscape .cta-main { font-size: 15px; }
   }
 
   body.is-landscape #screen-splash,
@@ -3329,6 +3397,8 @@
     <!-- 大厅 -->
     <!-- 开屏封面：全屏封面图 + 进入战场按钮 -->
     <section class="screen active" id="screen-splash">
+      <!-- 横屏氛围底层：同图放大模糊压暗，把超宽屏两侧的黑边填掉 -->
+      <img id="splash-base" class="splash-base" src="assets/splash_landscape.webp?v=pubg3" alt="" aria-hidden="true" loading="lazy" decoding="async">
       <!-- 双版海报：横屏用 16:9，竖屏用 9:16，浏览器按宽高比自己挑，转屏不闪 -->
       <picture class="splash-pic">
         <source media="(min-aspect-ratio: 1/1)" srcset="assets/splash_landscape.webp?v=pubg3">
@@ -3336,7 +3406,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v72</span>
+      <span class="splash-ver" id="splash-ver">v73</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -3681,10 +3751,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="js/levels.js?v=72"></script>
-<script src="js/audio.js?v=72"></script>
-<script src="js/engine.js?v=72"></script>
-<script src="js/cloud.js?v=72"></script>
+<script src="js/levels.js?v=73"></script>
+<script src="js/audio.js?v=73"></script>
+<script src="js/engine.js?v=73"></script>
+<script src="js/cloud.js?v=73"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();
