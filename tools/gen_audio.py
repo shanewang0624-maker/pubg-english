@@ -214,10 +214,10 @@ def vocal_hey(f0=146.83, dur=0.58, voices=5, seed=7):
 
 # ---------------------------------------------------------------- 和声（D 大调，与前端合成器一致）
 PROG = [
-    (73.42, (293.66, 369.99, 440.00)),   # D
-    (110.00, (220.00, 277.18, 329.63)),  # A
+    (73.42, (293.66, 349.23, 440.00)),   # Dm
+    (110.00, (220.00, 261.63, 329.63)),  # Am
     (123.47, (246.94, 293.66, 369.99)),  # Bm
-    (98.00, (196.00, 246.94, 293.66)),   # G
+    (98.00, (196.00, 233.08, 293.66)),   # Gm
     (73.42, (293.66, 369.99, 440.00)),   # D
     (110.00, (220.00, 277.18, 329.63)),  # A
     (98.00, (196.00, 246.94, 293.66)),   # G
@@ -230,6 +230,68 @@ def lead_note(f, dur):
     a = _harm(f, dur, "saw", 12, 1.35, +0.003)
     b = _harm(f, dur, "saw", 12, 1.35, -0.003)
     return (a + b) * 0.5 * sust(dur, 0.006, 0.05, 0.72, min(0.12, dur * 0.4))
+
+
+def drive(x, k=2.8, post=0.9):
+    """软失真：tanh 削波，谐波变密，贝斯/和弦就有了硬核的“毛边”。"""
+    return np.tanh(x * k) / np.tanh(k) * post
+
+
+def clap(dur=0.26):
+    """拍手：三段极短噪声错开，比军鼓更“炸”，硬核鼓组常用。"""
+    n = ns(dur)
+    y = np.zeros(n)
+    for i, off in enumerate((0.0, 0.010, 0.021)):
+        k = int(off * SR)
+        m = n - k
+        seg = bp(rng.standard_normal(m), 1100.0, 7000.0) * np.exp(-np.arange(m) / SR * (34.0 - i * 6))
+        y[k:] += seg * (0.9 - i * 0.18)
+    return y * 0.55
+
+
+def metal_hit(f=180.0, dur=0.3):
+    """金属打击：非谐分音 + 噪声，工业味道的“铛”。"""
+    n = ns(dur)
+    t = np.arange(n) / SR
+    y = np.zeros(n)
+    for i, mul in enumerate((1.0, 2.41, 3.87, 5.63)):
+        y += np.sin(2 * np.pi * f * mul * t) * np.exp(-t * (11.0 + i * 4)) / (i + 1.6)
+    y += bp(rng.standard_normal(n), 2500.0, 9000.0) * np.exp(-t * 26.0) * 0.35
+    return y * 0.5
+
+
+def riff_note(f, dur):
+    """失真强力和弦：根音 + 五度 + 八度，压成一条，硬核 riff 的骨架。"""
+    n = ns(dur)
+    y = np.zeros(n)
+    for mul, g in ((1.0, 1.0), (1.5, 0.7), (2.0, 0.55)):
+        y += _harm(f * mul, dur, "saw", 10, 1.25) * g
+    y *= sust(dur, 0.004, 0.05, 0.8, min(0.06, dur * 0.3))
+    return drive(y * 0.5, 3.2, 0.75)
+
+
+def tom(f0=150.0, dur=0.34):
+    """落地通鼓：音高下滑 + 皮膜噪声，用来做段尾滚奏。"""
+    n = ns(dur)
+    t = np.arange(n) / SR
+    f = f0 * (0.55 ** (t / dur))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    y = np.sin(ph) * np.exp(-t * 9.0)
+    y += bp(rng.standard_normal(n), 120.0, 1800.0) * np.exp(-t * 30.0) * 0.25
+    return y
+
+
+def fanfare(freqs, dur=1.1):
+    """开场号角：多层铜管错开 12ms 同时吹，最后一层翻高八度。"""
+    n = ns(dur)
+    out = np.zeros(n)
+    for i, f in enumerate(freqs):
+        sig = brass_note(f, dur, False)
+        k = int(i * 0.012 * SR)
+        if k:
+            sig = np.concatenate([np.zeros(k), sig[: max(0, n - k)]])
+        out[: len(sig)] += sig[: n][: len(sig)]
+    return out / max(1, len(freqs)) * 1.8
 
 
 def sub_note(f, dur):
@@ -301,12 +363,17 @@ def music(kind):
     HEY_HI = vocal_hey(220.0, 0.46, 4, seed=21)
     HEY_DARK = [vocal_hey(196.0, 0.36, 4, seed=30 + k) for k in range(4)]
 
+    # 大厅（首屏）专用：开场号角、通鼓滚奏、史诗铺底
+    epic = kind == "lobby"
+    FANFARE = fanfare((293.66, 369.99, 440.00, 587.33), 1.2) if epic else None
+    TOMS = [tom(150.0 * r, 0.36) for r in (1.0, 0.82, 0.68)]
+
     # 主旋律动机（D 大调五声：D E F# A B D），按 16 分格落点
     LEAD = [  # (step, 音级, 时值步数)
         (0, 4, 2), (2, 3, 1), (3, 2, 1), (4, 3, 2), (6, 4, 2),
         (8, 5, 3), (11, 4, 2), (13, 3, 3),
     ]
-    SCALE = (293.66, 329.63, 369.99, 440.00, 493.88, 587.33)
+    SCALE = (293.66, 349.23, 392.00, 440.00, 523.25, 587.33)   # D 小调五声 D F G A C D
 
     for r in range(reps):
         for b in range(8):
@@ -324,6 +391,7 @@ def music(kind):
                     kick_times.append(t0 + s * step)
             for s in (4, 12):
                 m.add(snare(), t0 + s * step, 0.06, 0.52 * heavy)
+                m.add(clap(), t0 + s * step, -0.14, 0.34 * heavy)
             # 每 4 小节末尾加一段军鼓滚奏（16 分渐强），把下一段推起来
             if b % 4 == 3:
                 for i, s in enumerate((12, 13, 14, 15)):
@@ -340,9 +408,9 @@ def music(kind):
                     (8, 1.0, 0.62), (10, 1.0, 0.46), (11, 1.0, 0.55),
                     (14, 2.0, 0.40))
             for s, mul, g in bpat:
-                mb.add(bass_note(root * mul, step * 1.8, 1.9 if dark else 1.7),
+                mb.add(drive(bass_note(root * mul, step * 1.8, 1.9 if dark else 1.7), 2.4, 0.85),
                        t0 + s * step, -0.08, g)
-            for s, mul, g in ((0, 0.5, 0.55), (8, 0.5, 0.5)):
+            for s, mul, g in ((0, 0.5, 0.40), (8, 0.5, 0.38)):
                 mb.add(sub_note(root * mul, step * 3.4), t0 + s * step, 0.0, g)
 
             # ---- 铜管：长和弦 + 反拍短促重音（切分感就是这个给的）
@@ -351,11 +419,11 @@ def music(kind):
             for f in chord:
                 chord_sig += brass_note(f, bl, dark)
             chord_sig /= len(chord)
-            m.add(chord_sig, t0, 0.16, 0.26 if dark else 0.30)
+            m.add(chord_sig, t0, 0.16, 0.26 if dark else (0.38 if epic else 0.30))
             for s in (3, 7, 11, 15):
                 for f in (chord[1], chord[2]):
                     m.add(brass_note(f * 2, step * 0.55, dark),
-                          t0 + s * step, 0.28, 0.11)
+                          t0 + s * step, 0.28, 0.16 if epic else 0.11)
             m.add(brass_note(chord[2] * 2, step * 1.4, dark), t0 + 6 * step, 0.30, 0.15)
             for k in range(3):
                 m.add(brass_note(chord[k] * 2, step * 1.1, dark),
@@ -365,13 +433,19 @@ def music(kind):
             hi = 2 if (r + b) % 2 else 1
             for s, deg, ln in LEAD:
                 f = SCALE[deg]
-                m.add(lead_note(f, step * ln * 0.95), t0 + s * step, 0.12, 0.215)
-                m.add(lead_note(f * 2, step * ln * 0.9), t0 + s * step, -0.30, 0.075 * hi)
+                m.add(lead_note(f, step * ln * 0.95), t0 + s * step, 0.12,
+                      0.245 if epic else 0.215)
+                m.add(lead_note(f * 2, step * ln * 0.9), t0 + s * step, -0.30,
+                      (0.09 if epic else 0.075) * hi)
+                # 大厅加一层低八度铜管对位，合唱感/史诗感就来自这层
+                if epic:
+                    m.add(brass_note(f * 0.5, step * ln * 0.9), t0 + s * step, -0.12, 0.10)
 
             # ---- 长音 pad（大厅）：铺底别太厚，给鼓和旋律让路
             if use_pad:
                 for f in chord:
                     m.add(pad_note(f * 0.5, bar * 0.99), t0, -0.28, 0.062)
+                    m.add(pad_note(f * 2, bar * 0.99), t0, 0.36, 0.032)   # 高八度弦乐，撑宽度
                 m.add(pad_note(root * 2, bar * 0.99), t0, 0.26, 0.04)
 
             # ---- 16 分琶音（跑酷 / BOSS）：比原来更密更亮
@@ -393,8 +467,25 @@ def music(kind):
             # ---- 段落标记：镲片 + 最后一小节的上扬噪声
             if section_start or b == 4:
                 m.add(crash(), t0, 0.0, 0.30)
+            if epic and r == 0 and b == 0:
+                m.add(FANFARE, t0, 0.0, 0.46)
+                m.add(kick(150.0, 36.0, 0.7, 6.0), t0, 0.0, 1.0)
+                m.add(sub_note(73.42, 2.2), t0, 0.0, 0.6)
+            # 段尾通鼓滚奏（大厅）
+            if epic and b in (3, 7):
+                for i, st in enumerate((10, 12, 14)):
+                    m.add(TOMS[i], t0 + st * step, -0.18 + i * 0.18, 0.42 - i * 0.05)
             if b % 4 == 3:
                 m.add(riser(bar * 0.98), t0, 0.0, 0.20)
+
+            # ---- 硬核层：工业金属点 + 大厅的失真 riff
+            for s in (2, 6, 10, 14):
+                m.add(metal_hit(150.0 if s % 4 == 2 else 210.0), t0 + s * step,
+                      0.30 if s % 4 == 2 else -0.30, 0.26 * heavy)
+            if epic:
+                for s in range(0, 16, 2):
+                    m.add(riff_note(root * 4, step * 1.1), t0 + s * step,
+                          -0.05, 0.22 if s % 4 else 0.27)
 
             # ---- 人声喊麦：段落起手一嗓子、段尾 pickup、BOSS 加密
             if b == 0:
@@ -405,6 +496,10 @@ def music(kind):
                 m.add(HEY[(r + b) % 2], t0 + 12 * step, -0.12, 0.40)
             if dark and b % 2 == 1:
                 m.add(HEY_DARK[(r + b) % 4], t0 + 14 * step, 0.16, 0.30)
+
+    # 母线轻失真：给整体加一层毛边，硬核感的最后一笔
+    if kind != "victory":
+        m.buf = drive(m.buf, 1.35, 1.0) * 0.72
 
     # 贝斯过侧链，再并回主总线
     env = pump_env(total, kick_times)
@@ -614,7 +709,7 @@ def write_mp3(name, x, bitrate="96k"):
 
 def main():
     jobs = []
-    for kind, rms in (("lobby", 0.170), ("run", 0.185), ("boss", 0.196)):
+    for kind, rms in (("lobby", 0.185), ("run", 0.190), ("boss", 0.198)):
         sig, total = music(kind)
         jobs.append((kind, softclip(norm(sig, rms, ceiling=2.0))))
         print("  render %-9s %6.2fs" % (kind, total))
