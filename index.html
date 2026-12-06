@@ -1139,6 +1139,7 @@
   .vault-filters {
     flex: 0 0 auto;
     display: flex;
+    flex-wrap: wrap;
     gap: 7px;
     padding-bottom: 10px;
   }
@@ -1154,6 +1155,13 @@
     cursor: pointer;
     transition: all .18s;
   }
+
+  .bounty-chip { display: inline-flex; align-items: center; gap: 5px; }
+  .bounty-chip i {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: #ef4444; box-shadow: 0 0 7px rgba(239,68,68,0.9);
+  }
+  .bounty-chip.on { border-color: rgba(239,68,68,0.6); background: rgba(239,68,68,0.14); color: #fca5a5; }
 
   .vf-chip.on {
     background: rgba(245,185,66,0.16);
@@ -2097,7 +2105,7 @@
 
   /* ---------------------------------------------------------- 撤离 */
   .evac-head { flex: 0 0 auto; text-align: center; padding-top: 6px; }
-  .evac-title { font-size: 19px; font-weight: 900; }
+  .evac-title { font-size: 17px; font-weight: 900; line-height: 1.35; padding: 0 18px; }
   .evac-coins-big { font-size: 40px; font-weight: 900; color: var(--gold-2); margin: 2px 0 0; }
   .evac-coins-big small { font-size: 13px; color: var(--muted); font-weight: 700; }
 
@@ -2697,34 +2705,39 @@
   }
   body.is-landscape .lobby-body { display: contents; }
   body.is-landscape .lobby-head {
-    grid-area: 1 / 1;
+    grid-area: 1 / 1 / 2 / 3;          /* 顶栏跨两列，四颗胶囊才有地方站 */
     display: grid;
-    grid-template-columns: auto 1fr;
-    justify-content: start;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
     align-items: center;
-    gap: 6px 8px;
+    column-gap: 10px;
+    row-gap: 5px;
     text-align: left;
     padding: 0 0 6px;
   }
-  body.is-landscape .lobby-kicker { grid-area: 1 / 1; font-size: 9px; letter-spacing: 2px; }
-  body.is-landscape .lobby-title { grid-area: 1 / 2; font-size: 19px; margin: 0; align-self: center; }
+  body.is-landscape .lobby-kicker { grid-area: 1 / 1; font-size: 9px; letter-spacing: 2px; white-space: nowrap; }
+  body.is-landscape .lobby-title { grid-area: 1 / 2; font-size: 15px; margin: 0; white-space: nowrap; }
+  body.is-landscape .pill-row {
+    grid-area: 1 / 3;
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin: 0;
+    min-width: 0;
+  }
   body.is-landscape .vault-pill,
-  body.is-landscape .shop-pill,
   body.is-landscape .cloud-pill { margin: 0; padding: 4px 8px; font-size: 10px; white-space: nowrap; }
-  body.is-landscape .vault-pill { grid-area: 2 / 1; }
-  body.is-landscape .shop-pill { grid-area: 2 / 2; }
-  body.is-landscape .cloud-pill { grid-area: 2 / 3; justify-self: start; }
   body.is-landscape .vault-pill .vp-label,
   body.is-landscape .cloud-pill span { white-space: nowrap; }
-  body.is-landscape .lobby-head { grid-template-columns: repeat(3, auto) 1fr; }
   body.is-landscape .mode-seg {
-    grid-area: 3 / 1 / 4 / 5;
-    margin: 2px 0 0;
+    grid-area: 2 / 1 / 3 / 4;
+    margin: 0;
     width: 100%;
-    max-width: 260px;
+    max-width: 280px;
     justify-self: start;
   }
-  body.is-landscape .ms-btn { font-size: 11px; padding: 6px 4px; }
+  body.is-landscape .ms-btn { font-size: 10.5px; padding: 5px 4px; }
 
   body.is-landscape #gf-hint { top: calc(46px + env(safe-area-inset-top, 0px)); }
   body.is-landscape .gf-bottom { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
@@ -2748,7 +2761,7 @@
   body.is-landscape .lp-go { padding: 10px 14px; font-size: 14px; border-radius: 12px; }
 
   body.is-landscape #level-cards {
-    grid-area: 1 / 2 / span 2 / 2;
+    grid-area: 2 / 2;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: repeat(2, minmax(0, 1fr));
@@ -2934,6 +2947,344 @@
   body.is-landscape .tm-icon img { width: 76px; height: 76px; }
   body.is-landscape .tm-en { font-size: 26px; }
   body.is-landscape .cm-card { width: min(420px, 56vw); max-width: min(420px, 56vw); }
+
+  /* ==========================================================
+     Sprint 2：四阶品质 / 悬赏 / 拼读口令 / 每日空投
+     ========================================================== */
+
+  /* 大厅胶囊行：竖屏自动换行居中，横屏交给上面的 grid */
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 7px;
+    margin-top: 10px;
+  }
+  .pill-row .vault-pill,
+  .pill-row .cloud-pill { margin-top: 0; }
+
+  .daily-pill { position: relative; }
+  .daily-dot {
+    position: absolute;
+    top: 5px;
+    right: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #fbbf24;
+    box-shadow: 0 0 8px rgba(251,191,36,0.95);
+    opacity: 0;
+    transform: scale(0.4);
+    transition: opacity .25s, transform .25s;
+  }
+  .daily-dot.on { opacity: 1; transform: none; animation: dailyBreath 1.8s ease-in-out infinite; }
+  @keyframes dailyBreath {
+    0%, 100% { box-shadow: 0 0 6px rgba(251,191,36,0.6); }
+    50%      { box-shadow: 0 0 14px rgba(251,191,36,1); }
+  }
+
+  /* ---------- 战利品四阶品质 ---------- */
+  .trophy-card.q1 { border-color: rgba(226,240,248,0.34); }
+  .trophy-card.q2 {
+    border-color: rgba(52,211,153,0.55);
+    box-shadow: inset 0 0 22px rgba(16,185,129,0.12), var(--glass-shadow);
+  }
+  .trophy-card.q3 {
+    border-color: rgba(96,165,250,0.62);
+    box-shadow: inset 0 0 22px rgba(59,130,246,0.16), 0 0 16px rgba(59,130,246,0.14);
+  }
+  .trophy-card.q4 {
+    border-color: rgba(255,214,120,0.85);
+    background:
+      linear-gradient(155deg, rgba(255,196,90,0.14), rgba(15,23,42,0.72) 52%, rgba(255,196,90,0.10)),
+      var(--glass);
+    box-shadow: inset 0 0 26px rgba(245,185,66,0.22), 0 0 20px rgba(245,185,66,0.22);
+    animation: goldShimmer 3.4s ease-in-out infinite;
+  }
+  @keyframes goldShimmer {
+    0%, 100% { box-shadow: inset 0 0 22px rgba(245,185,66,0.16), 0 0 14px rgba(245,185,66,0.16); }
+    50%      { box-shadow: inset 0 0 30px rgba(255,214,120,0.30), 0 0 26px rgba(255,214,120,0.34); }
+  }
+
+  .tc-tier {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: .3px;
+    color: rgba(214,228,238,0.78);
+    white-space: nowrap;
+  }
+  .tc-tier i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #e2f0f8;
+    box-shadow: 0 0 6px rgba(226,240,248,0.7);
+  }
+  .q2 .tc-tier i { background: #34d399; box-shadow: 0 0 8px rgba(52,211,153,0.9); }
+  .q3 .tc-tier i { background: #60a5fa; box-shadow: 0 0 8px rgba(96,165,250,0.9); }
+  .q4 .tc-tier i { background: #ffd479; box-shadow: 0 0 10px rgba(255,212,121,1); }
+  .q2 .tc-tier { color: rgba(167,243,208,0.92); }
+  .q3 .tc-tier { color: rgba(191,219,254,0.92); }
+  .q4 .tc-tier { color: #ffe6b0; }
+
+  .tc-bounty {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(185,28,28,0.92);
+    color: #ffe4e4;
+    font-size: 8.5px;
+    font-weight: 900;
+    letter-spacing: .5px;
+    box-shadow: 0 0 10px rgba(248,80,80,0.6);
+    animation: bountyPulse 1.4s ease-in-out infinite;
+  }
+  @keyframes bountyPulse {
+    0%, 100% { transform: scale(1); opacity: 0.88; }
+    50%      { transform: scale(1.08); opacity: 1; }
+  }
+
+  /* ---------- 晋升提示 ---------- */
+  .tier-pop {
+    position: fixed;
+    left: 50%;
+    top: 38%;
+    transform: translate(-50%, -50%) scale(0.82);
+    z-index: 120;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 18px 30px;
+    border-radius: 18px;
+    border: 1px solid rgba(255,214,120,0.6);
+    background: linear-gradient(165deg, rgba(28,20,8,0.94), rgba(10,14,20,0.95));
+    box-shadow: 0 0 40px rgba(255,196,90,0.35), 0 18px 50px rgba(0,0,0,0.6);
+    pointer-events: none;
+    opacity: 0;
+    animation: tpIn .34s cubic-bezier(.2,1.5,.4,1) forwards;
+  }
+  .tier-pop.out { animation: tpOut .5s ease-in forwards; }
+  @keyframes tpIn { to { opacity: 1; transform: translate(-50%,-50%) scale(1); } }
+  @keyframes tpOut { to { opacity: 0; transform: translate(-50%,-64%) scale(0.96); } }
+  .tp-ring {
+    position: absolute;
+    inset: -2px;
+    border-radius: 20px;
+    border: 1px solid rgba(255,214,120,0.3);
+    animation: tpRing 1.4s ease-out infinite;
+  }
+  @keyframes tpRing {
+    0%   { opacity: 0.85; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.12); }
+  }
+  .tp-title {
+    font-size: 11px;
+    letter-spacing: 3px;
+    font-weight: 800;
+    color: #ffd479;
+  }
+  .tp-word {
+    font-size: 26px;
+    font-weight: 900;
+    font-family: "Trebuchet MS", sans-serif;
+    color: #fff8e6;
+    text-shadow: 0 0 22px rgba(255,196,90,0.75);
+  }
+  .tp-coins { font-size: 13px; font-weight: 900; color: #ffd479; }
+  .tp-reason { font-size: 9.5px; color: rgba(214,228,238,0.7); letter-spacing: .5px; }
+  .tier-pop.t5 { border-color: rgba(248,113,113,0.7); box-shadow: 0 0 40px rgba(248,80,80,0.4); }
+  .tier-pop.t5 .tp-title { color: #fca5a5; }
+  .tier-pop.t5 .tp-coins { color: #fecaca; }
+
+  /* ---------- 结算明细 ---------- */
+  .evac-break {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 9px auto 0;
+    width: min(340px, 88%);
+  }
+  .eb-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.07);
+    font-size: 10.5px;
+    color: rgba(203,224,236,0.85);
+  }
+  .eb-row b { color: #ffd479; font-size: 11px; }
+  .eb-row.gold { border-color: rgba(255,214,120,0.32); background: rgba(245,185,66,0.08); }
+  .eb-row.dim { opacity: 0.72; }
+  .eb-row.dim b { color: rgba(255,212,121,0.8); }
+
+  /* ---------- 拼读口令 ---------- */
+  .spell-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: rgba(3,8,12,0.74);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .spell-modal.show { display: flex; animation: fadeIn .2s ease-out; }
+
+  .sp-card {
+    position: relative;
+    width: min(362px, 92vw);
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 16px 16px 14px;
+    border-radius: 18px;
+    border: 1px solid rgba(255,255,255,0.14);
+    background: linear-gradient(165deg, rgba(16,26,36,0.96), rgba(8,13,19,0.97));
+    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+  }
+  .sp-card.shake { animation: spShake .38s cubic-bezier(.36,.07,.19,.97); }
+  @keyframes spShake {
+    10%, 90% { transform: translateX(-3px); }
+    30%, 70% { transform: translateX(5px); }
+    50%      { transform: translateX(-6px); }
+  }
+  .sp-kicker {
+    font-size: 9.5px;
+    letter-spacing: 3px;
+    font-weight: 800;
+    color: rgba(245,185,66,0.85);
+    text-align: center;
+    margin-bottom: 8px;
+  }
+  .sp-head {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 8px 10px;
+    border-radius: 13px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.09);
+  }
+  .sp-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+    overflow: hidden;
+    flex: 0 0 auto;
+    background: rgba(255,255,255,0.06);
+  }
+  .sp-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .sp-zh { font-size: 17px; font-weight: 900; }
+  .sp-hint { font-size: 10.5px; color: rgba(190,210,224,0.72); margin-top: 2px; }
+
+  .sp-slots {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin: 14px 0 10px;
+  }
+  .sp-slot {
+    width: 34px;
+    height: 42px;
+    border-radius: 9px;
+    border: 1px dashed rgba(255,255,255,0.22);
+    background: rgba(255,255,255,0.05);
+    color: #fff8e6;
+    font-size: 19px;
+    font-weight: 900;
+    font-family: "Trebuchet MS", sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background .15s, border-color .15s, transform .12s;
+  }
+  .sp-slot.vowel { border-color: rgba(248,113,113,0.42); background: rgba(248,113,113,0.12); }
+  .sp-slot.fill { border-style: solid; border-color: rgba(255,214,120,0.75); background: rgba(245,185,66,0.16); }
+  .sp-slot.given { border-color: rgba(52,211,153,0.7); background: rgba(16,185,129,0.18); }
+  .sp-slot:active { transform: scale(0.94); }
+
+  .sp-tools { display: flex; justify-content: center; gap: 8px; margin-bottom: 12px; }
+  .sp-tool {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(255,255,255,0.05);
+    color: rgba(214,232,244,0.9);
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .sp-tool:active { transform: scale(0.95); }
+  .sp-tool svg { width: 14px; height: 14px; }
+
+  .sp-keys {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(56px, 66px));
+    justify-content: center;
+    gap: 7px;
+  }
+  .sp-key {
+    height: 42px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,214,120,0.30);
+    background: linear-gradient(180deg, rgba(255,236,182,0.16), rgba(20,28,36,0.9));
+    color: #ffe6b0;
+    font-size: 17px;
+    font-weight: 900;
+    font-family: "Trebuchet MS", sans-serif;
+    cursor: pointer;
+    transition: transform .12s, opacity .2s;
+  }
+  .sp-key:active { transform: scale(0.94); }
+  .sp-key.used { opacity: 0.25; pointer-events: none; }
+
+  /* 横屏：口令卡改横向排布，一屏放下 */
+  body.is-landscape .sp-card { width: min(560px, 88vw); padding: 12px 16px; }
+  body.is-landscape .sp-head { padding: 6px 10px; }
+  body.is-landscape .sp-icon { width: 44px; height: 44px; }
+  body.is-landscape .sp-zh { font-size: 15px; }
+  body.is-landscape .sp-slots { margin: 9px 0 7px; gap: 5px; }
+  body.is-landscape .sp-slot { width: 30px; height: 36px; font-size: 16px; }
+  body.is-landscape .sp-tools { margin-bottom: 8px; }
+  body.is-landscape .sp-keys { grid-template-columns: repeat(auto-fit, minmax(48px, 58px)); justify-content: center; gap: 6px; }
+  body.is-landscape .sp-key { height: 34px; font-size: 15px; }
+  body.is-landscape .evac-break { width: min(420px, 70%); }
+
+  /* 横屏结算：一屏放下标题、明细、单词与按钮 */
+  body.is-landscape .evac-head { padding-top: 0; }
+  body.is-landscape .evac-title { font-size: 14px; padding: 0; }
+  body.is-landscape .evac-coins-big { font-size: 26px; margin: 0; }
+  body.is-landscape .evac-coins-big small { font-size: 10px; }
+  body.is-landscape .evac-break { width: min(540px, 66%); gap: 2px; margin-top: 3px; }
+  body.is-landscape .eb-row { padding: 2px 8px; font-size: 9.5px; border-radius: 6px; }
+  body.is-landscape .eb-row b { font-size: 10px; }
+  body.is-landscape .evac-stats { margin-top: 3px; gap: 6px; }
+  body.is-landscape .evac-stats .stat { padding: 3px 10px; }
+  body.is-landscape .evac-stats b { font-size: 14px; }
+  body.is-landscape .evac-stats span { font-size: 8.5px; }
+  body.is-landscape #evac-words { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 5px 0; }
+  body.is-landscape .evac-word { padding: 4px 6px; gap: 6px; }
+  body.is-landscape .evac-word img { width: 34px; height: 34px; }
+  body.is-landscape .ew-en { font-size: 13px; }
+  body.is-landscape .ew-zh { font-size: 9px; }
+  body.is-landscape #screen-evac .row { gap: 8px; }
+  body.is-landscape #screen-evac .row > .btn { padding: 9px 12px; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -2985,7 +3336,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v71</span>
+      <span class="splash-ver" id="splash-ver">v72</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -2999,32 +3350,46 @@
       <div class="lobby-head">
         <div class="lobby-kicker">METRO ESCAPE · ENGLISH</div>
         <h1 class="lobby-title">地铁逃生 · 英语版</h1>
-        <button id="btn-vault" class="vault-pill">
-          <svg class="vp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M6 9V7a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v2"/>
-            <rect x="3.5" y="9" width="17" height="11" rx="2.5"/>
-            <path d="M9.5 13h5"/>
-          </svg>
-          <span class="vp-label">战利品词库</span>
-          <b id="vault-count">0/12</b>
-        </button>
-        <button id="btn-shop" class="vault-pill shop-pill">
-          <svg class="vp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3l7 3v6.2c0 4.3-3 7.6-7 8.8-4-1.2-7-4.5-7-8.8V6z"/>
-            <path d="M9.4 11.6l1.9 1.9 3.3-3.7"/>
-          </svg>
-          <span class="vp-label">军火库</span>
-          <i id="shop-dot" class="shop-dot" aria-hidden="true"></i>
-        </button>
-        <button id="btn-cloud" class="cloud-pill" data-state="boot">
-          <svg class="cp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M17.5 18a4 4 0 0 0 .3-8 6 6 0 0 0-11.6 1.6A3.6 3.6 0 0 0 6.6 18h10.9"/>
-          </svg>
-          <span id="cloud-label">云同步</span>
-        </button>
+        <div class="pill-row">
+          <button id="btn-vault" class="vault-pill">
+            <svg class="vp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 9V7a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v2"/>
+              <rect x="3.5" y="9" width="17" height="11" rx="2.5"/>
+              <path d="M9.5 13h5"/>
+            </svg>
+            <span class="vp-label">战利品词库</span>
+            <b id="vault-count">0/12</b>
+          </button>
+          <button id="btn-shop" class="vault-pill shop-pill">
+            <svg class="vp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l7 3v6.2c0 4.3-3 7.6-7 8.8-4-1.2-7-4.5-7-8.8V6z"/>
+              <path d="M9.4 11.6l1.9 1.9 3.3-3.7"/>
+            </svg>
+            <span class="vp-label">军火库</span>
+            <i id="shop-dot" class="shop-dot" aria-hidden="true"></i>
+          </button>
+          <button id="btn-daily" class="vault-pill daily-pill">
+            <svg class="vp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v5.5"/>
+              <path d="M8.6 6.2L12 2.8l3.4 3.4"/>
+              <rect x="3.6" y="8.6" width="16.8" height="4.4" rx="1.2"/>
+              <path d="M5.8 13v7.2h12.4V13"/>
+              <path d="M12 13v7.2"/>
+            </svg>
+            <span class="vp-label">每日空投</span>
+            <i id="daily-dot" class="daily-dot" aria-hidden="true"></i>
+          </button>
+          <button id="btn-cloud" class="cloud-pill" data-state="boot">
+            <svg class="cp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.5 18a4 4 0 0 0 .3-8 6 6 0 0 0-11.6 1.6A3.6 3.6 0 0 0 6.6 18h10.9"/>
+            </svg>
+            <span id="cloud-label">云同步</span>
+          </button>
+        </div>
 
         <!-- 玩法切换：跑酷突围 / 枪战模式 -->
         <div class="mode-seg" id="mode-seg" role="tablist" aria-label="玩法切换">
@@ -3058,6 +3423,7 @@
         <button class="vf-chip on" data-f="all">全部</button>
         <button class="vf-chip" data-f="got">已缴获</button>
         <button class="vf-chip" data-f="weak">需巩固</button>
+        <button class="vf-chip bounty-chip" data-f="bounty"><i aria-hidden="true"></i>悬赏中</button>
       </div>
       <div id="vault-list"></div>
     </section>
@@ -3264,6 +3630,7 @@
       <div class="evac-head">
         <div class="evac-title" id="evac-title">撤离成功</div>
         <div class="evac-coins-big"><span id="evac-coins">0</span><small> 本局金币</small></div>
+        <div class="evac-break" id="evac-break"></div>
         <div class="evac-stats">
           <div class="stat"><b id="evac-total">0</b><span>累计资产</span></div>
           <div class="stat"><b id="evac-equip">Lv.1</b><span>装备等级</span></div>
@@ -3276,6 +3643,34 @@
       </div>
     </section>
 
+    <!-- 撤离口令核验：拼出单词才开闸 -->
+    <div id="spell-modal" class="spell-modal" role="dialog" aria-label="撤离口令核验">
+      <div class="sp-card">
+        <div class="sp-kicker">撤离口令核验</div>
+        <div class="sp-head">
+          <div class="sp-icon"><img id="sp-img" alt=""></div>
+          <div class="sp-text">
+            <div class="sp-zh" id="sp-zh">—</div>
+            <div class="sp-hint" id="sp-hint">拼出这个单词，启动撤离</div>
+          </div>
+        </div>
+        <div class="sp-slots" id="sp-slots"></div>
+        <div class="sp-tools">
+          <button id="sp-say" class="sp-tool">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+            再听
+          </button>
+          <button id="sp-slow" class="sp-tool">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M12 8v4.4l2.8 1.8"/></svg>
+            慢速
+          </button>
+        </div>
+        <div class="sp-keys" id="sp-keys"></div>
+      </div>
+    </div>
+
     <!-- 启动遮罩 -->
     <div id="boot">
       <div class="boot-logo">🚇</div>
@@ -3286,10 +3681,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="js/levels.js?v=71"></script>
-<script src="js/audio.js?v=71"></script>
-<script src="js/engine.js?v=71"></script>
-<script src="js/cloud.js?v=71"></script>
+<script src="js/levels.js?v=72"></script>
+<script src="js/audio.js?v=72"></script>
+<script src="js/engine.js?v=72"></script>
+<script src="js/cloud.js?v=72"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

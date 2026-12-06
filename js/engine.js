@@ -210,7 +210,12 @@
     mode: 'parkour',  // parkour | gun
     flow: null,       // 本次闯关的流程（枪战模式会替换掉跑酷链）
     flareOn: false,   // 装弹页勾选的双倍空投
-    flareUsed: false  // 本局是否真的吃了空投
+    flareUsed: false, // 本局是否真的吃了空投
+    bountyBonus: 0,   // 本局解除悬赏的赏金合计
+    goldBonus: 0,     // 本局升传世大金的奖励合计
+    cleanRun: false,  // 本局零失误 -> 1.5 倍加成
+    spellDone: false, // 撤离口令是否已过（每局重置）
+    daily: false      // 当前是否在「每日空投」里
   };
 
   function loadSave() {
@@ -449,12 +454,18 @@
     return 1;
   }
 
-  /* 每次答题都记：答对涨星，答错标"需巩固" */
-  function markWord(word, ok) {
+  /* 每次答题都记：答对涨星/涨品质，答错挂悬赏 */
+  function markWord(word, ok, elapsedMs) {
     if (!word || !word.id) return;
     var t = trophyOf(word.id);
-    if (ok) { t.right = (t.right || 0) + 1; t.got = true; }
-    else { t.wrong = (t.wrong || 0) + 1; }
+    if (ok) {
+      t.right = (t.right || 0) + 1;
+      t.got = true;
+      recordHit(word, elapsedMs);
+    } else {
+      t.wrong = (t.wrong || 0) + 1;
+      recordWrong(word);
+    }
     persist();
   }
 
@@ -468,6 +479,187 @@
     state.vaultNew = Math.max(state.vaultNew || 0, fresh);
     persist();
     return fresh;
+  }
+
+  /* ================================================================ 单词熟练度（Sprint 2）
+   * 独立键 pubg_mastery_v1：只存每个词的四阶品质与悬赏状态，
+   * 金币/军火库/战利品仍留在原存档里，老玩家升级时零损失。 */
+
+  var MASTERY_KEY = 'pubg_mastery_v1';
+  var DAILY_KEY = 'pubg_daily_airdrop_date';
+  var GOLD_REVIEW_MS = 20 * 60 * 60 * 1000;   // 20 小时算「跨天复习」
+  var BOUNTY_PAY = 500;                       // 解除悬赏赏金
+  var GOLD_PAY = 800;                         // 首次升传世大金
+
+  var mastery = {};
+
+  var TIER_NAME = {
+    0: '未缴获',
+    1: '白装 · 初见',
+    2: '绿装 · 认识',
+    3: '蓝装 · 会拼',
+    4: '传世大金'
+  };
+
+  function mrec(id) {
+    if (!mastery[id]) {
+      mastery[id] = { tier: 0, hits: 0, spells: 0, isBounty: false, bountyStreak: 0, lastReviewAt: 0, goldClaimed: false };
+    }
+    return mastery[id];
+  }
+
+  function tierOf(id) { return (mastery[id] && mastery[id].tier) | 0; }
+  function isBounty(id) { var r = mastery[id]; return !!(r && r.isBounty); }
+
+  function saveMastery() {
+    try { localStorage.setItem(MASTERY_KEY, JSON.stringify(mastery)); } catch (e) {}
+  }
+
+  function loadMastery() {
+    try {
+      var raw = localStorage.getItem(MASTERY_KEY);
+      mastery = raw ? (JSON.parse(raw) || {}) : {};
+    } catch (e) { mastery = {}; }
+
+    /* 老存档平滑迁移：已缴获的自动 ≥ 绿装，未缴获保持 0。
+       migrated 打在记录上，云端补下来的战利品也能被补认一次。 */
+    LEVELS.forEach(function (lv) {
+      (lv.words || []).forEach(function (w) {
+        var r = mrec(w.id);
+        var t = state.trophies && state.trophies[w.id];
+        if (!r.migrated) {
+          if (t && t.got && (r.tier | 0) < 2) r.tier = 2;
+          if (!r.hits && t && t.right) r.hits = t.right | 0;
+          r.migrated = true;
+        }
+        r.tier = clamp(r.tier | 0, 0, 4);
+        r.hits = r.hits | 0;
+        r.spells = r.spells | 0;
+        r.bountyStreak = r.bountyStreak | 0;
+        r.isBounty = !!r.isBounty;
+      });
+    });
+    saveMastery();
+  }
+
+  /* 品质晋升：只在往上走时触发提示，避免降级回跳 */
+  function raiseTier(id, t) {
+    var r = mrec(id);
+    if (r.tier < t) { r.tier = t; return true; }
+    return false;
+  }
+
+  function tierPop(word, tier, coins, reason, title) {
+    var el = document.createElement('div');
+    el.className = 'tier-pop t' + tier;
+    el.innerHTML =
+      '<div class="tp-ring"></div>' +
+      '<div class="tp-title">' + (title || (tier >= 4 ? '传世大金' : (TIER_NAME[tier] || '奖励'))) + '</div>' +
+      '<div class="tp-word">' + word.en + '</div>' +
+      (coins ? '<div class="tp-coins">+' + coins + ' 金币</div>' : '') +
+      (reason ? '<div class="tp-reason">' + reason + '</div>' : '');
+    document.body.appendChild(el);
+    setTimeout(function () { el.classList.add('out'); }, 1500);
+    setTimeout(function () { el.remove(); }, 2100);
+  }
+
+  function promoteGold(word, reason) {
+    var r = mrec(word.id);
+    if (r.tier < 3 || r.tier >= 4) return false;
+    r.tier = 4;
+
+    var paid = 0;
+    if (!r.goldClaimed) {
+      r.goldClaimed = true;
+      paid = GOLD_PAY;
+      state.coins += paid;
+      state.goldBonus = (state.goldBonus || 0) + paid;
+      persist();
+    }
+    saveMastery();
+    tierPop(word, 4, paid, reason);
+    toast('传世大金！' + word.en + (paid ? ' +800 金币' : ''));
+    if (S.sfx.cheer2) S.sfx.cheer2();
+    buzz(30);
+    var hc = $('hud-coins');
+    if (hc) hc.textContent = fmtNum(state.coins + state.runCoins);
+    return true;
+  }
+
+  /* 听音命中：涨 hits、清悬赏、跨天复习升金 */
+  function recordHit(word, elapsedMs) {
+    if (!word || !word.id) return;
+    var r = mrec(word.id);
+    var was = r.tier | 0;
+    var now = Date.now();
+
+    r.hits++;
+    if (r.tier < 1) r.tier = 1;
+    if (r.hits >= 2 && r.tier < 2) { r.tier = 2; }
+
+    // 悬赏：连对 2 次当场撤销并发赏金
+    if (r.isBounty) {
+      r.bountyStreak++;
+      if (r.bountyStreak >= 2) {
+        r.isBounty = false;
+        r.bountyStreak = 0;
+        state.coins += BOUNTY_PAY;
+        state.bountyBonus = (state.bountyBonus || 0) + BOUNTY_PAY;
+        persist();
+        toast('解除悬赏！' + word.en + ' +500 金币');
+        tierPop(word, 5, BOUNTY_PAY, '解除悬赏', '悬赏解除');
+        if (S.sfx.gold) S.sfx.gold();
+      }
+    }
+
+    // 已达蓝装 + 距上次复习 ≥ 20 小时 → 传世大金
+    if (was >= 3 && r.tier >= 3 && r.lastReviewAt && now - r.lastReviewAt >= GOLD_REVIEW_MS) {
+      promoteGold(word, '跨天复习');
+    }
+
+    r.lastReviewAt = now;
+
+    // 犹豫（超过 3.5 秒才点中）也挂悬赏，下一局多来几遍
+    if (elapsedMs && elapsedMs > 3500) {
+      r.isBounty = true;
+      r.bountyStreak = 0;
+    }
+    saveMastery();
+  }
+
+  function recordWrong(word) {
+    if (!word || !word.id) return;
+    var r = mrec(word.id);
+    r.isBounty = true;
+    r.bountyStreak = 0;
+    saveMastery();
+  }
+
+  function recordListen(word) {
+    if (!word || !word.id) return;
+    if (raiseTier(word.id, 1)) saveMastery();
+  }
+
+  /* 拼对：蓝装；若本来已是蓝装又跨天，这次拼对也能升金 */
+  function recordSpell(word) {
+    if (!word || !word.id) return;
+    var r = mrec(word.id);
+    var was = r.tier | 0;
+    var now = Date.now();
+
+    r.spells++;
+    if (r.tier < 3) r.tier = 3;
+    if (was >= 3 && r.lastReviewAt && now - r.lastReviewAt >= GOLD_REVIEW_MS) {
+      promoteGold(word, '跨天拼读');
+    }
+    r.lastReviewAt = now;
+    saveMastery();
+  }
+
+  /* 每日空投零失误：本局没打错过的词直接升金 */
+  function recordFlawless(word) {
+    var r = mrec(word.id);
+    if (r.tier >= 3) promoteGold(word, '每日空投零失误');
   }
 
   function trophyTotals() {
@@ -759,9 +951,10 @@
         var tr = state.trophies[w.id];
         var got = !!(tr && tr.got);
         if (vaultFilter === 'got') return got;
+        if (vaultFilter === 'bounty') return isBounty(w.id);
         if (vaultFilter === 'weak') {
           if (!got) return false;
-          return (tr.wrong || 0) > 0 || starOf(w.id) < 2;
+          return isBounty(w.id) || (tr.wrong || 0) > 0 || tierOf(w.id) < 3;
         }
         return true;
       });
@@ -778,15 +971,17 @@
       words.forEach(function (w) {
         var tr = state.trophies[w.id];
         var got = !!(tr && tr.got);
+        var tier = tierOf(w.id);
         var card = document.createElement('button');
-        card.className = 'trophy-card' + (got ? '' : ' locked');
+        card.className = 'trophy-card q' + tier + (got ? '' : ' locked') + (isBounty(w.id) ? ' bounty' : '');
 
         if (got) {
           card.innerHTML =
+            (isBounty(w.id) ? '<span class="tc-bounty">悬赏</span>' : '') +
             '<div class="tc-icon"><img alt=""></div>' +
             '<div class="tc-en">' + phonics(w.en) + '</div>' +
             '<div class="tc-zh">' + w.zh + '</div>' +
-            '<div class="tc-stars">' + stars3(starOf(w.id)) + '</div>';
+            '<div class="tc-tier"><i></i>' + TIER_NAME[tier] + '</div>';
           card.querySelector('img').src = wordTile(w).src;
           card.addEventListener('click', function () { openTrophy(w, lv); });
         } else {
@@ -819,10 +1014,12 @@
     $('tm-img').src = wordTile(w).src;
     $('tm-en').innerHTML = phonics(w.en);
     $('tm-zh').textContent = w.zh;
-    $('tm-stars').textContent = stars3(starOf(w.id));
+    var rec = mrec(w.id);
+    $('tm-stars').textContent = TIER_NAME[tierOf(w.id)] +
+      ' · 命中 ' + (rec.hits | 0) + ' · 拼对 ' + (rec.spells | 0);
     var tr = state.trophies[w.id] || {};
     $('tm-zone').textContent = '第 ' + lv.id + ' 战区 · ' + lv.name +
-      ((tr.wrong || 0) > 0 ? ' · 需巩固' : '');
+      (isBounty(w.id) ? ' · 悬赏通缉中' : ((tr.wrong || 0) > 0 ? ' · 需巩固' : ''));
     $('trophy-modal').classList.add('show');
     S.enterLearn();                       // 学习界面：BGM 退到背景，别压住发音
     S.speakWord(w.en, { mode: 'normal' });
@@ -897,6 +1094,7 @@
     renderPick();
     renderModeSeg();
     updateShopDot();
+    updateDailyDot();
   }
 
   /* 横屏左栏：当前选中战区的详情。竖屏下这栏是 display:none，渲染也无副作用 */
@@ -989,6 +1187,7 @@
         S.sfx.click();
         S.speakWord(w.en, { mode: 'normal' });
         read[w.id] = true;
+        recordListen(w);          // 听过就算初见（白装）
 
         // 焦点改由卡片自身承担：发光脉冲 + 角落声波，不再用顶部浮层挡标题
         card.classList.remove('pulse');
@@ -1087,6 +1286,8 @@
     this.headset = gearOn('gear_headset');
     this.thermalOn = false;
     this.trail = trailSkin();
+    this.wrongs = 0;          // 本局失误次数（无伤加成用）
+    this.askAt = 0;           // 本波报词时刻（犹豫 >3.5s 判悬赏）
     this.particles = [];
     this.flyers = [];
     this.pickups = [];   // 沿途金币：{lane(-1..1), z, h(高度档), spin}
@@ -1122,7 +1323,20 @@
   Parkour.prototype.buildPlan = function () {
     var cfg = this.cfg;
     var n = cfg.waves;
-    var words = shuffle(this.level.words);
+
+    /* 悬赏词 2 倍权重注入：先按权重铺池，再把 1~2 个悬赏词提到最前面，
+       孩子这一局一定会再撞见上次错的词。 */
+    var bounty = this.level.words.filter(function (w) { return isBounty(w.id); });
+    var pool = [];
+    bounty.forEach(function (w) { pool.push(w, w); });
+    this.level.words.forEach(function (w) { if (!isBounty(w.id)) pool.push(w); });
+    var words = shuffle(pool);
+    var injected = 0;
+    for (var bi = 0; bi < bounty.length && injected < 2; bi++) {
+      var at = words.indexOf(bounty[bi]);
+      if (at > injected) { words.splice(at, 1); words.splice(injected, 0, bounty[bi]); }
+      injected++;
+    }
 
     // 路障波均匀分布
     var barIdx = [];
@@ -1182,7 +1396,7 @@
     var self = this;
     this.resize();
     this.nextWaveIn = 0.5;
-    S.preload(this.level.words);
+    S.preload(this.words || this.level.words);
     S.setEnergy(false);
     $('pk-hint').innerHTML = '<strong>' + this.level.name + '</strong>：听发音，切到装着对的图的那条跑道';
     $('pk-progress').textContent = '0 / ' + this.cfg.waves;
@@ -1239,6 +1453,7 @@
 
     var ask = step.ask;
     this.currentAsk = ask;
+    this.askAt = performance.now();
     var lanes = shuffle([-1, 0, 1]);
     var nObj = step.two ? 2 : 3;
 
@@ -1294,7 +1509,7 @@
     this.comboMax = Math.max(this.comboMax, this.combo);
     this.coins += obj.value;
     state.runCoins = this.coins;
-    markWord(obj.word, true);
+    markWord(obj.word, true, obj.isAsk ? performance.now() - (this.askAt || performance.now()) : 0);
 
     var p = this.project(0, obj.lane);
     this.burst(p.x, p.y - 30, obj.kind === 'gold' ? 26 : 18, obj.kind === 'gold' ? '#fbbf24' : '#d9a066', obj.kind === 'gold' ? 'gold' : 'wood');
@@ -1354,6 +1569,8 @@
     /* 三级防弹衣：每局第一次撞错直接免伤——箱子被打碎，连击不清零、不扣分 */
     if (this.vest && !this.vestUsed && obj.kind !== 'barricade') {
       this.vestUsed = true;
+      this.wrongs++;
+      if (obj.word) markWord(obj.word, false);
       obj.resolved = true;
       obj.z = -0.4;
       var vp = this.project(0.05, obj.lane);
@@ -1366,6 +1583,7 @@
       return;
     }
 
+    this.wrongs++;
     if (obj.word) markWord(obj.word, false);
     buzz([20, 30, 20]);
     obj.fails = (obj.fails || 0) + 1;
@@ -1431,7 +1649,7 @@
       if (this.finishT > 1.6 && !this._done) {
         this._done = true;
         this.destroy();
-        this.onDone({ coins: this.coins, comboMax: this.comboMax, backpack: this.backpack });
+        this.onDone({ coins: this.coins, comboMax: this.comboMax, backpack: this.backpack, wrongs: this.wrongs });
       }
       return;
     }
@@ -2574,6 +2792,51 @@
     c.globalAlpha = fade;
     this.drawObjectInner(c, o, pr, pr.s);
     if (this.thermalOn && o.isAsk) this.drawThermalMark(c, pr);
+    if (o.word && !o.resolved && isBounty(o.word.id)) this.drawBountyTag(c, pr);
+    c.restore();
+  };
+
+  /* 悬赏角标：箱子顶上挂一枚红色脉冲准星，提醒重点拿下 */
+  Parkour.prototype.drawBountyTag = function (c, pr) {
+    var r = this.laneW * 0.84 * pr.s * 0.5;
+    var cx = pr.x;
+    var cy = pr.y - r * 1.85;
+    var t = performance.now() / 1000;
+    var pulse = 0.68 + 0.32 * Math.abs(Math.sin(t * 5.6));
+    var bw = Math.max(40, r * 1.05), bh = Math.max(17, r * 0.40);
+
+    c.save();
+    c.globalAlpha = pulse;
+    c.shadowColor = 'rgba(248,80,80,0.95)';
+    c.shadowBlur = 14;
+
+    // 胶囊底
+    var x0 = cx - bw / 2, y0 = cy - bh / 2, rr = bh / 2;
+    c.fillStyle = 'rgba(185,28,28,0.92)';
+    c.beginPath();
+    c.moveTo(x0 + rr, y0);
+    c.lineTo(x0 + bw - rr, y0);
+    c.arc(x0 + bw - rr, y0 + rr, rr, -Math.PI / 2, Math.PI / 2);
+    c.lineTo(x0 + rr, y0 + bh);
+    c.arc(x0 + rr, y0 + rr, rr, Math.PI / 2, Math.PI * 1.5);
+    c.closePath();
+    c.fill();
+
+    // 准星
+    c.strokeStyle = 'rgba(255,225,225,0.95)';
+    c.lineWidth = 1.8;
+    c.beginPath(); c.arc(x0 + rr * 1.1, cy, rr * 0.42, 0, Math.PI * 2); c.stroke();
+    c.beginPath();
+    c.moveTo(x0 + rr * 0.35, cy); c.lineTo(x0 + rr * 1.85, cy);
+    c.stroke();
+
+    // 文字
+    c.shadowBlur = 4;
+    c.font = '900 ' + Math.round(bh * 0.66) + 'px "Trebuchet MS", sans-serif';
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillStyle = 'rgba(255,240,240,0.98)';
+    c.fillText('悬赏', x0 + rr * 2.5, cy + 0.5);
     c.restore();
   };
 
@@ -3357,6 +3620,7 @@
     updateThermalButtons();
     pk = new Parkour(lv, function (res) {
       state.runCoins = res.coins;
+      state.cleanRun = (res.wrongs || 0) === 0;
       state.learned = lv.words.slice();
       collectLevelTrophies(lv);
       pk = null;
@@ -3385,6 +3649,7 @@
 
     var hint = $('gf-hint');
     if (hint) {
+      hint.textContent = '听发音，点中举着那个词的敌人';
       hint.classList.remove('fade');
       clearTimeout(startGunfight._ht);
       startGunfight._ht = setTimeout(function () { hint.classList.add('fade'); }, 3400);
@@ -3393,17 +3658,19 @@
     updateThermalButtons();
     gf = new Gunfight(lv, function (res) {
       state.runCoins = res.coins;
+      state.cleanRun = (res.wrongs || 0) === 0;
       state.learned = lv.words.slice();
       collectLevelTrophies(lv);
       gf = null;
       document.body.classList.remove('immersive');
       if (S.playBgm) S.playBgm('victory');
-      nextStage();                       // -> 撤离结算
+      nextStage();                       // -> 撤离口令 -> 撤离结算
     });
     gf.start();
   }
 
-  function Gunfight(level, onDone) {
+  function Gunfight(level, onDone, opts) {
+    opts = opts || {};
     this.level = level;
     this.onDone = onDone;
     this.canvas = $('gf-canvas');
@@ -3413,10 +3680,16 @@
     this.lastTs = 0;
     this.dead = false;
 
+    this.daily = !!opts.daily;                       // 每日空投：5 波轻量
+    this.words = opts.words || level.words;          // 抽词池（空投会跨关抽）
+    this.totalWaves = opts.waves || GF_WAVES;
+    this.noElite = !!opts.noElite;
     this.wave = 0;
-    this.totalWaves = GF_WAVES;
     this.coins = 0;
     this.combo = 0;
+    this.wrongs = 0;                                 // 本局失误次数
+    this.askAt = 0;                                  // 本波报词时刻
+    this.lastAsk = null;
 
     /* 军火库装备：护甲上限、超时宽限、枪械涂装、透视卡 */
     this.maxArmor = gearOn('gear_vest') ? 4 : 3;
@@ -3435,6 +3708,7 @@
     this.marks = [];
     this.floats = [];
     this.shards = [];
+    this.hitWords = [];                              // 本局命中的词（每日空投升金用）
 
     this.shake = 0;
     this.freeze = 0;
@@ -3542,22 +3816,50 @@
       self.pending = false;
       self.wave++;
       if (self.wave > self.totalWaves) { self.finish(); return; }
-      self.elite = self.wave === self.totalWaves;
+      self.elite = !self.noElite && self.wave === self.totalWaves;
       self.hp = self.elite ? 2 : 1;
       self.spawnWave();
     }, Math.max(0, (delay == null ? 0.55 : delay) * 1000));
   };
 
   Gunfight.prototype.pickAsk = function () {
-    var lv = this.level;
-    // 精英第二格血换下一个词，同一波内不重复
-    var idx = (this.wave - 1 + (this.hp === 1 && this.elite ? 1 : 0)) % lv.words.length;
-    return lv.words[idx];
+    var words = this.words;
+    var self = this;
+    var pick = null;
+
+    // 前两波优先注入悬赏词：这一局必定再遇到上次打错的词
+    if (!this.daily && this.wave <= 2) {
+      var bs = words.filter(function (w) {
+        return isBounty(w.id) && (!self.lastAsk || w.id !== self.lastAsk.id);
+      });
+      if (bs.length) pick = bs[(this.wave - 1) % bs.length];
+    }
+
+    if (!pick) {
+      var pool = [];
+      words.forEach(function (w) {
+        pool.push(w);
+        if (isBounty(w.id)) { pool.push(w); pool.push(w); }   // 悬赏 2 倍权重
+      });
+      for (var tries = 0; tries < 8; tries++) {
+        var c = pool[Math.floor(Math.random() * pool.length)];
+        if (!this.lastAsk || c.id !== this.lastAsk.id || words.length === 1) { pick = c; break; }
+      }
+      if (!pick) pick = pool[0];
+    }
+
+    // 精英第二格血换一个词
+    if (this.elite && this.hp === 1) {
+      pick = words[(words.indexOf(pick) + 1) % words.length];
+    }
+    this.lastAsk = pick;
+    return pick;
   };
 
   Gunfight.prototype.pickDistractors = function (ask, n) {
     var pool = [];
     var lv = this.level;
+    this.words.forEach(function (w) { if (w.id !== ask.id) pool.push(w); });
     lv.words.forEach(function (w) { if (w.id !== ask.id) pool.push(w); });
     var nb = LEVELS[lv.id];                 // 下一关（LEVELS 下标从 0 起，lv.id 正好是下一关）
     if (nb) nb.words.forEach(function (w) { if (w.id !== ask.id) pool.push(w); });
@@ -3574,6 +3876,7 @@
     var self = this;
     var ask = this.pickAsk();
     this.ask = ask;
+    this.askAt = performance.now();
     this.timeLeft = 7 + this.timeBonus;
     this.waveActive = true;
 
@@ -3610,6 +3913,7 @@
   Gunfight.prototype.relabel = function () {
     var ask = this.pickAsk();
     this.ask = ask;
+    this.askAt = performance.now();
     var others = this.pickDistractors(ask, 2);
     var words = shuffle([ask].concat(others));
     for (var i = 0; i < this.targets.length; i++) {
@@ -3689,7 +3993,8 @@
 
   Gunfight.prototype.hitCorrect = function (target, x, y) {
     this.thermalOn = false;
-    markWord(this.ask, true);
+    this.hitWords.push(this.ask);
+    markWord(this.ask, true, performance.now() - (this.askAt || performance.now()));
     target.dead = 1;
     target.fall = 0;
 
@@ -3737,6 +4042,7 @@
 
   Gunfight.prototype.hitWrong = function (target) {
     target.miss = 1;
+    this.wrongs++;
     this.combo = 0;
     this.wrongFlash = 0.5;
     this.shake = Math.max(this.shake, 4);
@@ -3767,7 +4073,7 @@
     if (this.raf) cancelAnimationFrame(this.raf);
     var btn = $('gf-reload');
     if (btn) btn.classList.remove('reloading');
-    this.onDone({ coins: this.coins });
+    this.onDone({ coins: this.coins, wrongs: this.wrongs, daily: this.daily, hitWords: this.hitWords });
   };
 
   /* ------------------------------------------------ 更新 */
@@ -3806,6 +4112,8 @@
       if (this.timeLeft <= 0) {
         this.timeLeft = 7 + this.timeBonus;
         this.wrongFlash = 0.45;
+        this.wrongs++;
+        markWord(this.ask, false);
         this.loseArmor();
         toast('没打中，护甲 -1');
         this.relabel();
@@ -4000,6 +4308,36 @@
     c.strokeStyle = 'rgba(255,214,120,0.18)';
     c.lineWidth = 6;
     c.beginPath(); c.arc(x, y, r * 1.1, 0, Math.PI * 2); c.stroke();
+
+    // 悬赏角标：红色脉冲准星
+    if (t.word && isBounty(t.word.id) && !t.dead) {
+      var bt = performance.now() / 1000;
+      var bp2 = 0.66 + 0.34 * Math.abs(Math.sin(bt * 5.8));
+      var bx = x + r * 0.82, by = y - r * 0.86;
+      c.save();
+      c.globalAlpha = bp2;
+      c.shadowColor = 'rgba(248,80,80,0.95)';
+      c.shadowBlur = 12;
+      c.strokeStyle = 'rgba(255,110,110,0.95)';
+      c.lineWidth = 2.2;
+      c.beginPath(); c.arc(bx, by, r * 0.30, 0, Math.PI * 2); c.stroke();
+      c.beginPath();
+      c.moveTo(bx - r * 0.44, by); c.lineTo(bx - r * 0.22, by);
+      c.moveTo(bx + r * 0.22, by); c.lineTo(bx + r * 0.44, by);
+      c.moveTo(bx, by - r * 0.44); c.lineTo(bx, by - r * 0.22);
+      c.moveTo(bx, by + r * 0.22); c.lineTo(bx, by + r * 0.44);
+      c.stroke();
+      c.shadowBlur = 4;
+      c.font = '900 ' + Math.round(r * 0.28) + 'px "Trebuchet MS", sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = 'rgba(255,228,228,0.98)';
+      c.strokeStyle = 'rgba(90,10,10,0.8)';
+      c.lineWidth = 3;
+      c.strokeText('悬赏', bx, by - r * 0.56);
+      c.fillText('悬赏', bx, by - r * 0.56);
+      c.restore();
+    }
 
     // 战术透视卡：正确目标外面套一圈金色雷达锁定框
     if (this.thermalOn && this.ask && t.word.id === this.ask.id && !t.dead) {
@@ -5192,6 +5530,7 @@
       pool.forEach(function (w) {
         var btn = document.createElement('button');
         btn.className = 'cipher-opt';
+        btn.setAttribute('data-right', w.id === clue.answer ? '1' : '0');
         btn.innerHTML = '<img alt=""><div class="co-en">' + phonics(w.en) + '</div><div class="co-zh">' + w.zh + '</div>';
         btn.querySelector('img').src = wordTile(w).src;
         btn.addEventListener('click', function () {
@@ -5200,6 +5539,7 @@
             done = true;
             btn.classList.add('right');
             markWord(w, true);
+            recordSpell(w);        // 密码箱/破冰门算一次拼读核验
 
             if (isLaser) {
               // 充能一格
@@ -5460,33 +5800,365 @@
     refreshNext();
   }
 
+  /* ================================================================ 撤离口令核验（拼读） */
+
+  var spellGate = null;
+
+  function pickSpellWord() {
+    var lv = state.level;
+    if (!lv) return null;
+    var pool = lv.words.slice();
+    var bounty = pool.filter(function (w) { return isBounty(w.id); });
+    if (bounty.length) return bounty[0];
+    var blue = pool.filter(function (w) { return tierOf(w.id) < 3; });
+    if (blue.length) return blue[0];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function openSpellGate(word, onDone) {
+    if (!word) { onDone(); return; }
+    var lv = state.level;
+    var en = String(word.en).toLowerCase();
+    var letters = en.split('');
+
+    // 字母键：只打乱本词自己的字母，不塞干扰字母
+    var keys = letters.map(function (ch, i) { return { ch: ch, k: i, used: false }; });
+    keys = shuffle(keys);
+
+    spellGate = { word: word, en: en, keys: keys, filled: [], fails: 0, onDone: onDone, locked: false };
+
+    $('sp-img').src = wordTile(word).src;
+    $('sp-zh').textContent = word.zh;
+    $('sp-hint').textContent = '拼出这个单词，启动撤离';
+
+    var slotBox = $('sp-slots');
+    slotBox.innerHTML = '';
+    for (var i = 0; i < letters.length; i++) {
+      var slot = document.createElement('button');
+      slot.className = 'sp-slot' + ('aeiou'.indexOf(letters[i]) >= 0 ? ' vowel' : '');
+      slot.setAttribute('data-i', i);
+      slot.addEventListener('click', function () {
+        var idx = +this.getAttribute('data-i');
+        removeLetterAt(idx);
+      });
+      slotBox.appendChild(slot);
+    }
+
+    var keyBox = $('sp-keys');
+    keyBox.innerHTML = '';
+    keys.forEach(function (k) {
+      var b = document.createElement('button');
+      b.className = 'sp-key';
+      b.textContent = k.ch.toUpperCase();
+      b.setAttribute('data-k', k.k);
+      b.addEventListener('click', function () { tapLetter(k.k); });
+      k.el = b;
+      keyBox.appendChild(b);
+    });
+
+    $('spell-modal').setAttribute('data-word', en);   // 供自动化/回归读取
+    $('spell-modal').classList.add('show');
+    S.enterLearn();
+    S.speakWord(word.en, { mode: 'normal' });
+  }
+
+  function spellSlots() {
+    return [].slice.call($('sp-slots').children);
+  }
+
+  function tapLetter(k) {
+    if (!spellGate || spellGate.locked) return;
+    var key = spellGate.keys.filter(function (x) { return x.k === k; })[0];
+    if (!key || key.used) return;
+    if (spellGate.filled.length >= spellGate.en.length) return;
+
+    key.used = true;
+    key.el.classList.add('used');
+    spellGate.filled.push(key);
+
+    var slots = spellSlots();
+    var pos = spellGate.filled.length - 1;
+    var sEl = slots[pos];
+    sEl.textContent = key.ch.toUpperCase();
+    sEl.classList.add('fill');
+    S.sfx.tick();
+    checkSpell();
+  }
+
+  function removeLetterAt(idx) {
+    if (!spellGate || spellGate.locked) return;
+    var seq = spellGate.filled.map(function (x) { return x.ch; }).join('');
+    // 只允许撤掉「已填序列」里的位置，未到过的空格点不动
+    if (idx >= spellGate.filled.length) return;
+
+    var key = spellGate.filled[idx];
+    key.used = false;
+    key.el.classList.remove('used');
+    spellGate.filled.splice(idx, 1);
+
+    var slots = spellSlots();
+    for (var i = 0; i < slots.length; i++) {
+      var f = spellGate.filled[i];
+      slots[i].textContent = f ? f.ch.toUpperCase() : '';
+      slots[i].classList.toggle('fill', !!f);
+    }
+    spellGate.locked = false;
+    S.sfx.click();
+    void seq;
+  }
+
+  function checkSpell() {
+    var g = spellGate;
+    if (!g) return;
+    if (g.filled.length < g.en.length) return;
+
+    var got = g.filled.map(function (x) { return x.ch; }).join('');
+    if (got === g.en) {
+      g.locked = true;
+      S.sfx.gold();
+      if (S.sfx.cheer) S.sfx.cheer();
+      buzz([15, 40, 15]);
+      recordSpell(g.word);
+      toast('口令正确！' + g.word.en + ' · 撤离通道开启');
+      setTimeout(closeSpellGate, 620);
+      return;
+    }
+
+    // 拼错：抖一下、慢速再念一遍、清空重拼；三次之后自动带过，绝不卡死
+    g.locked = true;
+    g.fails++;
+    var card = document.querySelector('#spell-modal .sp-card');
+    if (card) {
+      card.classList.remove('shake');
+      void card.offsetWidth;
+      card.classList.add('shake');
+    }
+    S.sfx.error();
+    $('sp-hint').textContent = '再听一遍慢速，重新拼一次';
+    S.speakWord(g.word.en, { mode: 'slow' });
+
+    setTimeout(function () {
+      if (!spellGate) return;
+      if (spellGate.fails >= 3) {
+        // 低龄兜底：直接给出正确拼写，平滑进结算
+        var slots = spellSlots();
+        for (var i = 0; i < slots.length; i++) {
+          slots[i].textContent = spellGate.en.charAt(i).toUpperCase();
+          slots[i].classList.add('fill', 'given');
+        }
+        recordSpell(spellGate.word);
+        toast('跟着老师念一遍：' + spellGate.word.en);
+        setTimeout(closeSpellGate, 1100);
+        return;
+      }
+      clearSpell();
+    }, 760);
+  }
+
+  function clearSpell() {
+    if (!spellGate) return;
+    spellGate.filled = [];
+    spellGate.locked = false;
+    var slots = spellSlots();
+    for (var i = 0; i < slots.length; i++) {
+      slots[i].textContent = '';
+      slots[i].className = 'sp-slot' + ('aeiou'.indexOf(spellGate.en.charAt(i)) >= 0 ? ' vowel' : '');
+    }
+    spellGate.keys.forEach(function (k) { k.used = false; k.el.classList.remove('used'); });
+  }
+
+  function closeSpellGate() {
+    if (!spellGate) return;
+    var done = spellGate.onDone;
+    spellGate = null;
+    $('spell-modal').classList.remove('show');
+    S.exitLearn();
+    if (done) done();
+  }
+
+  /* ================================================================ 每日空投 */
+
+  function todayStr() {
+    var d = new Date();
+    var m = ('0' + (d.getMonth() + 1)).slice(-2);
+    var day = ('0' + d.getDate()).slice(-2);
+    return d.getFullYear() + '-' + m + '-' + day;
+  }
+
+  function dailyDoneToday() {
+    try { return localStorage.getItem(DAILY_KEY) === todayStr(); } catch (e) { return false; }
+  }
+
+  function updateDailyDot() {
+    var dot = $('daily-dot');
+    if (!dot) return;
+    dot.classList.toggle('on', !dailyDoneToday());
+  }
+
+  function pickDailyWords(n) {
+    var all = [];
+    LEVELS.forEach(function (lv) { (lv.words || []).forEach(function (w) { all.push(w); }); });
+
+    var pool = all.filter(function (w) {
+      return state.trophies[w.id] && state.trophies[w.id].got;
+    });
+    if (pool.length < n) {
+      all.forEach(function (w) { if (pool.indexOf(w) < 0) pool.push(w); });
+    }
+
+    var out = [];
+    var push = function (w) { if (w && out.length < n && out.indexOf(w) < 0) out.push(w); };
+    var now = Date.now();
+
+    pool.filter(function (w) { return isBounty(w.id); }).forEach(push);      // 1 悬赏
+    pool.slice().sort(function (a, b) {
+      return (mrec(a.id).lastReviewAt || 0) - (mrec(b.id).lastReviewAt || 0);
+    }).forEach(function (w) {
+      if (now - (mrec(w.id).lastReviewAt || 0) >= GOLD_REVIEW_MS) push(w);   // 2 超 20h 未复习
+    });
+    pool.slice().sort(function (a, b) {
+      return tierOf(a.id) - tierOf(b.id);
+    }).forEach(push);                                                        // 3 品质最低
+    shuffle(pool).forEach(push);                                             // 4 补齐
+
+    return shuffle(out).slice(0, n);
+  }
+
+  function startDaily() {
+    var words = pickDailyWords(5);
+    if (!words.length) { toast('先去突围听几个单词'); return; }
+
+    state.daily = true;
+    showScreen('screen-gunfight');
+    document.body.classList.add('immersive');
+    setHud('每日空投');
+
+    var hint = $('gf-hint');
+    if (hint) {
+      hint.textContent = '每日空投 · 5 波快节奏，听发音点中正确目标';
+      hint.classList.remove('fade');
+      clearTimeout(startDaily._ht);
+      startDaily._ht = setTimeout(function () { hint.classList.add('fade'); }, 3200);
+    }
+
+    updateThermalButtons();
+    gf = new Gunfight(LEVELS[0], function (res) {
+      gf = null;
+      document.body.classList.remove('immersive');
+      finishDaily(res);
+    }, { daily: true, waves: 5, noElite: true, words: words });
+    gf.start();
+  }
+
+  function finishDaily(res) {
+    var first = !dailyDoneToday();
+    var coins = first ? 1000 : 200;
+
+    if (first) {
+      try { localStorage.setItem(DAILY_KEY, todayStr()); } catch (e) {}
+      armory.consumables.thermal = (armory.consumables.thermal || 0) + 1;
+      saveArmory();
+    }
+
+    // 零失误：这一局没打错的词直接升传世大金
+    var flawless = 0;
+    if ((res.wrongs || 0) === 0) {
+      var seen = {};
+      (res.hitWords || []).forEach(function (w) {
+        if (seen[w.id]) return;
+        seen[w.id] = 1;
+        var before = tierOf(w.id);
+        recordFlawless(w);
+        if (before < 4 && tierOf(w.id) === 4) flawless++;
+      });
+    }
+
+    state.coins += coins;
+    persist();
+    updateDailyDot();
+    if (S.playBgm) S.playBgm('victory');
+
+    showScreen('screen-evac');
+    state.dailyEvac = true;
+    setHud('空投补给');
+
+    $('evac-title').textContent = first ? '空投补给 · 首通入库' : '空投补给 · 今日再练';
+    $('evac-coins').textContent = coins;
+    $('evac-total').textContent = state.coins;
+    $('evac-equip').textContent = 'Lv.' + state.equip;
+
+    var brk = $('evac-break');
+    if (brk) {
+      brk.innerHTML =
+        '<div class="eb-row"><span>每日空投' + (first ? '首通' : '重复练习') + '</span><b>+' + coins + '</b></div>' +
+        (first ? '<div class="eb-row"><span>战术透视卡</span><b>+1</b></div>' : '<div class="eb-row dim"><span>透视卡</span><b>今日已领</b></div>') +
+        (flawless ? '<div class="eb-row gold"><span>零失误升大金</span><b>' + flawless + ' 词</b></div>' : '');
+    }
+
+    var grid = $('evac-words');
+    grid.innerHTML = '';
+    var shownIds = {};
+    (res.hitWords || []).forEach(function (w) {
+      if (shownIds[w.id]) return;
+      shownIds[w.id] = 1;
+      var item = document.createElement('button');
+      item.className = 'evac-word';
+      item.innerHTML = '<img alt=""><div class="ew-en">' + phonics(w.en) + '</div><div class="ew-zh">' + w.zh + '</div>';
+      item.querySelector('img').src = wordTile(w).src;
+      item.addEventListener('click', function () { S.sfx.click(); S.speakWord(w.en, { mode: 'normal' }); });
+      grid.appendChild(item);
+    });
+  }
+
   /* ================================================================ 撤离结算 */
 
   function startEvac() {
     var lv = state.level;
+    var bub = $('word-bubble');
+    if (bub) bub.classList.remove('show');
     showScreen('screen-evac');
     S.setEnergy(false);
 
-    var total = state.runCoins + (lv.reward ? lv.reward.clear : 0);
+    /* 结算明细：
+       基础金币 + 无伤 ×1.5 → 再乘空投 ×2；
+       悬赏赏金与升金奖励在局内已经即时入账，这里只列明不重复加。 */
+    var base = state.runCoins + (lv.reward ? lv.reward.clear : 0);
+    var cleanBonus = state.cleanRun ? Math.round(base * 0.5) : 0;
+    var bounty = state.bountyBonus || 0;
+    var goldPay = state.goldBonus || 0;
     var doubled = !!state.flareUsed;
-    if (doubled) total *= 2;
+    var total = (base + cleanBonus) * (doubled ? 2 : 1);
+
     state.coins += total;
     state.runCoins = 0;
+    state.bountyBonus = 0;
+    state.goldBonus = 0;
+    state.dailyEvac = false;
 
     if (state.unlocked < lv.id + 1) state.unlocked = Math.min(LEVELS.length, lv.id + 1);
     state.equip = Math.max(state.equip, lv.id + 1);
     persist();
     setHud('撤离成功');
 
-    $('evac-title').textContent = '撤离成功 · ' + lv.name + (doubled ? ' · 空投 ×2' : '');
+    $('evac-title').textContent = '撤离成功 · ' + lv.name;
     var ec = $('evac-coins');
     if (ec) {
       ec.classList.remove('doubled');
-      if (doubled) { void ec.offsetWidth; ec.classList.add('doubled'); }
+      if (doubled || state.cleanRun) { void ec.offsetWidth; ec.classList.add('doubled'); }
     }
     $('evac-coins').textContent = total;
     $('evac-total').textContent = state.coins;
     $('evac-equip').textContent = 'Lv.' + state.equip;
+
+    var brk = $('evac-break');
+    if (brk) {
+      brk.innerHTML =
+        '<div class="eb-row"><span>基础撤离金币</span><b>+' + base + '</b></div>' +
+        (state.cleanRun ? '<div class="eb-row gold"><span>无伤突围加成 ×1.5</span><b>+' + cleanBonus + '</b></div>' : '') +
+        (doubled ? '<div class="eb-row gold"><span>空投信号枪 ×2</span><b>本局加倍</b></div>' : '') +
+        (bounty ? '<div class="eb-row dim"><span>悬赏赏金（已即时入账）</span><b>+' + bounty + '</b></div>' : '') +
+        (goldPay ? '<div class="eb-row dim"><span>传世大金奖励（已即时入账）</span><b>+' + goldPay + '</b></div>' : '');
+    }
 
     var grid = $('evac-words');
     grid.innerHTML = '';
@@ -5518,6 +6190,12 @@
     state.runCoins = 0;
     state.learned = [];
     state.flareUsed = false;   // 真正扣信号枪放到「出发突围」那一刻（装弹页才勾选）
+    state.bountyBonus = 0;
+    state.goldBonus = 0;
+    state.cleanRun = false;
+    state.spellDone = false;
+    state.dailyEvac = false;
+    state.daily = false;
     S.preload(state.level.words);
     // 预生成单词贴图，避免跑酷第一波箱子图案还没解码出来
     state.level.words.forEach(function (w) { wordTile(w); });
@@ -5544,7 +6222,18 @@
     state.stage++;
     var flow = state.flow || state.level.flow;
     if (state.stage >= flow.length) return;
-    runStage(flow[state.stage]);
+    var nx = flow[state.stage];
+
+    /* 撤离前的拼读口令：只拦一次，拼完直接进结算（不再 ++stage） */
+    if (nx === 'evac' && !state.spellDone) {
+      state.spellDone = true;
+      var word = pickSpellWord();
+      if (word) {
+        openSpellGate(word, function () { runStage('evac'); });
+        return;
+      }
+    }
+    runStage(nx);
   }
 
   /* ================================================================ 初始化 */
@@ -5552,7 +6241,9 @@
   function init() {
     loadSave();
     loadArmory();
+    loadMastery();
     updateShopDot();
+    updateDailyDot();
     setupOrientation();
     bindParkourInput();
     bindThumbPads();
@@ -5617,6 +6308,28 @@
       state.flareOn = !state.flareOn;
       S.sfx.tick();
       updateFlareChip();
+    });
+
+    /* ---- 每日空投 ---- */
+    var dailyBtn = $('btn-daily');
+    if (dailyBtn) dailyBtn.addEventListener('click', function () {
+      S.unlock();
+      S.sfx.click();
+      startDaily();
+    });
+
+    /* ---- 拼读口令的再听 / 慢速 ---- */
+    var spSay = $('sp-say');
+    if (spSay) spSay.addEventListener('click', function () {
+      if (!spellGate) return;
+      S.sfx.click();
+      S.speakWord(spellGate.word.en, { mode: 'normal' });
+    });
+    var spSlow = $('sp-slow');
+    if (spSlow) spSlow.addEventListener('click', function () {
+      if (!spellGate) return;
+      S.sfx.click();
+      S.speakWord(spellGate.word.en, { mode: 'slow' });
     });
 
     /* ---- 军火库 ---- */
@@ -5770,6 +6483,7 @@
         $('btn-evac-home').addEventListener('click', function () { S.sfx.click(); renderLobby(); });
     $('btn-evac-again').addEventListener('click', function () {
       S.sfx.click();
+      if (state.dailyEvac) { state.dailyEvac = false; startDaily(); return; }
       startLevel(state.levelIndex);
     });
 
@@ -5856,6 +6570,17 @@
     getParkour: function () { return pk; },
     getScope: function () { return scopeStage; },
     getGun: function () { return gf; },
+    /* 回归专用：仅 ?debug=1 可直接记一次答题，验证悬赏/升金闭环 */
+    _mark: function (id, ok, ms) {
+      if (!/[?&]debug=1/.test(location.search)) return null;
+      var w = null;
+      LEVELS.forEach(function (lv) {
+        (lv.words || []).forEach(function (x) { if (x.id === id) w = x; });
+      });
+      if (!w) return null;
+      markWord(w, !!ok, ms || 0);
+      return JSON.parse(JSON.stringify(mrec(id)));
+    },
     wordTile: wordTile,
     phonics: phonics
   };
