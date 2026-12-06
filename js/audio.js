@@ -20,7 +20,7 @@ window.Sound = (function () {
   var step = 0;
   var nextNoteTime = 0;
   var bpm = 126;   // 大厅/跑酷行军节奏；决赛圈升到 138
-  var MUSIC_VOL = 0.25, MUSIC_DUCK = 0.10;   // 三层音量：语音 100% > 音效 65% > BGM 25%，报词压到 10%
+  var MUSIC_VOL = 0.42, MUSIC_DUCK = 0.10;   // BGM 提到 42%：25% 在手机外放上太轻，实测峰值仅满幅 14%
   var running = false;
 
   var unlocked = false;
@@ -36,7 +36,7 @@ window.Sound = (function () {
     try {
       ctx = new AC();
       master = ctx.createGain();
-      master.gain.value = 0.9;
+      master.gain.value = 1.0;
       master.connect(ctx.destination);
 
       musicGain = ctx.createGain();
@@ -50,17 +50,42 @@ window.Sound = (function () {
       voiceGain = ctx.createGain();
       voiceGain.gain.value = 1;
       voiceGain.connect(master);
+
+      // 被系统挂起后再恢复时，把音乐重新接上
+      ctx.onstatechange = function () {
+        if (ctx.state === 'running' && musicOn && !running) startMusic();
+      };
     } catch (e) {
       ctx = null;
     }
     return ctx;
   }
 
+  /* iOS / 微信里 BGM（Web Audio）会被系统静音键直接掐掉，
+     而 <audio> 发音不受影响。audioSession = 'playback' 能让 Web Audio
+     忽略静音键，这是 iOS 16.4+ 才有但很关键的一个开关。 */
+  function claimAudioSession() {
+    try {
+      if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
+        navigator.audioSession.type = 'playback';
+      }
+    } catch (e) {}
+  }
+
   /* 解锁：必须在用户手势里调用一次 */
   function unlock() {
+    claimAudioSession();
     ensureCtx();
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().catch(function () {});
+      // iOS 经典解锁：在手势里播一个 1 采样的静音 buffer，之后才真正出声
+      try {
+        var b = ctx.createBuffer(1, 1, 22050);
+        var src = ctx.createBufferSource();
+        src.buffer = b;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch (e) {}
     }
     if (!unlocked) {
       unlocked = true;
@@ -639,6 +664,41 @@ window.Sound = (function () {
     setMusicOn: setMusicOn,
     toggleMusic: toggleMusic,
     isMusicOn: function () { return musicOn; },
+    /* 自检：接一个分析器，返回这段时间内的峰值，用来确认「真的有声音」而不是只是状态对 */
+    meter: function (ms) {
+      return new Promise(function (res) {
+        if (!ctx || !master) { res(-1); return; }
+        var an = ctx.createAnalyser();
+        an.fftSize = 2048;
+        master.connect(an);
+        var buf = new Uint8Array(an.fftSize);
+        var peak = 0;
+        var t0 = Date.now();
+        var iv = setInterval(function () {
+          an.getByteTimeDomainData(buf);
+          for (var i = 0; i < buf.length; i++) {
+            var v = Math.abs(buf[i] - 128);
+            if (v > peak) peak = v;
+          }
+          if (Date.now() - t0 > (ms || 800)) {
+            clearInterval(iv);
+            try { master.disconnect(an); } catch (e) {}
+            res(peak);
+          }
+        }, 40);
+      });
+    },
+
+    /* 给页面做音频自检用：state 是 suspended 就说明被系统压着没起来 */
+    audioState: function () {
+      return {
+        ctx: ctx ? ctx.state : 'none',
+        running: running,
+        musicOn: musicOn,
+        gain: musicGain ? +musicGain.gain.value.toFixed(3) : null,
+        session: (navigator.audioSession && navigator.audioSession.type) || 'n/a'
+      };
+    },
     setEnergy: setEnergy,
     sfx: SFX,
     // 调试出口：读当前 BGM 增益（验证音量闪避是否生效）

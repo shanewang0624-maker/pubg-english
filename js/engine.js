@@ -3968,6 +3968,28 @@
       if (e.target === this) this.classList.remove('show');
     });
 
+    /* ---- 音频兜底 ----
+       微信 / iOS 有时会把 AudioContext 一直挂在 suspended：手势也点了、按钮也点了，
+       就是没声音。这里在 document 上兜一层（任意触摸都试着解锁），
+       600ms 后仍挂起就明确告诉用户原因，而不是让他对着一片安静猜。 */
+    (function audioWatchdog() {
+      var nudged = 0;
+      function kick() {
+        S.unlock();
+        if (nudged > 1) return;
+        nudged++;
+        setTimeout(function () {
+          var st = S.audioState ? S.audioState() : null;
+          if (!st || st.ctx === 'suspended') {
+            toast('系统把声音压住了：检查手机侧边静音键，或再点一下屏幕');
+          }
+        }, 600);
+      }
+      ['touchend', 'click', 'pointerup'].forEach(function (ev) {
+        document.addEventListener(ev, kick, { capture: true, passive: true });
+      });
+    })();
+
     $('vault-back').addEventListener('click', function () {
       S.sfx.click();
       renderLobby();
