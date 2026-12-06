@@ -329,6 +329,16 @@ window.Sound = (function () {
       noiseBurst(0.32, 2600, 400, 0.22, 'lowpass');
       tone(420, 0.3, 'square', 0.1, 180);
     },
+    /* 切道破风：80ms 带通白噪，轻到不抢语音 */
+    whoosh: function () {
+      if (!ensureCtx()) return;
+      noiseBurst(0.08, 1900, 620, 0.12, 'bandpass');
+    },
+    /* 按钮 / 锁定咔哒：25ms 高频短促 */
+    tick: function () {
+      if (!ensureCtx()) return;
+      tone(3200, 0.025, 'square', 0.10, 1900);
+    },
     /* 冰面：短促高频碎裂声 */
     ice: function () {
       if (!ensureCtx()) return;

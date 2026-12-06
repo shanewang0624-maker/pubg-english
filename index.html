@@ -69,6 +69,9 @@
     overflow: hidden;
   }
 
+  /* 沉浸模式：跑酷/开镜时全局顶栏让位，信息改由悬浮胶囊承载 */
+  body.immersive .hud { display: none; }
+
   /* ---------------------------------------------------------- HUD */
   .hud {
     flex: 0 0 auto;
@@ -497,7 +500,7 @@
   /* 顶部提示改成轻量悬浮胶囊，不再占画布高度 */
   #pk-hint {
     position: absolute;
-    top: calc(6px + env(safe-area-inset-top, 0px));
+    top: calc(48px + env(safe-area-inset-top, 0px));
     left: 50%;
     transform: translateX(-50%);
     z-index: 12;
@@ -515,33 +518,93 @@
     overflow: hidden;
     text-overflow: ellipsis;
     pointer-events: none;
+    transition: opacity .5s ease, transform .5s ease;
+  }
+
+  /* 开场 2.2s 后自动淡出，不再长期占屏 */
+  #pk-hint.fade {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-6px);
+    pointer-events: none;
   }
 
   #pk-hint strong { color: var(--gold); }
+
+  /* 真全屏满铺：去边框、圆角、外边距，画布直接顶到屏幕四边 */
+  #screen-parkour { padding: 0; }
 
   .pk-wrap {
     position: relative;
     flex: 1 1 auto;
     min-height: 0;
-    margin: 8px 0 6px;
-    border-radius: var(--r-lg);
+    margin: 0;
+    border-radius: 0;
+    border: none;
     overflow: hidden;
-    border: 1px solid rgba(245,185,66,0.22);
     background: #0a151c;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-overflow-scrolling: auto;
   }
 
   #pk-canvas { display: block; width: 100%; height: 100%; }
 
-  .pk-topbar {
+  .pk-hud {
     position: absolute;
-    top: 8px;
+    top: calc(8px + env(safe-area-inset-top, 0px));
     left: 10px;
     right: 10px;
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    align-items: flex-start;
+    gap: 8px;
+    z-index: 13;
     pointer-events: none;
-    z-index: 5;
+  }
+
+  .pkh-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: rgba(10, 16, 24, 0.48);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.28);
+    font-size: 12px;
+    font-weight: 800;
+    color: rgba(233,244,251,0.92);
+    pointer-events: auto;
+  }
+
+  .pkh-pill button {
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 15px;
+    line-height: 1;
+    padding: 0 2px;
+    cursor: pointer;
+  }
+
+  .pkh-pill b { font-size: 12px; letter-spacing: .4px; }
+  .pkh-mid { gap: 9px; }
+  .pkh-coin b { color: var(--gold-2); }
+  .pkh-combo {
+    display: none;
+    color: #ffd479;
+    font-weight: 900;
+    text-shadow: 0 0 10px rgba(255,200,90,0.8);
+  }
+  .pkh-combo.on { display: inline-block; }
+  .pkh-combo.pop { animation: comboPop .26s cubic-bezier(.3,1.6,.5,1); }
+  @keyframes comboPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.18); }
+    100% { transform: scale(1); }
   }
 
   .pk-progress {
@@ -669,17 +732,46 @@
 
   #pk-replay {
     position: absolute;
-    right: 10px;
-    bottom: 10px;
-    z-index: 6;
-    border: 2px solid rgba(245,185,66,0.85);
-    background: rgba(6,16,22,0.85);
-    color: var(--gold-2);
-    font-size: 12px;
-    font-weight: 900;
-    padding: 7px 12px;
-    border-radius: 999px;
+    right: 16px;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(10, 16, 24, 0.52);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #e9f4fb;
+    font-size: 18px;
+    line-height: 1;
+    display: none;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
+    z-index: 13;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+    overflow: visible;
+  }
+
+  #pk-replay.show { display: flex; }
+  #pk-replay:active { transform: scale(0.92); }
+
+  /* 点击时外圈声波脉冲 */
+  #pk-replay::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    border: 2px solid rgba(120, 230, 255, 0.75);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  #pk-replay.ping::after { animation: replayPing .6s ease-out; }
+
+  @keyframes replayPing {
+    0%   { opacity: 0.9; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.85); }
   }
 
   #pk-backpack {
@@ -1887,12 +1979,21 @@
       <div id="pk-hint"><strong>跑毒</strong>：听发音，切到对的跑道</div>
       <div class="pk-wrap">
         <canvas id="pk-canvas"></canvas>
-        <div class="pk-topbar">
-          <div class="pk-progress" id="pk-progress">0 / 6</div>
-          <div id="pk-bullet">⚡ 子弹时间</div>
+        <div class="pk-hud">
+          <div class="pkh-pill pkh-left">
+            <button id="pk-back" aria-label="返回">←</button>
+            <b id="pk-progress">1/6</b>
+          </div>
+          <div class="pkh-pill pkh-mid">
+            <span class="pkh-coin">🪙 <b id="pkh-coins">0</b></span>
+            <span class="pkh-combo" id="pk-combo">x2</span>
+          </div>
+          <div class="pkh-pill pkh-right">
+            <button id="pkh-audio" aria-label="声音">🔊</button>
+          </div>
         </div>
+        <div id="pk-bullet">⚡ 子弹时间</div>
         <div id="pk-arrow">⬆️</div>
-        <div id="pk-combo">COMBO x2</div>
         <button id="pk-replay">🔊 再听</button>
       </div>
       <div id="pk-backpack"></div>
@@ -1975,9 +2076,9 @@
   </main>
 </div>
 
-<script src="js/levels.js?v=38"></script>
-<script src="js/audio.js?v=38"></script>
-<script src="js/engine.js?v=38"></script>
+<script src="js/levels.js?v=39"></script>
+<script src="js/audio.js?v=39"></script>
+<script src="js/engine.js?v=39"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

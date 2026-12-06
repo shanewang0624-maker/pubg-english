@@ -32,6 +32,11 @@
     }
     return a;
   }
+  /* 触觉反馈：iOS/微信不支持时静默忽略，绝不抛错 */
+  function buzz(pattern) {
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+  }
+
   var VOWELS = 'aeiou';
 
   /* 自然拼读分色：元音珊瑚红，辅音深蓝 */
@@ -564,6 +569,8 @@
     this.artSlide = false;
     this.bufferAct = null;
     this.bufferT = 0;
+    this.bufferLane = 0;    // 切道缓冲方向（-1/1）
+    this.bufferLaneT = 0;
 
     this.objects = [];
     this.plan = [];
@@ -734,6 +741,8 @@
 
     this.spawnCoinRun();
     if (this.cfg.ice) this.spawnIcePatch();
+    var rp = $('pk-replay');
+    if (rp) rp.classList.add('show');
   };
 
   Parkour.prototype.pass = function (obj) {
@@ -765,6 +774,7 @@
     this.flyers.push({ x: p.x, y: p.y - 30, t: 0 });
 
     if (obj.kind === 'gold') { S.sfx.gold(); } else { S.sfx.metal(); }
+    buzz(28);
     this.shake = Math.max(this.shake, 5);
     S.speak(obj.word.en, 1.0);
     bubble(obj.word, 1600);
@@ -786,7 +796,10 @@
     if (this.combo < 2) return;
     var el = $('pk-combo');
     el.textContent = 'x' + this.combo;
-    el.classList.add('show');
+    el.classList.add('on');
+    el.classList.remove('pop');
+    void el.offsetWidth;
+    el.classList.add('pop');
     // 只在 x3 / x5 的整数倍闪一下金光，其余时候安静地显示数字
     if (this.combo % 3 === 0 || this.combo % 5 === 0) {
       el.classList.remove('flash');
@@ -794,11 +807,12 @@
       el.classList.add('flash');
     }
     clearTimeout(this._comboTimer);
-    this._comboTimer = setTimeout(function () { el.classList.remove('show'); }, 1600);
+    this._comboTimer = setTimeout(function () { el.classList.remove('on'); }, 1600);
   };
 
   Parkour.prototype.shieldBounce = function (obj) {
     if (obj.word) markWord(obj.word, false);
+    buzz([20, 30, 20]);
     obj.fails = (obj.fails || 0) + 1;
     this.combo = 0;
     this.shake = 7;
@@ -877,6 +891,26 @@
     this.poseSlide = approach(this.poseSlide, slideTarget, dt, slideTarget ? 22 : 15);
     if (this.landSquash > 0) this.landSquash = Math.max(0, this.landSquash - dt * 4.5);
     if (this.takeoffSquash > 0) this.takeoffSquash = Math.max(0, this.takeoffSquash - dt * 8);
+
+    // 切道缓冲：空中/滑铲时划动不丢，落地瞬间补上，消除「划了没反应」
+    if (this.bufferLaneT > 0) {
+      this.bufferLaneT -= dt;
+      if (this.jumpT < 0 && this.slideT < 0 && this.bufferLane) {
+        var bd = this.bufferLane;
+        this.bufferLane = 0;
+        this.bufferLaneT = 0;
+        var bx = clamp(this.heroLane + bd, 0, 2);
+        if (bx !== this.heroLane) {
+          this.heroLane = bx;
+          this.sideKick = bd;
+          this.sideT = 1;
+          S.sfx.whoosh();
+          buzz(8);
+        }
+      } else if (this.bufferLaneT <= 0) {
+        this.bufferLane = 0;
+      }
+    }
 
     // 输入缓冲：动作快结束时按键不会吞，落地/起身后立刻接上
     if (this.bufferT > 0) {
@@ -994,7 +1028,17 @@
       }
     }
 
-    $('pk-progress').textContent = Math.min(this.waveIndex, this.cfg.waves) + ' / ' + this.cfg.waves;
+    if (this._hudCoins !== this.coins) {
+      this._hudCoins = this.coins;
+      var ce = $('pkh-coins');
+      if (ce) ce.textContent = this.coins;
+    }
+    var pn = Math.min(this.waveIndex, this.cfg.waves);
+    if (this._hudWave !== pn) {
+      this._hudWave = pn;
+      var pe = $('pk-progress');
+      if (pe) pe.textContent = pn + '/' + this.cfg.waves;
+    }
   };
 
   Parkour.prototype.burst = function (x, y, n, color, kind) {
@@ -1123,6 +1167,7 @@
       c.globalAlpha = 1;
     });
 
+    this.drawVignette(c, W, H);
     this.drawTextFx(c);
     if (this.finished) this.drawEvac(c, W, H);
 
@@ -1189,7 +1234,7 @@
       this.textFx.push({ x: pr.x, y: pr.y - lift - pr.s * 16, t: 0 });
     }
 
-    if (picked > 0) { S.sfx.coin(); setHud('跑酷'); }
+    if (picked > 0) { S.sfx.coin(); buzz(10); setHud('跑酷'); }
 
     this.pickups = this.pickups.filter(function (q) {
       return q.z > -0.55 && !(q.got && q.gotT > 0.45);
@@ -1281,6 +1326,16 @@
       }
       c.restore();
     }
+  };
+
+  /* 径向暗角：把视线往铁轨和箱子上收，四角压到 0.36 */
+  Parkour.prototype.drawVignette = function (c, W, H) {
+    var g = c.createRadialGradient(W / 2, H * 0.56, Math.min(W, H) * 0.30, W / 2, H * 0.56, Math.max(W, H) * 0.72);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.58, 'rgba(0,0,0,0.05)');
+    g.addColorStop(1, 'rgba(0,0,0,0.36)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
   };
 
   Parkour.prototype.drawPickups = function (c) {
@@ -2091,8 +2146,26 @@
     canvas.addEventListener('pointercancel', function () { down = false; }, { passive: true });
 
     $('pk-replay').addEventListener('click', function () {
+      this.classList.remove('ping');
+      void this.offsetWidth;
+      this.classList.add('ping');
       S.sfx.click();
-      if (pk && pk.currentAsk) S.speak(pk.currentAsk.en, 0.85);
+      if (pk && pk.currentAsk) S.speakWord(pk.currentAsk.en, { mode: 'normal' });
+      if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
+    });
+
+    $('pk-back').addEventListener('click', function () {
+      S.sfx.click();
+      if (pk) { pk.destroy(); pk = null; }
+      document.body.classList.remove('immersive');
+      renderLobby();
+    });
+
+    $('pkh-audio').addEventListener('click', function () {
+      var on = !Sound.isMusicOn();
+      Sound.setMusicOn(on);
+      this.textContent = on ? '🔊' : '🔇';
+      S.sfx.click();
     });
 
     window.addEventListener('keydown', function (e) {
@@ -2125,12 +2198,23 @@
 
   function pkMove(dir) {
     if (!pk) return;
+
+    // 空中或滑铲中：先存着，落地/起身瞬间补上。
+    // 窗口必须盖住整个动作时长（跳跃 0.7s / 滑铲 0.6s），
+    // 否则 0.2s 的缓冲根本等不到落地就过期了，等于没做。
+    if (pk.jumpT >= 0 || pk.slideT >= 0) {
+      pk.bufferLane = dir;
+      pk.bufferLaneT = 0.85;
+      return;
+    }
+
     var next = clamp(pk.heroLane + dir, 0, 2);
     if (next === pk.heroLane) return;
     pk.heroLane = next;
     pk.sideKick = dir;      // 触发侧倾冲击，让左右换道有动作而不是滑过去
     pk.sideT = 1;
     S.sfx.whoosh();
+    buzz(8);
   }
 
   function pkJump() {
@@ -2159,12 +2243,22 @@
   function startParkour() {
     var lv = state.level;
     showScreen('screen-parkour');
+    document.body.classList.add('immersive');
     setHud('跑酷');
+
+    // 引导横幅只在开场露 2.2 秒，之后不再占屏
+    var hint = $('pk-hint');
+    if (hint) {
+      hint.classList.remove('fade');
+      clearTimeout(startParkour._ht);
+      startParkour._ht = setTimeout(function () { hint.classList.add('fade'); }, 2200);
+    }
     pk = new Parkour(lv, function (res) {
       state.runCoins = res.coins;
       state.learned = lv.words.slice();
       collectLevelTrophies(lv);
       pk = null;
+      document.body.classList.remove('immersive');
       nextStage();
     });
     pk.start();
