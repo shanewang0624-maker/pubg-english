@@ -11,6 +11,38 @@
   var ASSET_EXTRA = window.METRO_ASSET_EXTRA || [];
   var S = window.Sound;
 
+  /* 中文引导的会话级「只播一次」标记：欢迎语与跑酷开场各一次，避免每局啰嗦 */
+  var guideOnce = {};
+  function guideOncePlay(name, opt) {
+    if (guideOnce[name]) return false;
+    if (S && S.playGuide && S.playGuide(name, opt)) { guideOnce[name] = true; return true; }
+    return false;
+  }
+  /* 任何作答/切页都先掐掉复读，防止切页后后台还在念 */
+  function stopRepeat() { if (S && S.stopWordRepeat) S.stopWordRepeat(); }
+
+  /* 等当前语音讲完再插播中文（最多等 2.5s），避免开场引导被残句顶掉 */
+  function whenVoiceIdle(fn, maxMs) {
+    var t0 = Date.now();
+    (function poll() {
+      if (!S || !S.isVoiceBusy || !S.isVoiceBusy()) { fn(); return; }
+      if (Date.now() - t0 > (maxMs || 2500)) { fn(); return; }
+      setTimeout(poll, 150);
+    })();
+  }
+
+  /* 开局中文引导：讲完再起第一波，避免第一遍报词把中文截断；
+     静音或文件异常时立即开始，并用 3.8s 兜底，绝不卡住开局。 */
+  function startWithGuide(guideName, begin) {
+    var started = false;
+    function go() { if (started) return; started = true; begin(); }
+    whenVoiceIdle(function () {
+      var ok = S && S.playGuide ? S.playGuide(guideName, { onEnded: go }) : false;
+      if (!ok) go();
+      setTimeout(go, 6000);
+    });
+  }
+
   /* ================================================================ 工具 */
 
   function $(id) { return document.getElementById(id); }
@@ -611,6 +643,11 @@
         toast('解除悬赏！' + word.en + ' +500 金币');
         tierPop(word, 5, BOUNTY_PAY, '解除悬赏', '悬赏解除');
         if (S.sfx.gold) S.sfx.gold();
+        /* 悬赏播报：等当前英文词讲完再说，不抢报词；正在报词就跳过这一句 */
+        setTimeout(function () {
+          if (S.isWordSpeaking && S.isWordSpeaking()) return;
+          if (S.playGuide) S.playGuide('bounty_clear');
+        }, 900);
       }
     }
 
@@ -1030,12 +1067,14 @@
   }
 
   function closeTrophy() {
+    stopRepeat();
     $('trophy-modal').classList.remove('show');
     curTrophy = null;
     S.exitLearn();                        // 退出学习界面，BGM 回到场景音量
   }
 
   function renderLobby() {
+    stopRepeat();
     state.runCoins = 0;
     showScreen('screen-lobby');
     setHud('地铁逃生');
@@ -1169,6 +1208,10 @@
     $('btn-loadout-go').classList.remove('ready');
     updateFlareChip();
 
+    /* 关卡中文开场：进装弹页就播，语音通道自动压住 BGM；不覆盖正在报的词 */
+    stopRepeat();
+    if (S.playGuide) S.playGuide('level' + lv.id);
+
     var read = {};
     var grid = $('loadout-cards');
     grid.innerHTML = '';
@@ -1292,6 +1335,7 @@
     this.trail = trailSkin();
     this.wrongs = 0;          // 本局失误次数（无伤加成用）
     this.askAt = 0;           // 本波报词时刻（犹豫 >3.5s 判悬赏）
+    this.praiseUsed = false;  // 中文鼓励每局最多一次，不打断报词
     this.particles = [];
     this.flyers = [];
     this.pickups = [];   // 沿途金币：{lane(-1..1), z, h(高度档), spin}
@@ -1399,7 +1443,7 @@
   Parkour.prototype.start = function () {
     var self = this;
     this.resize();
-    this.nextWaveIn = 0.5;
+    this.nextWaveIn = this.deferFirst ? 999 : 0.5;
     S.preload(this.words || this.level.words);
     S.setEnergy(false);
     $('pk-hint').innerHTML = '<strong>' + this.level.name + '</strong>：听发音，切到装着对的图的那条跑道';
@@ -1413,7 +1457,7 @@
         $('pk-backpack').appendChild(s);
       }
     }
-    this.spawnWave();
+    if (!this.deferFirst) this.spawnWave();
     this.lastTs = performance.now();
     var loop = function (ts) {
       if (self.dead) return;
@@ -1433,6 +1477,7 @@
 
   Parkour.prototype.destroy = function () {
     this.dead = true;
+    stopRepeat();
     if (this.raf) cancelAnimationFrame(this.raf);
   };
 
@@ -1440,6 +1485,7 @@
 
   Parkour.prototype.spawnWave = function () {
     this.thermalOn = false;
+    stopRepeat();                     // 换波先把上一波的复读清干净
     if (this.waveIndex >= this.plan.length) return;
     var step = this.plan[this.waveIndex];
     this.waveIndex++;
@@ -1481,7 +1527,23 @@
     this.btWave = -1;
 
     var self = this;
-    setTimeout(function () { if (!self.dead) S.speak(ask.en, 0.96); }, 140);
+    setTimeout(function () {
+      if (self.dead || !self.currentAsk || self.currentAsk.id !== ask.id) return;
+      if (!S.startWordRepeat) { S.speak(ask.en, 1.0); return; }
+      /* 未作答自动复读：最多 3 遍，每遍播完隔 750ms；箱子进判定线即停 */
+      S.startWordRepeat(ask.en, {
+        maxRepeats: 3,
+        gapMs: 750,
+        shouldContinue: function () {
+          if (self.dead || !self.currentAsk || self.currentAsk.id !== ask.id) return false;
+          var box = null;
+          for (var i = 0; i < self.objects.length; i++) {
+            if (self.objects[i].isAsk && !self.objects[i].resolved) { box = self.objects[i]; break; }
+          }
+          return !!box && box.z > 0.01;
+        }
+      });
+    }, 140);
 
     this.spawnCoinRun();
     if (this.cfg.ice) this.spawnIcePatch();
@@ -1490,6 +1552,7 @@
   };
 
   Parkour.prototype.pass = function (obj) {
+    stopRepeat();
     obj.resolved = true;
     obj.z = -0.4;
     if (obj.kind === 'barricade') {
@@ -1507,6 +1570,7 @@
   Parkour.prototype.hit = function (obj) {
     if (!obj.word) { this.breakBarricade(obj); return; }
     this.thermalOn = false;          // 透视卡只管到本波命中为止
+    stopRepeat();                    // 作答即停：复读一遍都不许再排
     obj.resolved = true;
     obj.z = -0.4;
     this.combo++;
@@ -1533,8 +1597,19 @@
 
     this.showCombo();
     if (this.combo > 0 && this.combo % 3 === 0) {
-      if (this.combo % 6 === 0) { S.sfx.cheer2(); toast('Unstoppable! 连对 ' + this.combo + ' 个'); }
-      else { S.sfx.cheer(); toast('Awesome! 连对 ' + this.combo + ' 个'); }
+      /* 连击 3 的倍数：中文鼓励每局只播一次，且只在不报词的空档插进去 */
+      var praised = false;
+      if (!this.praiseUsed && S.playGuide) {
+        praised = S.playGuide('encourage', { priority: 1 });
+        if (praised) this.praiseUsed = true;
+      }
+      if (praised) {
+        toast('连对 ' + this.combo + ' 个');
+      } else if (this.combo % 6 === 0) {
+        S.sfx.cheer2(); toast('Unstoppable! 连对 ' + this.combo + ' 个');
+      } else {
+        S.sfx.cheer(); toast('Awesome! 连对 ' + this.combo + ' 个');
+      }
     }
     setHud('跑酷');
   };
@@ -1559,6 +1634,7 @@
 
   /* 路障被教官撞开：只走特效，不计金币、不报词（路障没有 word，走 hit() 会崩） */
   Parkour.prototype.breakBarricade = function (obj) {
+    stopRepeat();
     obj.resolved = true;
     obj.z = -0.4;
     var p = this.project(0, obj.lane);
@@ -1589,6 +1665,7 @@
 
     this.wrongs++;
     if (obj.word) markWord(obj.word, false);
+    stopRepeat();                    // 答错立即停复读，后面按需重听一次
     buzz([20, 30, 20]);
     obj.fails = (obj.fails || 0) + 1;
     this.combo = 0;
@@ -1767,7 +1844,7 @@
       $('pk-bullet').classList.add('show');
       if (this.btWave !== this.waveIndex && this.currentAsk && this.currentAsk.id !== 'jump') {
         this.btWave = this.waveIndex;
-        S.speak(this.currentAsk.en, 0.78);
+        // 子弹时间不再额外补一遍：复读调度器已负责 3 遍，避免出现第 4 遍
       }
     } else {
       this.slow = lerp(this.slow, 1, Math.min(1, dt * 5));
@@ -1798,6 +1875,7 @@
     if (this.waveIndex >= this.plan.length && this.objects.filter(function (o) { return !o.resolved; }).length === 0) {
       if (!this.finished) {
         this.finished = true;
+        stopRepeat();
         this.finishT = 0;
         $('pk-bullet').classList.remove('show');
         $('pk-arrow').classList.remove('show');
@@ -3381,13 +3459,50 @@
     });
   }
 
-  /* 再听当前目标词：右下角原按钮与横屏拇指区共用这一份逻辑 */
+  /* 再听当前目标词：右下角原按钮与横屏拇指区共用这一份逻辑。
+     手动点击 = 停掉排队中的复读，立刻播一遍并重置这一轮的剩余次数。 */
   function replayCurrent() {
     var btn = $('pk-replay');
     if (btn) { btn.classList.remove('ping'); void btn.offsetWidth; btn.classList.add('ping'); }
     S.sfx.click();
-    if (pk && pk.currentAsk) S.speakWord(pk.currentAsk.en, { mode: 'normal' });
+    var ask = pk && pk.currentAsk;
+    if (ask) {
+      if (!S.startWordRepeat) S.speakWord(ask.en, { mode: 'normal' });
+      else S.startWordRepeat(ask.en, {
+        maxRepeats: 3, gapMs: 750,
+        shouldContinue: function () { return !!(pk && !pk.dead && pk.currentAsk === ask); }
+      });
+    }
     buzz(10);
+  }
+
+  /* 顶部 HUD 的「重听」按钮：按当前局面找目标词，跑酷/枪战/开镜各走各的节奏 */
+  function replayAny() {
+    if (pk && pk.currentAsk) { replayCurrent(); return; }
+    if (gf && gf.ask) { S.sfx.click(); gf.replay(); return; }
+    if (scopeStage && scopeStage.currentAsk) {
+      S.sfx.click();
+      var ask = scopeStage.currentAsk;
+      stopRepeat();
+      if (!S.startWordRepeat) { S.speakWord(ask.en, { mode: 'normal' }); return; }
+      S.startWordRepeat(ask.en, {
+        maxRepeats: 3, gapMs: 1100,
+        shouldContinue: function () {
+          return !!(scopeStage && !scopeStage.dead && scopeStage.currentAsk === ask);
+        }
+      });
+      return;
+    }
+    S.sfx.click();
+    S.replayLast(1.0);
+  }
+
+  function replayAnySlow() {
+    var w = (pk && pk.currentAsk) || (gf && gf.ask) || (scopeStage && scopeStage.currentAsk) || null;
+    S.sfx.click();
+    stopRepeat();
+    if (w) { S.speakWord(w.en, { mode: 'slow' }); bubble(w, 1800); }
+    else S.replayLast(0.72);
   }
 
   /* 横屏双手拇指区：pointerdown 即触发，不滑不拖也不等 click */
@@ -3462,6 +3577,7 @@
   }
 
   function exitToLobby() {
+    stopRepeat();
     if (pk) { pk.destroy(); pk = null; }
     if (gf) { gf.destroy(); gf = null; }
     if (scopeStage) { scopeStage.destroy(); scopeStage = null; }
@@ -3631,7 +3747,24 @@
       document.body.classList.remove('immersive');
       nextStage();
     });
-    pk.start();
+    /* 跑酷开场中文引导：仅本会话第一次。播的时候先不开波，讲完再放第一波，
+       否则第一遍英文报词会把中文截断。若还有残句在响，等它讲完再插播。 */
+    if (!guideOnce.mode_run) {
+      pk.deferFirst = true;
+      pk.start();
+      var go = function () {
+        if (!pk || pk.dead || !pk.deferFirst) return;
+        pk.deferFirst = false;
+        pk.nextWaveIn = 0.25;
+      };
+      whenVoiceIdle(function () {
+        if (!pk || pk.dead) return;
+        if (!guideOncePlay('mode_run', { onEnded: go })) go();
+        setTimeout(go, 5000);
+      });
+    } else {
+      pk.start();
+    }
     showSwipeGuide();
   }
 
@@ -3669,7 +3802,9 @@
       if (S.playBgm) S.playBgm('victory');
       nextStage();                       // -> 撤离口令 -> 撤离结算
     });
-    gf.start();
+    gf.holdFirst = true;
+    gf.start();                          // 画布先跑，第一波等引导讲完
+    startWithGuide('mode_gun', function () { if (gf) gf.releaseFirst(); });
   }
 
   function Gunfight(level, onDone, opts) {
@@ -3808,7 +3943,9 @@
     S.preload(this.level.words);
     S.setEnergy(false);
     this.updateHud();
-    this.nextWave(0.45);
+    /* holdFirst：画面先跑起来，第一波等中文引导讲完再放，避免黑屏空等 */
+    if (this.holdFirst) this.pending = true;
+    else this.nextWave(0.45);
 
     this.lastTs = performance.now();
     (function loop(ts) {
@@ -3823,7 +3960,16 @@
 
   Gunfight.prototype.destroy = function () {
     this.dead = true;
+    stopRepeat();
     if (this.raf) cancelAnimationFrame(this.raf);
+  };
+
+  /* 中文开场讲完后放第一波 */
+  Gunfight.prototype.releaseFirst = function () {
+    if (this.dead) return;
+    this.holdFirst = false;
+    this.pending = false;
+    this.nextWave(0.2);
   };
 
   /* ------------------------------------------------ 波次 */
@@ -3831,6 +3977,7 @@
   Gunfight.prototype.nextWave = function (delay) {
     var self = this;
     if (this.pending) return;
+    stopRepeat();
     this.pending = true;
     this.waveActive = false;
     setTimeout(function () {
@@ -3922,10 +4069,18 @@
       };
     });
 
-    // 冒头 220ms 缓出，落位后再报词
+    // 冒头 220ms 缓出，落位后再报词；未作答时自动复读 3 遍，间隔 1100ms
     setTimeout(function () {
       if (self.dead || !self.waveActive) return;
-      if (self.ask && self.ask.id === ask.id) S.speak(ask.en, 1.0);
+      if (self.ask !== ask) return;
+      if (!S.startWordRepeat) { S.speak(ask.en, 1.0); return; }
+      S.startWordRepeat(ask.en, {
+        maxRepeats: 3,
+        gapMs: 1100,
+        shouldContinue: function () {
+          return !self.dead && self.waveActive && self.ask === ask;
+        }
+      });
     }, 260);
 
     this.updateHud();
@@ -3947,7 +4102,15 @@
     var self = this;
     setTimeout(function () {
       if (self.dead || !self.waveActive) return;
-      S.speak(ask.en, 1.0);
+      if (self.ask !== ask) return;
+      if (!S.startWordRepeat) { S.speak(ask.en, 1.0); return; }
+      S.startWordRepeat(ask.en, {
+        maxRepeats: 3,
+        gapMs: 1100,
+        shouldContinue: function () {
+          return !self.dead && self.waveActive && self.ask === ask;
+        }
+      });
     }, 220);
     this.updateHud();
   };
@@ -3964,7 +4127,13 @@
   };
 
   Gunfight.prototype.replay = function () {
-    if (this.ask) S.speak(this.ask.en, 1.0);
+    if (!this.ask) return;
+    var self = this, ask = this.ask;
+    if (!S.startWordRepeat) { S.speak(ask.en, 1.0); return; }
+    S.startWordRepeat(ask.en, {
+      maxRepeats: 3, gapMs: 1100,
+      shouldContinue: function () { return !self.dead && self.waveActive && self.ask === ask; }
+    });
   };
 
   Gunfight.prototype.fire = function (x, y) {
@@ -4022,6 +4191,7 @@
   };
 
   Gunfight.prototype.hitCorrect = function (target, x, y) {
+    stopRepeat();
     this.thermalOn = false;
     this.hitWords.push(this.ask);
     markWord(this.ask, true, performance.now() - (this.askAt || performance.now()));
@@ -4094,6 +4264,7 @@
   };
 
   Gunfight.prototype.hitWrong = function (target) {
+    stopRepeat();
     target.miss = 1;
     this.wrongs++;
     this.combo = 0;
@@ -4124,6 +4295,7 @@
   Gunfight.prototype.finish = function () {
     if (this.dead) return;
     this.dead = true;
+    stopRepeat();
     if (this.raf) cancelAnimationFrame(this.raf);
     var btn = $('gf-reload');
     if (btn) btn.classList.remove('reloading');
@@ -5413,10 +5585,12 @@
 
   ScopeStage.prototype.destroy = function () {
     this.dead = true;
+    stopRepeat();
     if (this.raf) cancelAnimationFrame(this.raf);
   };
 
   ScopeStage.prototype.setupRound = function () {
+    stopRepeat();
     var ask = this.roundWords[this.idx];
     var isGold = this.cfg.goldRound && this.idx === this.cfg.goldRound;
     var nOpt = Math.max(2, this.cfg.options);
@@ -5492,7 +5666,17 @@
     }
 
     var self = this;
-    setTimeout(function () { if (!self.dead) S.speak(ask.en, 0.96); }, 220);
+    setTimeout(function () {
+      if (self.dead || self.currentAsk !== ask) return;
+      if (!S.startWordRepeat) { S.speak(ask.en, 0.96); return; }
+      S.startWordRepeat(ask.en, {
+        maxRepeats: 3,
+        gapMs: 1100,
+        shouldContinue: function () {
+          return !self.dead && !self.locked && self.currentAsk === ask;
+        }
+      });
+    }, 220);
   };
 
   /* 第 6 关 BOSS 立绘 + 三处弱点护盾 */
@@ -5612,6 +5796,7 @@
 
     var ask = this.roundWords[this.idx];
     if (bot.word.id === ask.id) {
+      stopRepeat();
       this.locked = true;
       bot.hit = 1;
       bot.alive = false;
@@ -5660,6 +5845,7 @@
         else self.setupRound();
       }, 1150);
     } else {
+      stopRepeat();
       this.wrong++;
       bot.miss = 1;
       markWord(ask, false);
@@ -6235,6 +6421,7 @@
           if (done) return;
           if (w.id === clue.answer) {
             done = true;
+            stopRepeat();
             btn.classList.add('right');
             markWord(w, true);
             recordSpell(w);        // 密码箱/破冰门算一次拼读核验
@@ -6318,7 +6505,14 @@
 
             S.sfx.error();
             bubble(answer, 1800);
-            S.speak(answer.en, 0.7);
+            /* 答错即报正确答案，未作答时最多复读 3 遍（密码箱/破冰门节奏 1400ms） */
+            stopRepeat();
+            if (!S.startWordRepeat) S.speak(answer.en, 0.7);
+            else S.startWordRepeat(answer.en, {
+              maxRepeats: 3,
+              gapMs: 1400,
+              shouldContinue: function () { return !done; }
+            });
             $('cipher-status').textContent = '再想想线索～听一遍正确发音';
           }
         });
@@ -6557,7 +6751,24 @@
     $('spell-modal').setAttribute('data-word', en);   // 供自动化/回归读取
     $('spell-modal').classList.add('show');
     S.enterLearn();
-    S.speakWord(word.en, { mode: 'normal' });
+
+    /* 撤离口令：先播中文引导，讲完 220ms 再接第一个英文词，绝不叠音。
+       玩家提前点字母/按钮时调 stopRepeat，中文让位给英文。 */
+    stopRepeat();
+    var alive = function () { return !!(spellGate && spellGate.word === word && !spellGate.locked); };
+    var startRep = function () {
+      if (!alive()) return;
+      if (!S.startWordRepeat) { S.speakWord(word.en, { mode: 'normal' }); return; }
+      S.startWordRepeat(word.en, {
+        maxRepeats: 3,
+        gapMs: 1400,
+        shouldContinue: alive
+      });
+    };
+    var guided = S.playGuide
+      ? S.playGuide('evac_spell', { thenDelay: 220, onEnded: startRep })
+      : false;
+    if (!guided) startRep();
   }
 
   function spellSlots() {
@@ -6566,6 +6777,7 @@
 
   function tapLetter(k) {
     if (!spellGate || spellGate.locked) return;
+    stopRepeat();                    // 玩家开始作答，复读立即停
     var key = spellGate.keys.filter(function (x) { return x.k === k; })[0];
     if (!key || key.used) return;
     if (spellGate.filled.length >= spellGate.en.length) return;
@@ -6623,6 +6835,7 @@
     }
 
     // 拼错：抖一下、慢速再念一遍、清空重拼；三次之后自动带过，绝不卡死
+    stopRepeat();
     g.locked = true;
     g.fails++;
     var card = document.querySelector('#spell-modal .sp-card');
@@ -6667,6 +6880,7 @@
 
   function closeSpellGate() {
     if (!spellGate) return;
+    stopRepeat();
     var done = spellGate.onDone;
     spellGate = null;
     $('spell-modal').classList.remove('show');
@@ -6748,7 +6962,9 @@
       document.body.classList.remove('immersive');
       finishDaily(res);
     }, { daily: true, waves: 5, noElite: true, words: words });
+    gf.holdFirst = true;
     gf.start();
+    startWithGuide('daily_airdrop', function () { if (gf) gf.releaseFirst(); });
   }
 
   function finishDaily(res) {
@@ -6838,6 +7054,8 @@
 
   /* 三段式收获页：顶部战果、中部单词、底部操作 */
   function renderEvac(opt) {
+    stopRepeat();
+    if (S.playGuide) setTimeout(function () { S.playGuide('victory'); }, 180);
     var sub = $('evac-sub');
     if (sub) sub.textContent = opt.sub || '';
     var bal = $('evac-balance');
@@ -6930,6 +7148,7 @@
   /* ================================================================ 流程 */
 
   function startLevel(index) {
+    stopRepeat();
     state.levelIndex = index;
     state.level = LEVELS[index];
     ensureLevelAssets(state.level);   // 本关背景 + 4 个单词图，缺就现拉
@@ -6956,6 +7175,7 @@
   }
 
   function runStage(name) {
+    stopRepeat();
     switch (name) {
       case 'loadout': return startLoadout();
       case 'parkour': return startParkour();
@@ -6999,6 +7219,14 @@
     bindThumbPads();
     setupFullscreen();
 
+    /* 切到后台/锁屏：立刻停掉复读与所有语音，回来不补播 */
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        stopRepeat();
+        if (S.stopVoices) S.stopVoices();
+      }
+    });
+
     $('btn-music').addEventListener('click', function () {
       var on = S.toggleMusic();
       this.classList.toggle('off', !on);
@@ -7006,19 +7234,9 @@
       toast(on ? '音乐开' : '音乐关');
     });
 
-    $('btn-replay').addEventListener('click', function () {
-      S.sfx.click();
-      var w = pk && pk.currentAsk ? pk.currentAsk : null;
-      if (w) S.speak(w.en, 1.0);
-      else S.replayLast(1.0);
-    });
+    $('btn-replay').addEventListener('click', replayAny);
 
-    $('btn-slow').addEventListener('click', function () {
-      S.sfx.click();
-      var w = pk && pk.currentAsk ? pk.currentAsk : null;
-      if (w) { S.speak(w.en, 0.72); bubble(w, 1800); }
-      else S.replayLast(0.72);
-    });
+    $('btn-slow').addEventListener('click', replayAnySlow);
 
     /* ---- 横屏左栏主按钮：进入选中战区 ---- */
     var lpGo = $('lp-go');
@@ -7073,12 +7291,18 @@
     if (spSay) spSay.addEventListener('click', function () {
       if (!spellGate) return;
       S.sfx.click();
-      S.speakWord(spellGate.word.en, { mode: 'normal' });
+      var g = spellGate, w = g.word;
+      if (!S.startWordRepeat) { S.speakWord(w.en, { mode: 'normal' }); return; }
+      S.startWordRepeat(w.en, {
+        maxRepeats: 3, gapMs: 1400,
+        shouldContinue: function () { return !!(spellGate && spellGate === g && !g.locked); }
+      });
     });
     var spSlow = $('sp-slow');
     if (spSlow) spSlow.addEventListener('click', function () {
       if (!spellGate) return;
       S.sfx.click();
+      stopRepeat();
       S.speakWord(spellGate.word.en, { mode: 'slow' });
     });
 
@@ -7219,8 +7443,16 @@
 
     $('scope-replay').addEventListener('click', function () {
       S.sfx.click();
-      if (scopeStage && scopeStage.currentAsk) {
-        S.speakWord(scopeStage.currentAsk.en, { mode: 'normal' });
+      var ask = scopeStage && scopeStage.currentAsk;
+      if (ask) {
+        stopRepeat();
+        if (!S.startWordRepeat) S.speakWord(ask.en, { mode: 'normal' });
+        else S.startWordRepeat(ask.en, {
+          maxRepeats: 3, gapMs: 1100,
+          shouldContinue: function () {
+            return !!(scopeStage && !scopeStage.dead && scopeStage.currentAsk === ask);
+          }
+        });
       }
       if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
     });
@@ -7297,6 +7529,8 @@
           if (S.playBgm) S.playBgm('lobby');   // 大厅入场即起 BGM（同曲续播）
           sp.classList.remove('active');
           sp.style.display = 'none';
+          // 进入大厅的中文欢迎语：每会话一次
+          setTimeout(function () { guideOncePlay('welcome'); }, 260);
         }, 780);
       });
     })();

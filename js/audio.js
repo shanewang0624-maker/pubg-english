@@ -21,7 +21,7 @@ window.Sound = (function () {
     return m ? m[1] : '';
   })();
   /* 单词发音包单独一套版本号：换了英式录音就升这个，不必动整页指纹 */
-  var WORD_VER = 'uk1';
+  var WORD_VER = 'uk2';
   function wordUrl(name, ext) {
     return 'assets/audio/' + name + '.' + ext + '?v=' + WORD_VER;
   }
@@ -109,9 +109,10 @@ window.Sound = (function () {
     }
     if (!unlocked) {
       unlocked = true;
-      // 静音播一下全部语音资源，让移动端放行后续播放
-      Object.keys(pool).forEach(function (k) {
-        var a = pool[k];
+      // 静音播一下已预热的语音资源，让移动端放行后续播放
+      var warm = Object.keys(wordPool).map(function (k) { return wordPool[k]; })
+        .concat(Object.keys(pool).map(function (k) { return pool[k]; }));
+      warm.forEach(function (a) {
         try {
           a.muted = true;
           var p = a.play();
@@ -353,7 +354,8 @@ window.Sound = (function () {
       curEl = el; curName = name;
       el.volume = 0;
       if (musicOn) { try { el.play(); } catch (e) {} }
-      fadeTo(el, tr.vol, 300);
+      /* 切曲时如果正在报词/讲引导，淡入目标就是闪避电平，别盖住语音 */
+      fadeTo(el, ducked ? DUCK_LEVEL : tr.vol, 300);
       if (old && old !== el) {
         fadeTo(old, 0, 300, function () { try { old.pause(); } catch (e) {} });
       }
@@ -391,12 +393,17 @@ window.Sound = (function () {
     sfxOn = musicOn;                 // 全局开关同时管 BGM 与 SFX
     if (musicOn) {
       if (curEl) {
-        try { curEl.volume = learnHold ? LEARN_BGM : bgmVolume(); curEl.play(); } catch (e) {}
+        try {
+          curEl.volume = ducked ? DUCK_LEVEL : (learnHold ? LEARN_BGM : bgmVolume());
+          curEl.play();
+        } catch (e) {}
       } else {
         startMusic();
       }
-      if (musicGain) musicGain.gain.value = learnHold ? LEARN_BGM : MUSIC_VOL;
+      if (musicGain) musicGain.gain.value = ducked ? DUCK_LEVEL : MUSIC_VOL;
     } else {
+      // 静音必须立刻掐掉中英文语音与所有复读定时器
+      stopVoices();
       if (curEl) { try { curEl.pause(); } catch (e) {} }
       stopMusic();
     }
@@ -518,22 +525,203 @@ window.Sound = (function () {
       });
       noiseBurst(0.5, 600, 4000, 0.1);
     },
-    cheer: function () { SFX.gold(); shout('Awesome!'); },
+    cheer: function () { SFX.gold(); if (!praise()) shout('Awesome!'); },
     cheer2: function () { SFX.gold(); shout('Unstoppable!'); }
   };
 
+  /* ------------------------------------------------------------------ 层 4 语音通道
+   * 中英文共用一条通道：同一时刻只有一个语音对象在响。
+   * 优先级：英文目标词 3 > 关键流程中文 2 > 鼓励中文 1
+   * 高优先级可随时顶掉低优先级；低优先级遇到正在报的词直接让路。
+   *
+   * BGM 闪避锁：任意语音开始 -> 100ms 压到 0.06；语音结束 -> 280ms 防抖，
+   * 期间若已经开始下一遍复读就保持低位，确认没有语音了再用 300ms 回升。
+   * 这样连续复读 3 遍时 BGM 是一条平稳的低线，不会忽大忽小地抽吸。 */
+
+  var PRI_WORD = 3, PRI_GUIDE = 2, PRI_PRAISE = 1;
+
+  var ZH_VER = 'zh1';
+  function zhUrl(name) { return 'assets/audio/zh/' + name + '.mp3?v=' + ZH_VER; }
+
+  var DUCK_LEVEL = 0.06, DUCK_IN_MS = 100, DUCK_HOLD_MS = 280, DUCK_OUT_MS = 300;
+
+  var activeVoice = null;    // { el, pri, tag }
+  var activeUtter = null;    // TTS 兜底
+  var activePri = 0;
+  var ducked = false, unduckTimer = null;
+
+  var zhPool = {}, zhBad = {};       // 中文引导
+  var wordPool = {}, wordBad = {};   // 本地英式发音包（uk2）
+  var pool = {};                     // 在线发音兜底（有道）
+  var lastWord = '';
+
+  function voiceDefaultBgm() { return learnHold ? LEARN_BGM : bgmVolume(); }
+
+  function duckBegin() {
+    if (!musicOn) return;
+    if (unduckTimer) { clearTimeout(unduckTimer); unduckTimer = null; }
+    ducked = true;
+    setBgmLevel(DUCK_LEVEL, DUCK_IN_MS);
+  }
+
+  function duckEnd() {
+    if (!ducked) return;
+    if (unduckTimer) clearTimeout(unduckTimer);
+    unduckTimer = setTimeout(function () {
+      unduckTimer = null;
+      /* 复读还在排队（gap 期间）就继续压着，避免 BGM 在两句之间抬头再被压下 */
+      if (repeat && repeat.timer) { duckEnd(); return; }
+      ducked = false;
+      if (musicOn) setBgmLevel(voiceDefaultBgm(), DUCK_OUT_MS);
+    }, DUCK_HOLD_MS);
+  }
+
+  function voiceBusy() { return !!(activeVoice || activeUtter); }
+  function canTake(pri) { return !voiceBusy() || pri >= activePri; }
+
+  function stopCurrentVoice() {
+    var v = activeVoice;
+    activeVoice = null;
+    activePri = 0;
+    if (v) {
+      try { v.el.onended = null; v.el.onerror = null; v.el.pause(); v.el.currentTime = 0; } catch (e) {}
+    }
+    if (activeUtter) {
+      var u = activeUtter;
+      activeUtter = null;
+      u.onend = null; u.onerror = null;
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+    duckEnd();
+  }
+
+  /* 播一个已准备好的 <audio>：严格等 ended 才回调，绝不提前截断 */
+  function startVoiceEl(el, opt) {
+    opt = opt || {};
+    var pri = opt.priority == null ? PRI_WORD : opt.priority;
+    if (!canTake(pri)) return false;
+
+    stopCurrentVoice();
+    var rec = { el: el, pri: pri, tag: opt.tag || '' };
+    activeVoice = rec;
+    activePri = pri;
+    duckBegin();
+
+    var done = false;
+    function finish(isErr) {
+      if (done) return;
+      done = true;
+      if (activeVoice === rec) { activeVoice = null; activePri = 0; }
+      try { el.onended = null; el.onerror = null; } catch (e) {}
+      duckEnd();
+      if (isErr) { if (opt.onError) opt.onError(); }
+      else if (opt.onEnded) opt.onEnded();
+    }
+
+    el.onended = function () { finish(false); };
+    el.onerror = function () { finish(true); };
+
+    try {
+      el.currentTime = 0;
+      el.playbackRate = opt.rate || 1;
+      el.volume = opt.volume == null ? 1 : opt.volume;
+      var p = el.play();
+      if (p && p.catch) p.catch(function () { finish(true); });
+    } catch (e) {
+      finish(true);
+      return false;
+    }
+    return true;
+  }
+
+  /* 浏览器 TTS 兜底：同样进通道、同样闪避 BGM、同样按 onend 收尾 */
+  function speakTTS(text, lang, rate, pitch, opt) {
+    opt = opt || {};
+    var pri = opt.priority == null ? PRI_GUIDE : opt.priority;
+    if (!musicOn || !sfxOn) return false;
+    if (!('speechSynthesis' in window)) return false;
+    if (!canTake(pri)) return false;
+
+    stopCurrentVoice();
+    try {
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      var v = (lang && lang.indexOf('en') === 0) ? pickVoice() : null;
+      if (v) u.voice = v;
+      u.lang = lang || (v ? v.lang : 'en-US');
+      u.rate = rate || 1;
+      u.pitch = pitch == null ? 1 : pitch;
+      u.volume = 1;
+      activeUtter = u;
+      activePri = pri;
+      duckBegin();
+
+      var done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        if (activeUtter === u) { activeUtter = null; activePri = 0; duckEnd(); }
+        if (opt.onEnded) opt.onEnded();
+      }
+      u.onend = finish;
+      u.onerror = finish;
+      window.speechSynthesis.speak(u);
+      return true;
+    } catch (e) {
+      activeUtter = null;
+      duckEnd();
+      return false;
+    }
+  }
+
+  /* 中文引导：assets/audio/zh/<name>.mp3
+     opt: { priority, thenDelay, onEnded }
+     关键流程（关卡开场 / 撤离口令 / 胜利）用 PRI_GUIDE，
+     局内鼓励用 PRI_PRAISE，报词时自动让路。 */
+  function playGuide(name, opt) {
+    opt = opt || {};
+    var pri = opt.priority == null ? PRI_GUIDE : opt.priority;
+    if (!musicOn || !sfxOn) return false;
+    if (!canTake(pri)) return false;
+    if (zhBad[name]) {
+      if (opt.onEnded) setTimeout(opt.onEnded, opt.thenDelay || 0);
+      return false;
+    }
+
+    var el = zhPool[name];
+    if (!el) {
+      el = new Audio();
+      el.preload = 'auto';
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      el.src = zhUrl(name);
+      zhPool[name] = el;
+    }
+
+    var ok = startVoiceEl(el, {
+      priority: pri,
+      tag: 'zh:' + name,
+      volume: 1,
+      onError: function () {
+        zhBad[name] = true;
+        if (opt.onEnded) setTimeout(opt.onEnded, opt.thenDelay || 0);
+      },
+      onEnded: function () {
+        if (opt.onEnded) setTimeout(opt.onEnded, opt.thenDelay || 0);
+      }
+    });
+    return ok;
+  }
+
   /* ------------------------------------------------------------------ 层 3 欢呼 */
 
+  /* 欢呼优先级最低：正在报目标词时绝不插嘴 */
   function shout(text) {
-    try {
-      if (!('speechSynthesis' in window)) return;
-      var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-US';
-      u.rate = 1.05;
-      u.pitch = 1.15;
-      u.volume = 0.85;
-      window.speechSynthesis.speak(u);
-    } catch (e) {}
+    speakTTS(text, 'en-US', 1.05, 1.15, { priority: PRI_PRAISE });
+  }
+
+  function praise() {
+    return playGuide('encourage', { priority: PRI_PRAISE });
   }
 
   /* ------------------------------------------------------------------ 层 4 真人发音 */
@@ -544,17 +732,32 @@ window.Sound = (function () {
 
   function preload(words) {
     (words || []).forEach(function (w) {
-      var key = (w.en || w).toLowerCase();
-      if (pool[key]) return;
+      var key = String(w.en || w).toLowerCase();
+      if (wordPool[key]) return;
       try {
         var a = new Audio();
         a.preload = 'auto';
         a.setAttribute('playsinline', '');
         a.setAttribute('webkit-playsinline', '');
-        a.src = voiceUrl(key);
-        pool[key] = a;
+        a.src = wordUrl(key, 'mp3');
+        wordPool[key] = a;
       } catch (e) {}
     });
+  }
+
+  /* 取（或建）本地发音元素；模式区分标准版 / 慢速版 */
+  function getWordEl(key, mode) {
+    var k = key + (mode === 'slow' ? '_slow' : '');
+    var el = wordPool[k];
+    if (!el) {
+      el = new Audio();
+      el.preload = 'auto';
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      el.src = wordUrl(k, 'mp3');
+      wordPool[k] = el;
+    }
+    return el;
   }
 
   /* 音色挑选：优先美式，其次英式，再次任意 en*。
@@ -616,18 +819,15 @@ window.Sound = (function () {
   function tts(text, rate) { ttsSpeak(text, rate || 0.88); }
 
   function stopVoices() {
-    Object.keys(pool).forEach(function (k) {
-      var a = pool[k];
-      try { a.pause(); a.currentTime = 0; } catch (e) {}
-    });
+    stopWordRepeat();
+    stopCurrentVoice();
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
   }
 
   /* ---------------------------------------------------------- 学习场景（单词卡）
-   * 单词卡里是「看词 + 听音 + 逐字母拼读」，字母音是 100% 满幅，
-   * 节拍再挂 28% 就变成三层叠着响，听感很吵。
-   * 所以进入卡片时把 BGM 退到 8%，退出再回到该场景的默认音量。
-   * 这是一段持续的压低，跟 duckMusic 的单次闪避区分开：learnHold 为真时，
-   * 闪避结束也只会回到 LEARN_BGM，不会爬回满音量。 */
+   * 单词卡/拼读面板里是「看词 + 听音 + 逐字母拼读」，
+   * 进入时把 BGM 常驻退到 8%，退出再回到该场景默认音量。
+   * 与语音闪避互不干扰：ducked 为真时保持 0.06，谁先结束都不会硬拉。 */
   var LEARN_BGM = 0.08;
   var learnHold = false;
 
@@ -643,196 +843,159 @@ window.Sound = (function () {
   function enterLearn() {
     learnHold = true;
     if (!musicOn) return;
-    if (duckTimer) { clearTimeout(duckTimer); duckTimer = null; }
-    setBgmLevel(LEARN_BGM, 180);
+    if (!ducked) setBgmLevel(LEARN_BGM, 180);
   }
 
   function exitLearn() {
     if (!learnHold) return;
     learnHold = false;
     if (!musicOn) return;
-    setBgmLevel(bgmVolume(), 420);
+    if (!ducked) setBgmLevel(bgmVolume(), 420);
   }
 
-  /* 说单词：1.0 常速 / 0.72 慢速 */
-  /* 音量闪避：报单词的瞬间把 BGM 压到 10%，读完平滑回到 30%。
-     BGM 是 HTMLAudio 之外的独立链路，所以按词长估时长手动恢复。 */
-  var duckTimer = null;
-
-  function duckMusic(ms) {
-    if (!musicOn) return;
-    var hold = Math.max(600, ms || 1000);
-
-    // 文件 BGM：120ms 压到 0.07，读完 280ms 回到该场景默认音量
-    if (curEl) {
-      fadeTo(curEl, MUSIC_DUCK, 120);
-      if (duckTimer) clearTimeout(duckTimer);
-      duckTimer = setTimeout(function () {
-        if (musicOn && curEl) fadeTo(curEl, learnHold ? LEARN_BGM : bgmVolume(), 420);
-      }, hold);
-      return;
-    }
-
-    if (!ctx || !musicGain) return;
-    var t = ctx.currentTime;
-    musicGain.gain.cancelScheduledValues(t);
-    musicGain.gain.setValueAtTime(musicGain.gain.value, t);
-    musicGain.gain.linearRampToValueAtTime(MUSIC_DUCK, t + 0.12);
-    if (duckTimer) clearTimeout(duckTimer);
-    duckTimer = setTimeout(function () {
-      if (!ctx || !musicGain) return;
-      var t2 = ctx.currentTime;
-      musicGain.gain.cancelScheduledValues(t2);
-      musicGain.gain.setValueAtTime(musicGain.gain.value, t2);
-      musicGain.gain.linearRampToValueAtTime(learnHold ? LEARN_BGM : MUSIC_VOL, t2 + 0.42);
-    }, hold);
-  }
-
-
-  /* 本地发音包：assets/audio/<word>.mp3 -> .wav -> .ogg。
-     有就用，没有再走在线/合成音。结果缓存在 localCache，避免反复 404。 */
-  var localCache = {};
-
-  function playLocal(word, rate, onFail, onPlay, suffix) {
-    var key2 = word + (suffix || '');
-    var cached = localCache[key2];
-    if (cached === false) { onFail(); return; }
-
-    if (cached && cached.play) {
-      try {
-        cached.currentTime = 0;
-        cached.playbackRate = rate;
-        var pr = cached.play();
-        if (pr && pr.catch) pr.catch(onFail);
-        if (onPlay) onPlay(cached);
-      } catch (e) { onFail(); }
-      return;
-    }
-
-    var exts = ['mp3', 'wav', 'ogg'], i = 0;
-
-    (function next() {
-      if (i >= exts.length) { localCache[key2] = false; onFail(); return; }
-      var a = new Audio();
-      a.preload = 'auto';
-      a.src = wordUrl(key2, exts[i++]);
-
-      var ok = function () {
-        a.removeEventListener('error', bad);
-        localCache[key2] = a;
-        try {
-          a.playbackRate = rate;
-          var p = a.play();
-          if (p && p.catch) p.catch(onFail);
-          if (onPlay) onPlay(a);
-        } catch (e) { onFail(); }
-      };
-
-      var bad = function () {
-        a.removeEventListener('canplaythrough', ok);
-        next();
-      };
-
-      a.addEventListener('canplaythrough', ok, { once: true });
-      a.addEventListener('error', bad, { once: true });
-    })();
-  }
-
-  /* 统一发音入口
+  /* ---------------------------------------------------------- 统一发音入口
      opts.mode: 'normal' | 'slow'
-     链路：本地音频 -> 在线发音 -> 浏览器合成音（带美式音色筛选） */
+     链路：本地英式发音包(uk2) -> 在线发音 -> 浏览器合成音
+     返回 false 表示当前被静音或让路给更重要的语音。 */
   function speakWord(word, opts) {
     opts = opts || {};
     var key = String(word || '').toLowerCase();
-    if (!key) return;
-
-    var mode = opts.mode === 'slow' ? 'slow' : 'normal';
-    var ttsRate = mode === 'slow' ? 0.68 : 0.88;
-    var audioRate = mode === 'slow' ? 0.72 : 1.0;
-
+    if (!key) return false;
     lastWord = key;
 
-    /* 压多久不能按字母数估：本地发音包是 1.5~1.8 秒（末尾带自然收音），
-       估短了 BGM 会在单词念到一半时爬回来 —— 那正是「听不清」的主因。
-       这里等拿到元素后用它的真实时长来定时，拿不到再退回保守值。 */
-    function holdDuckFor(el, rate) {
-      var d = 0;
-      if (el && isFinite(el.duration) && el.duration > 0) d = el.duration / (rate || 1);
-      duckMusic(d > 0 ? d * 1000 + 300 : 1700);
+    var mode = opts.mode === 'slow' ? 'slow' : 'normal';
+    var pri = opts.priority == null ? PRI_WORD : opts.priority;
+    if (!musicOn || !sfxOn) return false;
+    if (!canTake(pri)) return false;
+
+    var done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      if (opts.onEnded) opts.onEnded();
     }
-    duckMusic((580 + key.length * 120) * (mode === 'slow' ? 1.6 : 1));
 
-    // 防重叠：先掐掉上一条
-    stopVoices();
-    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
-
-    var onLocal = function (el) {
-      holdDuckFor(el, el && el.playbackRate ? el.playbackRate : audioRate);
-    };
-
-    var fallbackVoice = function () {
+    var onlineFallback = function (rate) {
       var a = pool[key];
       if (!a) {
-        var n = new Audio();
-        n.preload = 'auto';
-        n.setAttribute('playsinline', '');
-        n.src = voiceUrl(key);
-        pool[key] = n;
-        a = n;
+        a = new Audio();
+        a.preload = 'auto';
+        a.setAttribute('playsinline', '');
+        a.src = voiceUrl(key);
+        pool[key] = a;
       }
-      try {
-        a.muted = false;
-        a.currentTime = 0;
-        a.playbackRate = audioRate;
-        var p = a.play();
-        if (p && p.catch) p.catch(function () { ttsSpeak(key, ttsRate); });
-        holdDuckFor(a, audioRate);
-      } catch (e) {
-        ttsSpeak(key, ttsRate);
-      }
+      startVoiceEl(a, {
+        priority: pri, rate: rate, tag: 'word:online',
+        onEnded: finish,
+        onError: function () {
+          speakTTS(key, 'en-GB', mode === 'slow' ? 0.62 : 0.86, 1.12,
+                   { priority: pri, onEnded: finish });
+        }
+      });
     };
 
-    if (mode === 'slow') {
-      // 慢速包是原生 -25% 语速录的，直接 1.0 倍速播放，避免浏览器变速失真
-      playLocal(key, 1.0, function () {
-        // 没有 _slow 文件就退回标准版，用 0.72 倍速播放
-        playLocal(key, 0.72, fallbackVoice, onLocal);
-      }, onLocal, '_slow');
-    } else {
-      playLocal(key, 1.0, fallbackVoice, onLocal);
+    var k = key + (mode === 'slow' ? '_slow' : '');
+    if (wordBad[k]) {
+      if (mode === 'slow' && !wordBad[key]) {
+        return speakWord(key, {
+          mode: 'normal', rate: 0.72, priority: pri, onEnded: opts.onEnded
+        });
+      }
+      onlineFallback(mode === 'slow' ? 0.72 : 1);
+      return true;
     }
+
+    startVoiceEl(getWordEl(key, mode), {
+      priority: pri,
+      rate: opts.rate || 1,          // 慢速包是原生录的，1.0 播放避免变速失真
+      tag: 'word',
+      onEnded: finish,
+      onError: function () {
+        wordBad[k] = true;
+        if (mode === 'slow' && !wordBad[key]) {
+          speakWord(key, {
+            mode: 'normal', rate: 0.72, priority: pri, onEnded: opts.onEnded
+          });
+          return;
+        }
+        onlineFallback(mode === 'slow' ? 0.72 : 1);
+      }
+    });
+    return true;
+  }
+
+  /* ---------------------------------------------------------- 未作答自动复读
+   * startWordRepeat(word, { maxRepeats, gapMs, shouldContinue })
+   * 严格等上一遍 ended 之后再倒计时 gapMs，绝不截断前一遍。
+   * 任何作答/切页都要调 stopWordRepeat()，token 一升，旧的定时器全作废。 */
+  var repeat = null, repeatToken = 0;
+
+  function stopWordRepeat() {
+    repeatToken++;
+    if (repeat && repeat.timer) { clearTimeout(repeat.timer); repeat.timer = null; }
+    repeat = null;
+  }
+
+  function startWordRepeat(word, opt) {
+    opt = opt || {};
+    var key = String(word && word.en ? word.en : word || '').toLowerCase();
+    if (!key) return false;
+    stopWordRepeat();
+
+    var token = repeatToken;
+    var st = repeat = {
+      word: key, token: token, count: 0,
+      max: opt.maxRepeats == null ? 3 : opt.maxRepeats,
+      gap: opt.gapMs == null ? 750 : opt.gapMs,
+      timer: null
+    };
+
+    function alive() {
+      return repeat === st && st.token === token &&
+             (!opt.shouldContinue || opt.shouldContinue());
+    }
+
+    function step() {
+      if (!alive()) return;
+      st.timer = null;
+      if (st.count >= st.max) { stopWordRepeat(); return; }
+      st.count++;
+      var spoken = speakWord(key, {
+        mode: 'normal',
+        priority: PRI_WORD,
+        onEnded: function () {
+          if (!alive()) return;
+          if (st.count >= st.max) { stopWordRepeat(); return; }
+          if (st.timer) clearTimeout(st.timer);
+          st.timer = setTimeout(step, st.gap);
+        }
+      });
+      if (!spoken) stopWordRepeat();
+    }
+
+    step();
+    return true;
   }
 
   /* 旧签名兼容：把 rate 映射成档位，避免逐个改调用点 */
   function speak(word, rate) {
     var mode = (rate && rate <= 0.75) ? 'slow' : 'normal';
-    speakWord(word, { mode: mode });
+    return speakWord(word, { mode: mode });
   }
 
   function replayLast(rate) {
     if (lastWord) speak(lastWord, rate);
   }
 
-  /* 单个字母的清晰提示音：优先后天语音，失败回退音调 */
+  /* 单个字母的清晰提示音：优先合成语音，失败回退音调。
+     逐字母拼读时也要压住 BGM，一个长词要念四五声。 */
   function letter(ch) {
     var c = String(ch || '').toLowerCase();
     if (!c) return;
-    // 逐字母拼读时 BGM 也要退下去：一个长词要念四五个字母，
-    // 不压的话节拍会全程贴着字母音跑。
-    duckMusic(520);
-    try {
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        var u = new SpeechSynthesisUtterance(c);
-        u.lang = 'en-US';
-        u.rate = 0.85;
-        u.pitch = 1;
-        window.speechSynthesis.speak(u);
-        tone(700, 0.05, 'sine', 0.035, 900);
-        return;
-      }
-    } catch (e) {}
-    tone(700, 0.07, 'sine', 0.06, 940);
+    tone(700, 0.05, 'sine', 0.035, 900);
+    if (!speakTTS(c, 'en-GB', 0.85, 1.05, { priority: PRI_WORD })) {
+      tone(700, 0.07, 'sine', 0.06, 940);
+    }
   }
 
   /* ------------------------------------------------------------------ 微信解锁挂载 */
@@ -948,6 +1111,26 @@ window.Sound = (function () {
     enterLearn: enterLearn,
     exitLearn: exitLearn,
     isLearning: function () { return learnHold; },
+    /* 中文引导 / 复读调度 / 语音通道状态 */
+    playGuide: playGuide,
+    startWordRepeat: startWordRepeat,
+    stopWordRepeat: stopWordRepeat,
+    isVoiceBusy: voiceBusy,
+    isWordSpeaking: function () {
+      return !!(activeVoice && /^word/.test(activeVoice.tag));
+    },
+    voiceInfo: function () {
+      return {
+        busy: voiceBusy(),
+        tag: activeVoice ? activeVoice.tag : (activeUtter ? 'tts' : ''),
+        pri: activePri,
+        ducked: ducked,
+        level: curEl ? +curEl.volume.toFixed(3)
+          : (musicGain ? +musicGain.gain.value.toFixed(3) : null),
+        repeat: repeat ? { word: repeat.word, count: repeat.count, max: repeat.max,
+                           pending: !!repeat.timer } : null
+      };
+    },
     playBgm: playBgm,
     playSfx: playSfx,
     bgmName: function () { return curName; },
