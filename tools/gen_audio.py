@@ -707,10 +707,107 @@ def write_mp3(name, x, bitrate="96k"):
     return out, os.path.getsize(out)
 
 
+def techno():
+    """硬派 techno（首屏）：150bpm，四踩底鼓 + 反拍开镲 + 滚动失真贝斯，
+    没有长旋律，靠律动和音色推着走。工业鼓点 + 上扬噪声做段落。"""
+    bpm, reps, bars = 150, 3, 8
+    step = 60.0 / bpm / 4.0
+    bar = step * 16.0
+    total = bar * bars * reps
+    m = Mix(total, stereo=True)
+    mb = Mix(total, stereo=True)     # 贝斯 + rumble 单独总线，上侧链
+    kick_times = []
+
+    # 调性：D 小调，四小节动一次根音（D D F C / D D Bb C）
+    ROOTS = (73.42, 73.42, 87.31, 65.41, 73.42, 73.42, 58.27, 65.41)
+
+    HEY = [vocal_hey(146.83, 0.52, 5, seed=s) for s in (7, 13)]
+    HEY_HI = vocal_hey(220.0, 0.42, 4, seed=21)
+
+    for r in range(reps):
+        for b in range(bars):
+            t0 = (r * bars + b) * bar
+            root = ROOTS[b]
+            full = (b % 8) >= 4        # 后半段加满：stab、金属点、加倍镲
+
+            # ---- 四踩底鼓（失真，techno 的心脏）
+            for s in (0, 4, 8, 12):
+                m.add(drive(kick(150.0, 42.0, 0.34, 8.5), 1.5, 0.88), t0 + s * step, 0.0, 1.0)
+                kick_times.append(t0 + s * step)
+
+            # ---- 反拍开镲：techno 最有辨识度的那一下
+            for s in (2, 6, 10, 14):
+                m.add(hat(0.30), t0 + s * step, 0.22, 0.32 if full else 0.27)
+            # 16 分闭镲铺底
+            for s in range(16):
+                if s % 4 == 2:
+                    continue
+                m.add(hat(0.05), t0 + s * step, -0.24, 0.085)
+            # 高频 ride：给 techno 一点“嘶”，避免整首变闷
+            for s in (1, 5, 9, 13):
+                m.add(hat(0.12), t0 + s * step, 0.26, 0.065)
+
+            # ---- 拍手在 2、4 拍
+            for s in (4, 12):
+                m.add(clap(), t0 + s * step, -0.12, 0.40)
+                m.add(snare(0.16), t0 + s * step, 0.10, 0.26)
+
+            # ---- 滚动贝斯：16 分不断，重音落在反拍
+            for s in range(16):
+                if s % 4 == 0:
+                    continue                      # 让底鼓独占正拍
+                f = root * (2.0 if s % 4 == 3 else 1.0)
+                g = 0.40 if s % 4 == 2 else 0.30
+                mb.add(drive(bass_note(f, step * 0.92, 2.0), 3.0, 0.8),
+                       t0 + s * step, -0.06, g)
+            # rumble：低频噪声铺底，techno 的“地动感”
+            mb.add(bp(rng.standard_normal(ns(bar)), 0.0, 105.0, 3) * 0.5,
+                   t0, 0.0, 0.34)
+
+            # ---- 和弦 stab：短促、带一点回声，只在后半段出现
+            if full:
+                for s in (3, 7, 11, 15):
+                    st = np.zeros(ns(step * 1.5))
+                    for f in (root * 4, root * 4 * 1.19, root * 4 * 1.5):
+                        sig = _harm(f, step * 1.2, "saw", 8, 1.5) * perc(step * 1.2, 0.002, 14.0)
+                        st[: len(sig)] += sig[: len(st)]
+                    st = drive(st * 0.5, 2.6, 0.8)
+                    m.add(st, t0 + s * step, 0.16, 0.20)
+                    m.add(st * 2.0, t0 + s * step, -0.28, 0.07)   # 高八度亮层
+                    m.add(st, t0 + s * step + step * 0.75, -0.24, 0.08)   # slap-back 回声
+
+            # ---- 工业金属点 + 段落镲 / 上扬
+            if full and b % 2 == 1:
+                m.add(metal_hit(165.0), t0 + 14 * step, 0.30, 0.22)
+            if b in (0, 4):
+                m.add(crash(), t0, 0.0, 0.34)
+                m.add(sub_note(73.42, 1.6), t0, 0.0, 0.5)
+            if b in (3, 7):
+                m.add(riser(bar * 0.98), t0, 0.0, 0.26)
+
+            # ---- 喊麦：段起手 + pickup
+            if b == 0:
+                m.add(HEY[(r + b) % 2], t0, 0.0, 0.52)
+            elif b == 4:
+                m.add(HEY_HI, t0, 0.0, 0.40)
+            elif b in (3, 7):
+                m.add(HEY[(r + b) % 2], t0 + 12 * step, -0.1, 0.38)
+
+    # 贝斯 + rumble 过侧链：底鼓一响就压下去，律动感全靠这个
+    env = pump_env(total, kick_times, depth=0.72, rec=0.15)
+    if len(env) < m.n:
+        env = np.concatenate([env, np.ones(m.n - len(env))])
+    m.buf += mb.buf[:, : m.n] * env[: m.n][None, :]
+
+    # 母线轻失真 + 轻微压缩感
+    m.buf = drive(m.buf, 1.3, 1.0) * 0.80
+    return m.out(total), total
+
+
 def main():
     jobs = []
-    for kind, rms in (("lobby", 0.185), ("run", 0.190), ("boss", 0.198)):
-        sig, total = music(kind)
+    for kind, rms in (("lobby", 0.192), ("run", 0.190), ("boss", 0.198)):
+        sig, total = techno() if kind == "lobby" else music(kind)
         jobs.append((kind, softclip(norm(sig, rms, ceiling=2.0))))
         print("  render %-9s %6.2fs" % (kind, total))
 
