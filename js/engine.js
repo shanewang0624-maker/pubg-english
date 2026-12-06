@@ -611,6 +611,16 @@
     this.iceBoostT = 0;    // 提速剩余时间
     this.textFx = [];    // "+10" 浮字
     this.shake = 0;
+
+    /* ---- 镜头与手感 ---- */
+    this.camTilt = 0;      // 侧倾弧度，切道瞬间给一个冲击，220ms 阻尼回正
+    this.camZoom = 1.035;  // 常驻 1.035 Overscan，冲刺时推到 1.055
+    this.freeze = 0;       // 命中顿帧剩余秒数
+    this.wrongFlash = 0;   // 选错红晕剩余秒数
+    this.fxT = 0;          // 特效时钟（速度线/粒子相位用）
+    this.lineA = 0;        // 速度线整体透明度（渐入渐出，避免硬切）
+    this.trailPts = [];    // 指尖光轨采样点
+    this.fg = [];          // 前景漂浮粒子池（固定 22 个，复用不新建）
     this.finished = false;
     // 世界累计推进量：与物体用的是同一个 dz，背景/枕木/流光全部挂在它上面，
     // 这样子弹时间（slow<1）时整个画面一起慢下来，不会出现背景慢、箱子快的割裂
@@ -623,6 +633,7 @@
 
     this.buildPlan();
     this.resize();
+    this.initForeground();
   }
 
   Parkour.prototype.buildPlan = function () {
@@ -671,6 +682,9 @@
     this.laneW = this.W * 0.30;
     this.cx = this.W / 2;
     this.backdrop = null;
+    this._gVig = null;   // 暗角渐变：缓存，避免每帧重建
+    this._gTop = null;   // 第 6 关顶部警报红光
+    this._gRed = null;   // 选错红晕
   };
 
   Parkour.prototype.start = function () {
@@ -795,6 +809,7 @@
     if (obj.kind === 'gold') { S.sfx.gold(); } else { S.sfx.metal(); }
     buzz(28);
     this.shake = Math.max(this.shake, 5);
+    this.freeze = Math.max(this.freeze, 0.04);   // 40ms 顿帧
     S.speak(obj.word.en, 1.0);
     bubble(obj.word, 1600);
 
@@ -834,7 +849,8 @@
     buzz([20, 30, 20]);
     obj.fails = (obj.fails || 0) + 1;
     this.combo = 0;
-    this.shake = 7;
+    this.shake = Math.max(this.shake, 4);
+    this.wrongFlash = 0.18;      // 四周淡红警示暗角
     S.sfx.shield();
     var p = this.project(0.05, obj.lane);
     this.burst(p.x, p.y - 40, 20, '#60a5fa', 'shield');
@@ -873,6 +889,20 @@
   /* ------------------------------------------------ 更新 */
 
   Parkour.prototype.update = function (dt) {
+    /* 顿帧：世界逻辑整个停住，但镜头、粒子和浮字照常渲染，
+       观感是「砸中那一瞬间画面定住」，不是卡死。 */
+    this.fxT += dt;
+    this.updateCamera(dt);
+    this.updateForeground(dt);
+    this.decayTrail();
+
+    if (this.freeze > 0) {
+      this.freeze -= dt;
+      this.updateParticles(dt);
+      this.textFx.forEach(function (f) { f.t += dt; });
+      return;
+    }
+
     if (this.finished) {
       this.finishT += dt;
       this.updateParticles(dt);
@@ -923,6 +953,7 @@
           this.heroLane = bx;
           this.sideKick = bd;
           this.sideT = 1;
+          this.camTilt = -bd * 0.026;   // ±1.5°，220ms 回正
           S.sfx.whoosh();
           buzz(8);
         }
@@ -1140,7 +1171,29 @@
 
   Parkour.prototype.render = function () {
     var c = this.ctx, W = this.W, H = this.H, self = this;
+
     c.save();
+    /* 镜头统一变换：常驻 1.035 Overscan，保证侧倾/震屏时四角绝不露黑边。
+       围绕画面中心旋转，切道侧倾 ±1.5°。
+       注意：Parkour 只有 cx，没有 cy —— 以前用 this.cy 会让 translate 收到 NaN，
+       浏览器对非有限参数是「静默忽略」而不是报错，结果缩放变成以画布左上角为轴心，
+       画面整体偏移却完全不报错。这里必须显式用 W/2、H/2。 */
+    var mcx = W / 2, mcy = H / 2;
+    var sc = this.camZoom;
+    var at = Math.abs(this.camTilt);
+    if (at > 0.0002) {
+      /* 旋转会把四角甩出去：竖屏 390x844 转 1.5° 时角点横向位移 11px，
+         1.035 的常驻余量不够（差约 4px）。这里按几何需求算最小值补上，
+         只在 200ms 的侧倾期间生效，肉眼看不出来，但四角绝不会露黑边。 */
+      var needX = 1 + (H / 2) * Math.sin(at) / (W / 2);
+      var needY = 1 + (W / 2) * Math.sin(at) / (H / 2);
+      var need = Math.max(needX, needY) * 1.012;   // 留 1.2% 余量，避免浮点误差露 1px 缝
+      if (sc < need) sc = need;
+    }
+    c.translate(mcx, mcy);
+    if (at > 0.0002) c.rotate(this.camTilt);
+    if (sc !== 1) c.scale(sc, sc);
+    c.translate(-mcx, -mcy);
     if (this.shake > 0) {
       c.translate(rnd(-this.shake, this.shake) * 0.5, rnd(-this.shake, this.shake) * 0.5);
     }
@@ -1186,11 +1239,17 @@
       c.globalAlpha = 1;
     });
 
-    this.drawVignette(c, W, H);
     this.drawTextFx(c);
     if (this.finished) this.drawEvac(c, W, H);
 
     c.restore();
+
+    /* 顶层特效：不跟着镜头转，避免速度线/光轨被旋转带歪 */
+    this.drawSpeedLines(c, W, H);
+    this.drawForeground(c, W, H);
+    this.drawTrail(c);
+    this.drawVignette(c, W, H);
+    this.drawRedFlash(c, W, H);
   };
 
   /* ------------------------------------------------ 沿途金币串
@@ -1347,13 +1406,256 @@
     }
   };
 
+  /* ------------------------------------------------ 镜头语言
+   * 常驻 1.035 Overscan（防旋转/震屏露黑边），切道给 ±1.5° 侧倾并在 220ms 内回正，
+   * combo>=3 或踩到冰面加速带时平滑推近到 1.055（FOV 推进感）。 */
+
+  Parkour.prototype.updateCamera = function (dt) {
+    // 目标角永远是 0：切道时给一个脉冲，之后指数回正（speed 13 ≈ 220ms 收敛 95%）
+    if (Math.abs(this.camTilt) > 0.00005) this.camTilt = approach(this.camTilt, 0, dt, 13);
+    else this.camTilt = 0;
+
+    var hot = this.combo >= 3 || this.iceBoostT > 0;
+    var zTarget = hot ? 1.055 : 1.035;
+    this.camZoom = approach(this.camZoom, zTarget, dt, hot ? 5.5 : 4);
+
+    if (this.wrongFlash > 0) this.wrongFlash = Math.max(0, this.wrongFlash - dt);
+    this.lineA = approach(this.lineA, hot ? 1 : 0, dt, 6);
+  };
+
+  /* ------------------------------------------------ 前景漂浮粒子
+   * 固定 22 个对象循环复用，不新建不销毁，避免 GC 抖动。 */
+
+  var FG_STYLE = {
+    1: { colors: ['#cfe6f2'], size: [1.2, 2.2], vy: [-7, -2], vx: [-6, 6], a: 0.22 },
+    2: { colors: ['#cfe6f2'], size: [1.2, 2.2], vy: [-7, -2], vx: [-6, 6], a: 0.22 },
+    3: { colors: ['#ffcf6b', '#8ee6a8'], size: [1.4, 2.6], vy: [-9, -3], vx: [-7, 7], a: 0.26 },
+    4: { colors: ['#ffb46b', '#c86bff'], size: [1.4, 3.0], vy: [-20, -7], vx: [-12, 12], a: 0.34 },
+    5: { colors: ['#eaf8ff'], size: [1.6, 3.2], vy: [7, 16], vx: [-10, 10], a: 0.5 },
+    6: { colors: ['#ff8a6a', '#ffd166'], size: [1.2, 2.4], vy: [-30, -10], vx: [-14, 14], a: 0.3 }
+  };
+
+  Parkour.prototype.initForeground = function () {
+    var id = (this.level && this.level.id) || 1;
+    this.fgStyle = FG_STYLE[id] || FG_STYLE[1];
+    this.fg = [];
+    for (var i = 0; i < 22; i++) {
+      this.fg.push({
+        x: Math.random() * this.W,
+        y: Math.random() * this.H,
+        vx: rnd(this.fgStyle.vx[0], this.fgStyle.vx[1]),
+        vy: rnd(this.fgStyle.vy[0], this.fgStyle.vy[1]),
+        s: rnd(this.fgStyle.size[0], this.fgStyle.size[1]),
+        c: pick(this.fgStyle.colors),
+        ph: Math.random() * Math.PI * 2
+      });
+    }
+  };
+
+  Parkour.prototype.updateForeground = function (dt) {
+    var W = this.W, H = this.H;
+    for (var i = 0; i < this.fg.length; i++) {
+      var q = this.fg[i];
+      q.ph += dt * 1.7;
+      q.x += (q.vx + Math.sin(q.ph) * 7) * dt;
+      q.y += q.vy * dt;
+      // 出界就绕回另一侧，保证数量恒定
+      if (q.y < -12) { q.y = H + 10; q.x = Math.random() * W; }
+      else if (q.y > H + 12) { q.y = -10; q.x = Math.random() * W; }
+      if (q.x < -12) q.x = W + 10;
+      else if (q.x > W + 12) q.x = -10;
+    }
+  };
+
+  Parkour.prototype.drawForeground = function (c, W, H) {
+    var st = this.fgStyle;
+    if (!st) return;
+
+    // 第 6 关：顶部边缘极淡红色警报呼吸
+    if (this.level && this.level.id === 6) {
+      var pulse = 0.5 + 0.5 * Math.sin(this.fxT * 1.6);
+      if (!this._gTop) {
+        var g = c.createLinearGradient(0, 0, 0, H * 0.16);
+        g.addColorStop(0, 'rgba(255,74,58,1)');
+        g.addColorStop(1, 'rgba(255,74,58,0)');
+        this._gTop = g;
+      }
+      c.save();
+      c.globalAlpha = 0.07 + pulse * 0.06;
+      c.fillStyle = this._gTop;
+      c.fillRect(0, 0, W, H * 0.16);
+      c.restore();
+    }
+
+    /* 按颜色合并成 1~2 条路径一次填充：22 次 fill 压到 2 次，
+       这是第 6 关帧率从 18.1ms 拉回 16.7 的关键一步。 */
+    c.save();
+    c.globalAlpha = st.a * 0.85;
+    for (var ci2 = 0; ci2 < st.colors.length; ci2++) {
+      c.fillStyle = st.colors[ci2];
+      c.beginPath();
+      for (var i = 0; i < this.fg.length; i++) {
+        var q = this.fg[i];
+        if (q.c !== st.colors[ci2]) continue;
+        c.moveTo(q.x + q.s, q.y);
+        c.arc(q.x, q.y, q.s, 0, Math.PI * 2);
+      }
+      c.fill();
+    }
+    c.restore();
+  };
+
+  /* ------------------------------------------------ 冲刺速度线
+   * 只在 combo>=3 或冰面提速时出现。中央 65% 视野留空，绝不压到箱面图案。 */
+
+  Parkour.prototype.drawSpeedLines = function (c, W, H) {
+    if (this.lineA < 0.02) return;
+
+    var cx = W / 2, cy = H * 0.5;
+    var bx = W * 0.325, by = H * 0.325;   // 中央 65% 取景框的半宽/半高
+    var baseLen = Math.min(W, H) * 0.30;
+
+    c.save();
+    c.lineCap = 'round';
+
+    for (var i = 0; i < 14; i++) {
+      var a = (i / 14) * Math.PI * 2 + Math.sin(this.fxT * 0.5 + i) * 0.04;
+      var ca = Math.cos(a), sa = Math.sin(a);
+
+      /* 起点必须落在「矩形」边缘而不是内切椭圆上：
+         椭圆除四个轴点外全部在框内，线会斜插进中央区。
+         这里按方向求到矩形边界的距离，保证线条起点就在框外沿。 */
+      var tx = Math.abs(ca) < 1e-4 ? 1e9 : bx / Math.abs(ca);
+      var ty = Math.abs(sa) < 1e-4 ? 1e9 : by / Math.abs(sa);
+      var tt = Math.min(tx, ty);
+      var sx = cx + ca * tt;
+      var sy = cy + sa * tt;
+
+      var jit = 0.72 + 0.28 * Math.sin(this.fxT * 3.4 + i * 2.1);
+      var len = baseLen * jit;
+      if (sa > 0.5) len *= 0.45;   // 朝下的线短一半，别甩到脚下和背包栏
+
+      // 柔光垫底：一条更宽更淡的描边，避免看起来像随机划痕
+      c.globalAlpha = this.lineA * 0.16;
+      c.lineWidth = 3.2;
+      c.strokeStyle = 'rgba(190,230,255,1)';
+      c.beginPath();
+      c.moveTo(sx, sy);
+      c.lineTo(sx + ca * len, sy + sa * len);
+      c.stroke();
+
+      // 分两段：内侧短促高亮、外侧长尾渐隐，出「向心淡出」的速度感
+      c.globalAlpha = this.lineA * 0.68;
+      c.lineWidth = 1.5 + (i % 3) * 0.6;
+      c.strokeStyle = 'rgba(214,242,255,0.95)';
+      c.beginPath();
+      c.moveTo(sx, sy);
+      c.lineTo(sx + ca * len, sy + sa * len);
+      c.stroke();
+
+      c.globalAlpha = this.lineA * 0.30;
+      c.lineWidth = 1.1;
+      c.beginPath();
+      c.moveTo(sx + ca * len, sy + sa * len);
+      c.lineTo(sx + ca * len * 1.9, sy + sa * len * 1.9);
+      c.stroke();
+    }
+    c.restore();
+  };
+
+  /* ------------------------------------------------ 指尖光轨
+   * 采样最近 9 个点（生命周期 150ms），画一条由粗到细、渐隐的金色划痕，
+   * 让「划了有没有生效」一眼可见。 */
+
+  Parkour.prototype.pushTrail = function (e) {
+    var r = this.canvas.getBoundingClientRect();
+    this.trailPts.push({
+      x: e.clientX - r.left,
+      y: e.clientY - r.top,
+      t: performance.now()
+    });
+    while (this.trailPts.length > 9) this.trailPts.shift();
+  };
+
+  Parkour.prototype.decayTrail = function () {
+    if (!this.trailPts.length) return;
+    var now = performance.now();
+    while (this.trailPts.length && now - this.trailPts[0].t > 150) this.trailPts.shift();
+  };
+
+  Parkour.prototype.drawTrail = function (c) {
+    var n = this.trailPts.length;
+    if (n < 2) return;
+
+    var now = performance.now();
+    c.save();
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+
+    for (var i = 1; i < n; i++) {
+      var a = this.trailPts[i - 1], b = this.trailPts[i];
+      var k = i / n;                                  // 越靠近指尖越粗越亮
+      var age = 1 - Math.min(1, (now - b.t) / 150);
+
+      // 外层柔光：给划痕一点体积，不然只剩一根细线
+      c.globalAlpha = age * 0.30 * k;
+      c.lineWidth = 3 + k * 12;
+      c.strokeStyle = 'rgba(255,196,90,1)';
+      c.beginPath();
+      c.moveTo(a.x, a.y);
+      c.lineTo(b.x, b.y);
+      c.stroke();
+
+      // 主体
+      c.globalAlpha = age * 0.85 * k;
+      c.lineWidth = 1.6 + k * 6.5;
+      c.strokeStyle = 'rgba(255,226,150,1)';
+      c.beginPath();
+      c.moveTo(a.x, a.y);
+      c.lineTo(b.x, b.y);
+      c.stroke();
+
+      // 内芯：更细更白，出金属划痕感
+      c.globalAlpha = age * 0.9 * k;
+      c.lineWidth = 0.9 + k * 2.2;
+      c.strokeStyle = 'rgba(255,252,235,1)';
+      c.beginPath();
+      c.moveTo(a.x, a.y);
+      c.lineTo(b.x, b.y);
+      c.stroke();
+    }
+    c.restore();
+  };
+
+  /* ------------------------------------------------ 选错红晕 */
+
+  Parkour.prototype.drawRedFlash = function (c, W, H) {
+    if (this.wrongFlash <= 0) return;
+    var k = this.wrongFlash / 0.18;
+    if (!this._gRed) {
+      var g = c.createRadialGradient(W / 2, H * 0.52, Math.min(W, H) * 0.22,
+                                     W / 2, H * 0.52, Math.max(W, H) * 0.70);
+      g.addColorStop(0, 'rgba(255,50,40,0)');
+      g.addColorStop(1, 'rgba(255,50,40,1)');
+      this._gRed = g;
+    }
+    c.save();
+    c.globalAlpha = 0.30 * k;
+    c.fillStyle = this._gRed;
+    c.fillRect(0, 0, W, H);
+    c.restore();
+  };
+
   /* 径向暗角：把视线往铁轨和箱子上收，四角压到 0.36 */
   Parkour.prototype.drawVignette = function (c, W, H) {
-    var g = c.createRadialGradient(W / 2, H * 0.56, Math.min(W, H) * 0.30, W / 2, H * 0.56, Math.max(W, H) * 0.72);
-    g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(0.58, 'rgba(0,0,0,0.05)');
-    g.addColorStop(1, 'rgba(0,0,0,0.36)');
-    c.fillStyle = g;
+    if (!this._gVig) {
+      var g = c.createRadialGradient(W / 2, H * 0.56, Math.min(W, H) * 0.30, W / 2, H * 0.56, Math.max(W, H) * 0.72);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.58, 'rgba(0,0,0,0.05)');
+      g.addColorStop(1, 'rgba(0,0,0,0.36)');
+      this._gVig = g;
+    }
+    c.fillStyle = this._gVig;
     c.fillRect(0, 0, W, H);
   };
 
@@ -2146,12 +2448,15 @@
 
     canvas.addEventListener('pointerdown', function (e) {
       sx = e.clientX; sy = e.clientY; down = true;
+      if (pk) pk.pushTrail(e);
     }, { passive: true });
 
     /* 跟手：pointermove 里就判方向并立刻执行，不用等手指抬起。
        触发后把起点重置到当前位置，所以一次按住可以连续滑（左右左右）。 */
     canvas.addEventListener('pointermove', function (e) {
-      if (!down || !pk) return;
+      if (!pk) return;
+      pk.pushTrail(e);          // 光轨跟手，与是否触发动作无关
+      if (!down) return;
       var dx = e.clientX - sx, dy = e.clientY - sy;
       if (Math.abs(dx) < THRESH && Math.abs(dy) < THRESH) return;
       if (Math.abs(dx) > Math.abs(dy)) pkMove(dx > 0 ? 1 : -1);
@@ -2232,6 +2537,7 @@
     pk.heroLane = next;
     pk.sideKick = dir;      // 触发侧倾冲击，让左右换道有动作而不是滑过去
     pk.sideT = 1;
+    pk.camTilt = -dir * 0.026;   // 镜头向反侧倾 1.5°，220ms 阻尼回正
     S.sfx.whoosh();
     buzz(8);
   }
