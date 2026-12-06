@@ -7,6 +7,8 @@
 
   var LEVELS = window.METRO_LEVELS;
   var ASSET_LIST = window.METRO_ASSET_LIST;
+  var ASSET_CORE = window.METRO_ASSET_CORE || ASSET_LIST;
+  var ASSET_EXTRA = window.METRO_ASSET_EXTRA || [];
   var S = window.Sound;
 
   /* ================================================================ 工具 */
@@ -145,28 +147,70 @@
   var assetsReady = false;
   var ASSET_VER = '8';   // 素材版本号，改图后 +1 让微信不吃旧缓存
 
+  /* 单个资源：webp -> png，结果写进 IMG（失败记 null，不重复请求） */
+  function loadOne(name, cb) {
+    if (IMG[name] !== undefined) { if (cb) cb(); return; }
+    var exts = ['webp', 'png'], i = 0;
+    (function go() {
+      var im = new Image();
+      im.onload = function () { IMG[name] = im; if (cb) cb(); };
+      im.onerror = function () {
+        if (i < exts.length - 1) { i++; go(); }
+        else { IMG[name] = null; if (cb) cb(); }
+      };
+      im.src = 'assets/' + name + '.' + exts[i] + '?v=' + ASSET_VER;
+    })();
+  }
+
+  /* 后台灌：串行（同一时刻只占 1 条连接），剩下 5 条留给用户真正在看的东西 */
+  var warmQueue = [], warmBusy = 0;
+  function warmPush(list) {
+    for (var i = 0; i < list.length; i++) warmQueue.push(list[i]);
+    pumpWarm();
+  }
+  function pumpWarm() {
+    while (warmBusy < 1 && warmQueue.length) {
+      warmBusy++;
+      loadOne(warmQueue.shift(), function () {
+        warmBusy--;
+        setTimeout(pumpWarm, 40);
+      });
+    }
+  }
+
+  /* 进关前确保本关背景 + 4 个单词图就位（防止孩子手快跳过暖场） */
+  function ensureLevelAssets(lv) {
+    if (!lv) return;
+    loadOne(lv.bg);
+    (lv.words || []).forEach(function (w) { loadOne('word_' + w.en); });
+  }
+
   function loadAssets(done) {
-    var total = ASSET_LIST.length, settled = 0, called = false;
+    var called = false;
     function finish() {
       if (called) return;
-      if (settled >= total) { called = true; assetsReady = true; done(); }
+      called = true;
+      assetsReady = true;
+      done();
     }
-    function tryExt(name, i) {
-      var ext = i === 0 ? 'webp' : 'png';
-      var img = new Image();
-      img.onload = function () { IMG[name] = img; settled++; finish(); };
-      img.onerror = function () {
-        if (i === 0) tryExt(name, 1);
-        else { IMG[name] = null; settled++; finish(); }
-      };
-      img.src = 'assets/' + name + '.' + ext + '?v=' + ASSET_VER;
-    }
-    ASSET_LIST.forEach(function (n) { tryExt(n, 0); });
 
-    // 兜底：3.5 秒还没加载完也先让游戏跑起来
-    setTimeout(function () {
-      if (!called) { called = true; assetsReady = true; done(); }
-    }, 3500);
+    /* 首屏只等「封面图」——它才是用户第一眼看到的东西。
+       主角/道具/背景/单词图全部丢进 3 并发队列在后面灌，
+       不然慢网下要等 600KB 才能点进战场。 */
+    var cover = $('splash-img');
+    if (cover && !cover.complete) {
+      cover.addEventListener('load', finish, { once: true });
+      cover.addEventListener('error', finish, { once: true });
+    } else {
+      setTimeout(finish, 0);
+    }
+    setTimeout(finish, 2500);   // 封面再慢也不拖住入口
+
+    /* 只先灌 CORE（主角+道具），而且等封面落地 0.8s 再开始，
+       否则大厅那 6 张缩略图会被预载挤到后面，卡片一片空。
+       背景/单词图走「进关现拉」，8 秒后再补一遍全量，保证词库页也不空。 */
+    setTimeout(function () { warmPush(ASSET_CORE); }, 800);
+    setTimeout(function () { warmPush(ASSET_EXTRA); }, 8000);
   }
 
   function img(name) { return IMG[name] || null; }
@@ -465,19 +509,21 @@
           '<div class="lc-go">' + (locked ? '未解锁' : '→') + '</div>' +
         '</div>';
 
-      // 卡片背景降级链：webp -> jpg -> png -> 本关主题渐变
+      /* 卡片背景降级链：缩略图(320x568, 约20KB) -> 原图 webp -> jpg -> png -> 主题渐变。
+         卡片只有 94px 高，用 720x1280 原图意味着大厅一屏要下 1.1MB，换成缩略图降到 129KB。 */
       var cardBg = card.querySelector('.lc-bg');
-      var th = lv.theme || {};
-      var sky = th.sky || ['#0b1a24', '#12303c'];
+      var th2 = lv.theme || {};
+      var sky = th2.sky || ['#0b1a24', '#12303c'];
       card.style.background = 'linear-gradient(140deg,' + sky[1] + ' 0%,' + sky[0] + ' 100%)';
       var step = 0;
       cardBg.addEventListener('error', function () {
         step++;
-        if (step === 1) { this.src = 'assets/' + lv.bg + '.jpg'; return; }
-        if (step === 2) { this.src = 'assets/' + lv.bg + '.png'; return; }
+        if (step === 1) { this.src = 'assets/' + lv.bg + '.webp'; return; }
+        if (step === 2) { this.src = 'assets/' + lv.bg + '.jpg'; return; }
+        if (step === 3) { this.src = 'assets/' + lv.bg + '.png'; return; }
         if (this.parentNode) this.parentNode.removeChild(this);
       });
-      cardBg.src = 'assets/' + lv.bg + '.webp';
+      cardBg.src = 'assets/thumb_level' + lv.id + '.webp';   // 注意 lv.bg 已是 bg_levelN，别再拼一次
 
       card.addEventListener('click', function () {
         if (locked) { S.sfx.error(); toast('先通关第 ' + (lv.id - 1) + ' 关才能解锁'); return; }
@@ -2169,10 +2215,10 @@
   };
 
   /* ------------------------------------------------ 128 帧跑步精灵图
-   * 由 hero_run1/run2 两帧关键帧插值生成：16 列 x 8 行，单格 80x128，
+   * 由 hero_run1/run2 两帧关键帧插值生成，现为 16 列 x 4 行、共 64 帧，单格 65x128，
    * 每格已按 alpha 包围盒裁到贴边（底对齐），所以能直接以脚底为基线绘制。
    * 一个循环 = 6 个完整步态 = 12 步 -> 每步 128/12 帧。 */
-  var RUN_SHEET = { cols: 16, rows: 8, cw: 65, ch: 128, frames: 128, cycles: 6 };
+  var RUN_SHEET = { cols: 16, rows: 4, cw: 65, ch: 128, frames: 64, cycles: 3 };
 
   function drawRunFrame(c, runPhase, heroH) {
     var sp = img('hero_run_sheet');
@@ -3753,6 +3799,7 @@
   function startLevel(index) {
     state.levelIndex = index;
     state.level = LEVELS[index];
+    ensureLevelAssets(state.level);   // 本关背景 + 4 个单词图，缺就现拉
     state.stage = 0;
     state.runCoins = 0;
     state.learned = [];
@@ -3876,7 +3923,8 @@
     /* ---- 开屏封面 ---- */
     (function setupSplash() {
       var img = $('splash-img');
-      // 依次尝试 webp / png / jpg，哪个存在用哪个
+      /* src 已在 HTML 里写好（配合 preload），覆盖图与 JS 并行下载；
+         这里只负责 webp 失败时依次退到 png / jpg。 */
       var tries = ['assets/cover_splash.webp', 'assets/cover_splash.png', 'assets/cover_splash.jpg'];
       var i = 0;
       img.onerror = function () {
@@ -3884,7 +3932,6 @@
         if (i < tries.length) img.src = tries[i];
         else img.onerror = null;
       };
-      img.src = tries[0];
 
       var entering = false;
       var btn = $('btn-enter');

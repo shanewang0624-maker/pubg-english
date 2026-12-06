@@ -12,13 +12,20 @@
   /* 固定 26 个贴图资源名（与 assets/ 清单一一对应）
      assets/<name>.webp 优先，缺失自动退 assets/<name>.png，
      再缺失则渲染 Canvas 兜底图，绝不白屏。 */
-  window.METRO_ASSET_LIST = [
+  /* 预载分两批：
+     CORE  = 跑酷立即可用的（主角、道具），首屏只等这一批；
+     EXTRA = 6 张背景 + 24 个单词图，开屏之后在后台慢慢灌。
+     这样首屏请求从 48 个 / 2.6MB 降到 10 个 / 约 0.5MB。 */
+  window.METRO_ASSET_CORE = [
+    // 跑步精灵图排最前：体积最大（183K），预热里最先抢到连接
+    'hero_run_sheet', 'hero_run1', 'hero_run2', 'hero_jump', 'hero_slide',
+    // 道具与敌人 7
+    'prop_crate', 'prop_barricade', 'prop_bot', 'prop_safe', 'prop_gold', 'prop_rifle', 'prop_boss_mech'
+  ];
+
+  window.METRO_ASSET_EXTRA = [
     // 场景背景 6
     'bg_level1', 'bg_level2', 'bg_level3', 'bg_level4', 'bg_level5', 'bg_level6',
-    // 主角动作 5（run_sheet 是 128 帧跑步精灵图，run1/run2 留作兜底）
-    'hero_run1', 'hero_run2', 'hero_jump', 'hero_slide', 'hero_run_sheet',
-    // 道具与敌人 7
-    'prop_crate', 'prop_barricade', 'prop_bot', 'prop_safe', 'prop_gold', 'prop_rifle', 'prop_boss_mech',
     // 单词卡片图 24
     'word_map', 'word_bag', 'word_box', 'word_sun',
     'word_dog', 'word_cat', 'word_jump', 'word_run',
@@ -27,6 +34,9 @@
     'word_ship', 'word_star', 'word_fish', 'word_frog',
     'word_vest', 'word_mask', 'word_chip', 'word_win'
   ];
+
+  window.METRO_ASSET_LIST = window.METRO_ASSET_CORE.concat(window.METRO_ASSET_EXTRA);
+  
 
   /* 一个词 = 英文 + 中文 + 贴图名 + 兜底 emoji */
   function word(en, zh, emoji, img) {

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0a1218">
+<link rel="preload" as="image" href="assets/cover_splash.webp" fetchpriority="high">
 <title>和平精英 · 地铁逃生英语版 V2</title>
 <style>
   :root {
@@ -64,7 +65,7 @@
     /* 低暗度写实地铁场景垫底：玻璃卡片才有东西可透，不然磨砂毫无意义 */
     background:
       linear-gradient(rgba(8,17,26,0.80), rgba(8,17,26,0.93)),
-      url('assets/bg_station.webp') center top / cover no-repeat,
+      url('assets/thumb_level1.webp') center top / cover no-repeat,
       radial-gradient(120% 80% at 50% 0%, #16303d 0%, #08111a 62%);
     overflow: hidden;
   }
@@ -2097,10 +2098,10 @@
     <!-- 大厅 -->
     <!-- 开屏封面：全屏封面图 + 进入战场按钮 -->
     <section class="screen active" id="screen-splash">
-      <img id="splash-img" class="splash-bg" alt="">
+      <img id="splash-img" class="splash-bg" src="assets/cover_splash.webp" alt="">
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v45</span>
+      <span class="splash-ver" id="splash-ver">v48</span>
       <div class="splash-cta">
         <button id="btn-enter">
           <span class="cta-main">⚡ 点击进入战场</span>
@@ -2281,9 +2282,9 @@
   </main>
 </div>
 
-<script src="js/levels.js?v=46"></script>
-<script src="js/audio.js?v=46"></script>
-<script src="js/engine.js?v=46"></script>
+<script src="js/levels.js?v=48"></script>
+<script src="js/audio.js?v=48"></script>
+<script src="js/engine.js?v=48"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();
