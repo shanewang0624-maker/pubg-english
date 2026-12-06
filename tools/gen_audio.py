@@ -174,73 +174,180 @@ PROG = [
 ]
 
 
+def lead_note(f, dur):
+    """主旋律音色：双锯齿微失谐 + 快速起音，比铜管亮，能顶在鼓上面。"""
+    a = _harm(f, dur, "saw", 12, 1.35, +0.003)
+    b = _harm(f, dur, "saw", 12, 1.35, -0.003)
+    return (a + b) * 0.5 * sust(dur, 0.006, 0.05, 0.72, min(0.12, dur * 0.4))
+
+
+def sub_note(f, dur):
+    """次低频：纯正弦，垫在贝斯下面，手机小喇叭也能感到胸口有东西。"""
+    n = ns(dur)
+    t = np.arange(n) / SR
+    return np.sin(2 * np.pi * f * t) * perc(dur, 0.006, 2.0)
+
+
+def crash(dur=2.6):
+    """镲片：高频噪声长衰减 + 一点中频金属体，用来切段落。"""
+    n = ns(dur)
+    t = np.arange(n) / SR
+    y = bp(rng.standard_normal(n), 4200.0, 0.0) * np.exp(-t * 2.4)
+    y += bp(rng.standard_normal(n), 700.0, 5200.0) * np.exp(-t * 6.5) * 0.45
+    return y * 0.55
+
+
+def riser(dur):
+    """上扬噪声：把噪声切成 16 段，逐段抬高下限，最后一段最亮。"""
+    n = ns(dur)
+    t = np.arange(n) / SR
+    x = rng.standard_normal(n)
+    out = np.zeros(n)
+    seg = max(1, n // 16)
+    for i in range(16):
+        a, b = i * seg, min(n, (i + 1) * seg)
+        if b - a < 8:
+            continue
+        lo = 280.0 * (2.4 ** (i / 15.0))
+        out[a:b] = bp(x[a:b], lo, 13000.0)
+    return out * (t / dur) ** 2.2 * 0.62
+
+
+def pump_env(total, kick_times, depth=0.62, rec=0.16):
+    """侧链泵感：每次底鼓把整体（主要作用在贝斯上）压下去，再抬回来。"""
+    n = ns(total)
+    e = np.ones(n)
+    L = ns(rec)
+    for kt in kick_times:
+        i = int(kt * SR)
+        if i >= n:
+            continue
+        j = min(n, i + L)
+        if j - i < 4:
+            continue
+        curve = (1.0 - depth) + depth * np.linspace(0.0, 1.0, j - i) ** 0.55
+        np.minimum(e[i:j], curve, out=e[i:j])
+    return e
+
+
 def music(kind):
-    bpm, reps = {"lobby": (126, 3), "run": (138, 3), "boss": (148, 3)}[kind]
+    """v2「燃」编曲：提速 + 主旋律钩子 + 侧链泵感 + 段落镲/上扬音。"""
+    bpm, reps = {"lobby": (132, 3), "run": (146, 3), "boss": (156, 3)}[kind]
     use_pad = kind == "lobby"
     use_arp = kind in ("run", "boss")
     dark = kind == "boss"
+    heavy = 1.0 if kind == "lobby" else (1.12 if kind == "run" else 1.24)
 
     step = 60.0 / bpm / 4.0
     bar = step * 16.0
     total = bar * 8 * reps
     m = Mix(total, stereo=True)
-    hatv = 0.85 if kind == "lobby" else (1.15 if kind == "run" else 1.3)
+    mb = Mix(total, stereo=True)      # 贝斯 + 次低频单独走总线，方便上侧链
+    kick_times = []
+
+    # 主旋律动机（D 大调五声：D E F# A B D），按 16 分格落点
+    LEAD = [  # (step, 音级, 时值步数)
+        (0, 4, 2), (2, 3, 1), (3, 2, 1), (4, 3, 2), (6, 4, 2),
+        (8, 5, 3), (11, 4, 2), (13, 3, 3),
+    ]
+    SCALE = (293.66, 329.63, 369.99, 440.00, 493.88, 587.33)
 
     for r in range(reps):
         for b in range(8):
             t0 = (r * 8 + b) * bar
             root, chord = PROG[b]
+            section_start = (b == 0)
 
-            # 鼓组
+            # ---- 鼓组：四拍底鼓 + 反拍小底鼓，比原来更顶
             for s in (0, 4, 8, 12):
-                m.add(kick(), t0 + s * step, 0.0, 0.92)
+                m.add(kick(), t0 + s * step, 0.0, 1.02)
+                kick_times.append(t0 + s * step)
+            if not section_start:
+                for s in (6, 14):
+                    m.add(kick(dur=0.18, kk=18.0), t0 + s * step, 0.0, 0.55)
+                    kick_times.append(t0 + s * step)
             for s in (4, 12):
-                m.add(snare(), t0 + s * step, 0.06, 0.34)
-            for s in range(0, 16, 2):
-                g = 0.115 if s % 4 else 0.075
-                m.add(hat(), t0 + s * step, -0.22 if s % 4 else 0.24, g * hatv)
+                m.add(snare(), t0 + s * step, 0.06, 0.52 * heavy)
+            # 每 4 小节末尾加一段军鼓滚奏（16 分渐强），把下一段推起来
+            if b % 4 == 3:
+                for i, s in enumerate((12, 13, 14, 15)):
+                    m.add(snare(0.14), t0 + s * step, 0.04,
+                          0.20 + 0.09 * i)
+            # 踩镲：16 分，反拍开镲更亮
+            for s in range(16):
+                g = (0.135 if s % 4 == 2 else (0.085 if s % 4 == 0 else 0.075))
+                m.add(hat(0.16 if s % 4 == 2 else 0.09),
+                      t0 + s * step, -0.22 if s % 2 else 0.24, g * heavy)
 
-            # 贝斯
-            for s, mul, g in ((0, 1.0, 0.55), (3, 1.0, 0.50), (6, 2.0, 0.38),
-                              (8, 1.0, 0.55), (11, 1.0, 0.50), (14, 1.5, 0.34)):
-                m.add(bass_note(root * mul, step * 1.7, 1.9 if dark else 1.7),
-                      t0 + s * step, -0.10, g)
+            # ---- 贝斯：根音推进 + 八度跳，垫一层次低频
+            bpat = ((0, 1.0, 0.62), (3, 1.0, 0.55), (6, 2.0, 0.42),
+                    (8, 1.0, 0.62), (10, 1.0, 0.46), (11, 1.0, 0.55),
+                    (14, 2.0, 0.40))
+            for s, mul, g in bpat:
+                mb.add(bass_note(root * mul, step * 1.8, 1.9 if dark else 1.7),
+                       t0 + s * step, -0.08, g)
+            for s, mul, g in ((0, 0.5, 0.55), (8, 0.5, 0.5)):
+                mb.add(sub_note(root * mul, step * 3.4), t0 + s * step, 0.0, g)
 
-            # 铜管主题
+            # ---- 铜管：长和弦 + 反拍短促重音（切分感就是这个给的）
             bl = step * 3.2
             chord_sig = np.zeros(ns(bl))
             for f in chord:
                 chord_sig += brass_note(f, bl, dark)
             chord_sig /= len(chord)
-            m.add(chord_sig, t0, 0.16, 0.30 if not dark else 0.26)
+            m.add(chord_sig, t0, 0.16, 0.26 if dark else 0.30)
+            for s in (3, 7, 11, 15):
+                for f in (chord[1], chord[2]):
+                    m.add(brass_note(f * 2, step * 0.55, dark),
+                          t0 + s * step, 0.28, 0.11)
             m.add(brass_note(chord[2] * 2, step * 1.4, dark), t0 + 6 * step, 0.30, 0.15)
             for k in range(3):
                 m.add(brass_note(chord[k] * 2, step * 1.1, dark),
                       t0 + 10 * step + k * 0.055, 0.34, 0.10)
 
-            # 长音 pad（大厅）
+            # ---- 主旋律钩子：双八度叠加，第二遍高八度收尾
+            hi = 2 if (r + b) % 2 else 1
+            for s, deg, ln in LEAD:
+                f = SCALE[deg]
+                m.add(lead_note(f, step * ln * 0.95), t0 + s * step, 0.12, 0.215)
+                m.add(lead_note(f * 2, step * ln * 0.9), t0 + s * step, -0.30, 0.075 * hi)
+
+            # ---- 长音 pad（大厅）：铺底别太厚，给鼓和旋律让路
             if use_pad:
                 for f in chord:
-                    m.add(pad_note(f * 0.5, bar * 0.99), t0, -0.28, 0.085)
-                m.add(pad_note(root * 2, bar * 0.99), t0, 0.26, 0.05)
+                    m.add(pad_note(f * 0.5, bar * 0.99), t0, -0.28, 0.062)
+                m.add(pad_note(root * 2, bar * 0.99), t0, 0.26, 0.04)
 
-            # 16 分琶音（跑酷 / BOSS）
+            # ---- 16 分琶音（跑酷 / BOSS）：比原来更密更亮
             if use_arp:
                 seq = (chord[0] * 2, chord[1] * 2, chord[2] * 2,
                        chord[0] * 4, chord[2] * 2, chord[1] * 2)
                 for s in range(16):
                     f = seq[s % len(seq)]
                     m.add(arp_note(f, step * 0.9), t0 + s * step,
-                          0.22 if s % 2 else -0.22, 0.072)
+                          0.22 if s % 2 else -0.22, 0.085)
 
-            # BOSS：三全音张力 + 加密军鼓
+            # ---- BOSS：三全音张力 + 加密军鼓
             if dark:
                 m.add(_harm(311.13, bar * 0.55, "saw", 6, 2.2) *
-                      sust(bar * 0.55, 0.3, 0.2, 0.7, 0.3), t0 + 8 * step, 0.0, 0.055)
+                      sust(bar * 0.55, 0.3, 0.2, 0.7, 0.3), t0 + 8 * step, 0.0, 0.06)
                 for s in (7, 15):
-                    m.add(snare(0.16), t0 + s * step, -0.04, 0.20)
+                    m.add(snare(0.16), t0 + s * step, -0.04, 0.24)
+
+            # ---- 段落标记：镲片 + 最后一小节的上扬噪声
+            if section_start or b == 4:
+                m.add(crash(), t0, 0.0, 0.30)
+            if b % 4 == 3:
+                m.add(riser(bar * 0.98), t0, 0.0, 0.20)
+
+    # 贝斯过侧链，再并回主总线
+    env = pump_env(total, kick_times)
+    if len(env) < m.n:
+        env = np.concatenate([env, np.ones(m.n - len(env))])
+    m.buf += mb.buf[:, :m.n] * env[:m.n][None, :]
 
     return m.out(total), total
+
 
 
 # ---------------------------------------------------------------- 音效
@@ -364,17 +471,21 @@ def sfx_heli():
 def sfx_victory():
     total = 5.8
     m = Mix(total, stereo=True)
+    # 起势：上扬噪声把情绪吊起来
+    m.add(riser(0.95), 0.0, 0.0, 0.55)
     # 军号上行琶音
     notes = (587.33, 739.99, 880.00, 1174.66, 1479.98, 1760.00)
     for i, f in enumerate(notes):
-        m.add(brass_note(f, 0.30), i * 0.088, 0.10, 0.22)
-    # 落地重击 + 全和弦
+        m.add(brass_note(f, 0.30), i * 0.088, 0.10, 0.26)
+    # 落地重击 + 全和弦 + 次低频
     m.add(kick(160.0, 40.0, 0.55, 8.0), 0.92, 0.0, 1.0)
+    m.add(crash(), 0.92, 0.0, 0.42)
+    m.add(sub_note(73.42, 1.8), 0.92, 0.0, 0.55)
     chord = (293.66, 369.99, 440.00, 587.33)
     cs = np.zeros(ns(2.8))
     for f in chord:
         cs += brass_note(f, 2.8)
-    m.add(cs / len(chord), 1.02, 0.0, 0.34)
+    m.add(cs / len(chord), 1.02, 0.0, 0.38)
     m.add(pad_note(146.83, 3.4), 1.02, -0.1, 0.16)
     # 军鼓滚奏
     for i in range(9):
@@ -393,6 +504,16 @@ def norm(x, rms_target, ceiling=0.94):
     p = np.max(np.abs(y)) + 1e-12
     if p > ceiling:
         y *= ceiling / p
+    return y
+
+
+def softclip(x, knee=0.70, ceil=0.905):
+    """软限幅：膝点以上用 tanh 压，峰值不炸，但中低电平的冲击力留住。"""
+    a = np.abs(x)
+    y = x.copy()
+    m = a > knee
+    if np.any(m):
+        y[m] = np.sign(x[m]) * (knee + (ceil - knee) * np.tanh((a[m] - knee) / (ceil - knee)))
     return y
 
 
@@ -427,13 +548,13 @@ def write_mp3(name, x, bitrate="96k"):
 
 def main():
     jobs = []
-    for kind, rms in (("lobby", 0.130), ("run", 0.135), ("boss", 0.145)):
+    for kind, rms in (("lobby", 0.170), ("run", 0.185), ("boss", 0.196)):
         sig, total = music(kind)
-        jobs.append((kind, norm(sig, rms)))
+        jobs.append((kind, softclip(norm(sig, rms, ceiling=2.0))))
         print("  render %-9s %6.2fs" % (kind, total))
 
     vic = sfx_victory()
-    jobs.append(("victory", norm(vic, 0.140)))
+    jobs.append(("victory", softclip(norm(vic, 0.170, ceiling=2.0))))
 
     sfx_list = [("click", sfx_click, 0.130), ("reload", sfx_reload, 0.180),
                 ("swipe", sfx_swipe, 0.150), ("coin", sfx_coin, 0.160),

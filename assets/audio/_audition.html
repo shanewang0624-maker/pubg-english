@@ -117,7 +117,7 @@ function build(host, list, dir, startId) {
     const row = document.createElement('div');
     row.className = 'item';
     row.id = 'row-' + name;
-    const a = new Audio(dir + '/' + name + '.mp3');
+    const a = new Audio(dir + '/' + name + '.mp3?v=' + Date.now().toString(36));
     a.preload = 'metadata';
     a.loop = dir === 'bgm' && name !== 'victory';
     a.volume = vol == null ? 0.85 : Math.min(1, vol * 2.2);

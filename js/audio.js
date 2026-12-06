@@ -12,6 +12,19 @@
 window.Sound = (function () {
   'use strict';
 
+  /* 资源版本号：跟随 <script src="js/audio.js?v=NN"> 的指纹走。
+     换了音频文件只要升页面版本号，浏览器就会重新拉，不会被旧缓存顶住。 */
+  var ASSET_V = (function () {
+    var s = document.currentScript;
+    if (!s) { var all = document.getElementsByTagName('script'); s = all[all.length - 1]; }
+    var m = s && s.src && /[?&]v=(\d+)/.exec(s.src);
+    return m ? m[1] : '';
+  })();
+  function av(url) {
+    if (!ASSET_V) return url;
+    return url + (url.indexOf('?') < 0 ? '?' : '&') + 'v=' + ASSET_V;
+  }
+
   var ctx = null;
   var master = null, musicGain = null, sfxGain = null, voiceGain = null;
 
@@ -305,7 +318,7 @@ window.Sound = (function () {
       a.preload = 'auto';
       a.loop = !!track.loop;
       a.setAttribute('playsinline', '');
-      a.src = 'assets/audio/bgm/' + track.file + '.' + exts[i++];
+      a.src = av('assets/audio/bgm/' + track.file + '.' + exts[i++]);
       a.addEventListener('canplaythrough', function () { cb(a); }, { once: true });
       a.addEventListener('error', function () { next(); }, { once: true });
     })();
@@ -660,7 +673,7 @@ window.Sound = (function () {
       if (i >= exts.length) { localCache[word] = false; onFail(); return; }
       var a = new Audio();
       a.preload = 'auto';
-      a.src = 'assets/audio/' + word + '.' + exts[i++];
+      a.src = av('assets/audio/' + word + '.' + exts[i++]);
 
       var ok = function () {
         a.removeEventListener('error', bad);
@@ -798,7 +811,7 @@ window.Sound = (function () {
       var el = new Audio();
       el.preload = 'auto';
       el.setAttribute('playsinline', '');
-      el.src = 'assets/audio/sfx/' + file + '.' + exts[i++];
+      el.src = av('assets/audio/sfx/' + file + '.' + exts[i++]);
 
       el.addEventListener('canplaythrough', function () {
         p.ready = true;
