@@ -3565,6 +3565,44 @@
   body.is-landscape .ec-zh { font-size: 9px; }
   body.is-landscape .evac-actions { width: min(420px, 74vw); gap: 8px; margin-top: 3px; }
   body.is-landscape .evac-actions > .btn { padding: 9px 0; font-size: 13px; }
+  /* ---------------------------------------------------------- 小特工立绘 */
+  /* 固定角标：不接收点击，全部 safe-area 内，避开按钮/卡片/字母键 */
+  #agent {
+    position: fixed;
+    z-index: 140;   /* 高于弹层遮罩，拼读面板里也能露头；pointer-events:none 不挡点击 */
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    height: 84px;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateX(-14px) scale(.92);
+    transform-origin: 50% 100%;
+    transition: opacity .2s ease, transform .26s cubic-bezier(.2,.9,.3,1.25);
+    will-change: opacity, transform;
+    filter: drop-shadow(0 8px 14px rgba(0,0,0,.48));
+  }
+  #agent.show { opacity: 1; transform: none; }
+  #agent img { height: 100%; width: auto; display: block; }
+  #agent.listen img { animation: agentBreath 2.8s ease-in-out infinite; transform-origin: 50% 100%; }
+  @keyframes agentBreath {
+    0%, 100% { transform: scale(1); }
+    50%      { transform: scale(1.045); }
+  }
+
+  body.is-landscape #agent {
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    height: 92px;
+  }
+  /* 横屏跑酷/枪战：挪到左侧中部，让开左下拇指键 */
+  body.is-landscape[data-screen="screen-parkour"] #agent,
+  body.is-landscape[data-screen="screen-gunfight"] #agent {
+    top: calc(50% - 46px);
+    bottom: auto;
+  }
+  /* 横屏装弹页：卡片到画面底部，立绘收小贴左下角 */
+  body.is-landscape[data-screen="screen-loadout"] #agent { bottom: 2px; height: 80px; }
+
 </style>
 </head>
 <body>
@@ -3618,7 +3656,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v77</span>
+      <span class="splash-ver" id="splash-ver">v78</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -3968,10 +4006,13 @@
   </main>
 </div>
 
+<!-- 小特工立绘：倾听/点赞/加油/庆祝，四态共用一个节点 -->
+<div id="agent" aria-hidden="true"><img id="agent-img" alt=""></div>
+
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=75"></script>
-<script src="js/audio.js?v=77"></script>
-<script src="js/engine.js?v=77"></script>
+<script src="js/audio.js?v=78"></script>
+<script src="js/engine.js?v=78"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {

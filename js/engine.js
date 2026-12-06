@@ -21,6 +21,45 @@
   /* 任何作答/切页都先掐掉复读，防止切页后后台还在念 */
   function stopRepeat() { if (S && S.stopWordRepeat) S.stopWordRepeat(); }
 
+  /* ================================================================ 小特工立绘
+   * 一个节点四态复用：listen 常驻、praise/retry 停留 1.6s 自动收起、victory 常驻。
+   * webp 优先、png 兜底；再失败就只剩空白（不抛错、不挡任何操作）。 */
+  var AGENT_SRC = {
+    listen:  'assets/agent_listen',
+    praise:  'assets/agent_praise',
+    retry:   'assets/agent_retry',
+    victory: 'assets/agent_victory'
+  };
+  var agentEl = null, agentImg = null, agentPick = '', agentTimer = null;
+
+  function agentRefs() {
+    if (!agentEl) agentEl = $('agent');
+    if (!agentImg) agentImg = $('agent-img');
+    return !!(agentEl && agentImg);
+  }
+
+  function agentHide() {
+    if (agentTimer) { clearTimeout(agentTimer); agentTimer = null; }
+    if (agentRefs()) agentEl.className = 'agent';
+    agentPick = '';
+  }
+
+  function agentShow(state, holdMs) {
+    var base = AGENT_SRC[state];
+    if (!base || !agentRefs()) return;
+    if (agentPick !== state) {
+      agentPick = state;
+      agentImg.onerror = function () {
+        this.onerror = null;
+        this.src = base + '.png?v=anim1';
+      };
+      agentImg.src = base + '.webp?v=anim1';
+    }
+    agentEl.className = 'agent show ' + state;
+    if (agentTimer) { clearTimeout(agentTimer); agentTimer = null; }
+    if (holdMs) agentTimer = setTimeout(agentHide, holdMs);
+  }
+
   /* 等当前语音讲完再插播中文（最多等 2.5s），避免开场引导被残句顶掉 */
   function whenVoiceIdle(fn, maxMs) {
     var t0 = Date.now();
@@ -642,6 +681,7 @@
         persist();
         toast('解除悬赏！' + word.en + ' +500 金币');
         tierPop(word, 5, BOUNTY_PAY, '解除悬赏', '悬赏解除');
+        agentShow('praise', 1600);    // 解除悬赏：点赞态滑入 1.6s
         if (S.sfx.gold) S.sfx.gold();
         /* 悬赏播报：等当前英文词讲完再说，不抢报词；正在报词就跳过这一句 */
         setTimeout(function () {
@@ -953,6 +993,7 @@
   };
 
   function showScreen(id) {
+    agentHide();                      // 换页先收起，具体页面再按需亮起
     var list = document.querySelectorAll('.screen');
     for (var i = 0; i < list.length; i++) list[i].classList.remove('active');
     var el = $(id);
@@ -1238,6 +1279,7 @@
     /* 关卡中文开场：进装弹页就播，语音通道自动压住 BGM；不覆盖正在报的词 */
     stopRepeat();
     if (S.playGuide) S.playGuide('level' + lv.id);
+    agentShow('listen');              // 倾听态常驻：不挡卡片，贴左下安全角
 
     var read = {};
     var grid = $('loadout-cards');
@@ -1630,6 +1672,7 @@
         praised = S.playGuide('encourage', { priority: 1 });
         if (praised) this.praiseUsed = true;
       }
+      agentShow('praise', 1600);
       if (praised) {
         toast('连对 ' + this.combo + ' 个');
       } else if (this.combo % 6 === 0) {
@@ -1693,6 +1736,7 @@
     this.wrongs++;
     if (obj.word) markWord(obj.word, false);
     stopRepeat();                    // 答错立即停复读，后面按需重听一次
+    agentShow('retry', 1600);        // 撞错：加油态，配合慢速重听
     buzz([20, 30, 20]);
     obj.fails = (obj.fails || 0) + 1;
     this.combo = 0;
@@ -4288,6 +4332,7 @@
     this.doneT = 0.7;
     if (this.combo > 0 && this.combo % 3 === 0) {
       toast('连中 ' + this.combo + '！');
+      agentShow('praise', 1600);
       S.sfx.cheer2();
     }
   };
@@ -4300,13 +4345,14 @@
     this.wrongFlash = 0.5;
     this.bloodFlash = 1;
     this.shake = Math.max(this.shake, 9);
+    agentShow('retry', 1600);        // 打错：加油态
     S.sfx.error();
     this.loseArmor();
     this.timeLeft = 7 + this.timeBonus;
     var self = this;
     setTimeout(function () {
       if (self.dead || !self.waveActive) return;
-      if (self.ask) S.speak(self.ask.en, 0.9);
+      if (self.ask) S.speak(self.ask.en, 0.72);   // 慢速英式，鼓励式重听
     }, 380);
     this.updateHud();
   };
@@ -6931,6 +6977,7 @@
         shouldContinue: alive
       });
     };
+    agentShow('listen');
     var guided = S.playGuide
       ? S.playGuide('evac_spell', { thenDelay: 220, onEnded: startRep })
       : false;
@@ -7004,6 +7051,7 @@
     stopRepeat();
     g.locked = true;
     g.fails++;
+    agentShow('retry', 1600);        // 拼错：加油态 + 慢速重念
     var card = document.querySelector('#spell-modal .sp-card');
     if (card) {
       card.classList.remove('shake');
@@ -7047,6 +7095,7 @@
   function closeSpellGate() {
     if (!spellGate) return;
     stopRepeat();
+    agentHide();
     var done = spellGate.onDone;
     spellGate = null;
     $('spell-modal').classList.remove('show');
@@ -7221,6 +7270,7 @@
   /* 三段式收获页：顶部战果、中部单词、底部操作 */
   function renderEvac(opt) {
     stopRepeat();
+    agentShow('victory');             // 庆祝态常驻到离开结算页
     if (S.playGuide) setTimeout(function () { S.playGuide('victory'); }, 180);
     var sub = $('evac-sub');
     if (sub) sub.textContent = opt.sub || '';
@@ -7385,6 +7435,12 @@
     bindThumbPads();
     setupFullscreen();
     loadAllArt();          // 枪模/无人机大图后台加载，没加载完自动走矢量
+    // 小特工四态预热（webp 优先，失败退 png）
+    ['agent_listen', 'agent_praise', 'agent_retry', 'agent_victory'].forEach(function (n) {
+      var im = new Image();
+      im.onerror = function () { im.onerror = null; im.src = 'assets/' + n + '.png?v=anim1'; };
+      im.src = 'assets/' + n + '.webp?v=anim1';
+    });
 
     /* 切到后台/锁屏：立刻停掉复读与所有语音，回来不补播 */
     document.addEventListener('visibilitychange', function () {
