@@ -2816,40 +2816,85 @@
   }
 
   /* 全屏 + 横屏锁定：不支持的端（iOS Safari / 微信内置）静默降级成提示 */
+  /* 全屏 = 真正的整屏：顶栏整条隐藏，画布铺满 100vw x 100dvh，
+     只留左上角一个返回键。iOS / 微信不支持 Fullscreen API 时，
+     仍然进入这套「沉浸全屏」样式（视觉上就是全屏），只是不锁系统全屏。 */
+  function resizeAll() {
+    if (pk && pk.resize) pk.resize();
+    if (scopeStage && scopeStage.resize) scopeStage.resize();
+    if (gf && gf.resize) gf.resize();
+  }
+
+  function setFsUI(on) {
+    if (document.body.classList.contains('fs') === on) return;
+    document.body.classList.toggle('fs', on);
+    resizeAll();
+  }
+
+  function exitToLobby() {
+    if (pk) { pk.destroy(); pk = null; }
+    if (gf) { gf.destroy(); gf = null; }
+    if (scopeStage) { scopeStage.destroy(); scopeStage = null; }
+    document.body.classList.remove('immersive');
+    renderLobby();
+  }
+
   function setupFullscreen() {
     var btn = $('btn-full');
-    if (!btn) return;
-    var doc = document.documentElement;
-
-    btn.addEventListener('click', function () {
+    if (btn) btn.addEventListener('click', function () {
       S.sfx.click();
+      if (document.body.classList.contains('fs')) { exitToLobby(); return; }
+
+      var doc = document.documentElement;
       var reqFn = doc.requestFullscreen || doc.webkitRequestFullscreen;
-      var exitFn = document.exitFullscreen || document.webkitExitFullscreen;
-
-      if (!reqFn) { toast('横握手机即可横屏游玩'); return; }
-
-      var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-      if (fsEl) {
-        try { exitFn.call(document); } catch (e) {}
-        return;
-      }
-
       var lockLandscape = function () {
         try {
           if (screen.orientation && screen.orientation.lock) {
             var pr = screen.orientation.lock('landscape');
-            if (pr && pr.catch) pr.catch(function () {});   // 桌面浏览器必失败，忽略
+            if (pr && pr.catch) pr.catch(function () {});
           }
         } catch (e) {}
       };
 
+      setFsUI(true);                      // 先切界面，再试系统全屏，谁失败都不影响观感
+      if (!reqFn) { toast('已进入全屏，横握手机可横屏'); return; }
       var ret;
-      try { ret = reqFn.call(doc); } catch (e) { toast('横握手机即可横屏游玩'); return; }
+      try { ret = reqFn.call(doc); } catch (e) { return; }
       if (ret && ret.then) {
-        ret.then(lockLandscape, function () { toast('横握手机即可横屏游玩'); });
+        ret.then(lockLandscape, function () { toast('已进入全屏，横握手机可横屏'); });
       } else {
         lockLandscape();
       }
+    });
+
+    // 系统层面退出全屏（Esc / 手势）时同步清掉样式
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (ev) {
+      document.addEventListener(ev, function () {
+        var el = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!el) setFsUI(false);
+      });
+    });
+
+    var back = $('fs-back');
+    if (back) back.addEventListener('click', function () {
+      S.sfx.click();
+      var cur = document.querySelector('.screen.active');
+      var id = cur ? cur.id : '';
+      if (id === 'screen-parkour' || id === 'screen-gunfight' ||
+          id === 'screen-scope' || id === 'screen-cipher' || id === 'screen-armory') {
+        exitToLobby();
+        return;
+      }
+      if (id === 'screen-lobby' || id === 'screen-splash') {
+        // 已经在大厅：返回键的作用就是退出全屏，把顶栏还回来
+        setFsUI(false);
+        var exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+        if (document.fullscreenElement || document.webkitFullscreenElement) {
+          try { exitFn.call(document); } catch (e) {}
+        }
+        return;
+      }
+      renderLobby();
     });
   }
 

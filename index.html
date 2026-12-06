@@ -2155,6 +2155,53 @@
     .part-chip { width: 56px; height: 56px; font-size: 22px; }
   }
 
+  /* ---------------------------------------------------------- 全屏（body.fs） */
+  .fs-btn { display: none; }
+
+  body.fs .fs-btn {
+    display: flex;
+    position: fixed;
+    z-index: 95;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(8,14,20,0.42);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #e9f4fb;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+  }
+  body.fs .fs-btn:active { transform: scale(0.92); }
+  body.fs .fs-btn svg { width: 20px; height: 20px; }
+
+  /* 顶栏整条让位，画面铺满整屏 */
+  body.fs .hud { display: none; }
+  body.fs #app {
+    max-width: none;
+    width: 100vw;
+    height: 100dvh;
+  }
+  body.fs .screen {
+    padding: 0 calc(12px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+  }
+  body.fs #screen-splash,
+  body.fs #screen-parkour,
+  body.fs #screen-gunfight,
+  body.fs #screen-scope { padding: 0; }
+
+  /* 游戏内：让开左上角那颗返回键，其余信息照旧 */
+  body.fs .pk-hud { left: calc(64px + env(safe-area-inset-left, 0px)); }
+  body.fs #pk-back { display: none; }
+  body.fs .gf-hud { left: calc(64px + env(safe-area-inset-left, 0px)); }
+  body.fs .pkh-pill,
+  body.fs .gf-pill { background: rgba(10,16,24,0.38); }
+
   /* ---------------------------------------------------------- 玩法切换器 */
   .mode-seg {
     position: relative;
@@ -2645,6 +2692,14 @@
     </div>
   </header>
 
+  <!-- 全屏模式左上角返回键（非全屏隐藏） -->
+  <button id="fs-back" class="fs-btn" aria-label="返回">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M15 5l-7 7 7 7"/>
+    </svg>
+  </button>
+
   <div class="word-bubble" id="word-bubble">
     <span class="wb-en plate phonics"></span>
     <span class="wb-zh"></span>
@@ -2660,7 +2715,7 @@
       <img id="splash-img" class="splash-bg" src="assets/cover_splash.webp" alt="">
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v67</span>
+      <span class="splash-ver" id="splash-ver">v68</span>
       <div class="splash-cta">
         <button id="btn-enter">
           <span class="cta-main">⚡ 点击进入战场</span>
@@ -2914,10 +2969,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="js/levels.js?v=67"></script>
-<script src="js/audio.js?v=67"></script>
-<script src="js/engine.js?v=67"></script>
-<script src="js/cloud.js?v=67"></script>
+<script src="js/levels.js?v=68"></script>
+<script src="js/audio.js?v=68"></script>
+<script src="js/engine.js?v=68"></script>
+<script src="js/cloud.js?v=68"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();
