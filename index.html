@@ -992,6 +992,90 @@
     75% { transform: translateX(7px); }
   }
 
+  /* ---------------------------------------------------------- 云同步 */
+  .cloud-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
+    margin-left: 8px;
+    padding: 9px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(140,200,255,0.28);
+    background: rgba(15,23,42,0.62);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: rgba(224,238,250,0.9);
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: border-color .2s, transform .16s;
+  }
+
+  .cloud-pill:active { transform: scale(0.96); }
+  .cp-ico { width: 15px; height: 15px; flex: 0 0 auto; }
+
+  .cloud-pill[data-state="ready"] { border-color: rgba(52,211,153,0.5); color: #a7f3d0; }
+  .cloud-pill[data-state="syncing"] { border-color: rgba(245,185,66,0.6); color: #fde68a; }
+  .cloud-pill[data-state="error"] { border-color: rgba(255,120,90,0.6); color: #fecaca; }
+  .cloud-pill[data-state="offline"] { opacity: 0.6; }
+
+  .cloud-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 130;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(4,9,13,0.64);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+
+  .cloud-modal.show { display: flex; }
+
+  .cm-card {
+    width: 100%;
+    max-width: 300px;
+    padding: 20px 18px 14px;
+    border-radius: 20px;
+    border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(15,23,42,0.9);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    text-align: center;
+  }
+
+  .cm-title { font-size: 16px; font-weight: 900; }
+  .cm-text { font-size: 12px; line-height: 1.6; color: #b8ccd8; margin: 9px 0 15px; }
+
+  .cm-btn {
+    width: 100%;
+    padding: 11px 8px;
+    border-radius: 999px;
+    border: none;
+    background: linear-gradient(180deg, #ffeab0, #e6a52a 56%, #b0741a);
+    color: #2a1a04;
+    font-size: 13px;
+    font-weight: 900;
+    cursor: pointer;
+  }
+
+  .cm-btn:active { transform: scale(0.97); }
+
+  .cm-close {
+    margin-top: 8px;
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 6px 10px;
+  }
+
   /* ---------------------------------------------------------- 战利品词库 */
   .vault-pill {
     display: inline-flex;
@@ -2102,7 +2186,7 @@
       <img id="splash-img" class="splash-bg" src="assets/cover_splash.webp" alt="">
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v50</span>
+      <span class="splash-ver" id="splash-ver">v51</span>
       <div class="splash-cta">
         <button id="btn-enter">
           <span class="cta-main">⚡ 点击进入战场</span>
@@ -2126,6 +2210,13 @@
           <span class="vp-label">战利品词库</span>
           <b id="vault-count">0/12</b>
         </button>
+        <button id="btn-cloud" class="cloud-pill" data-state="boot">
+          <svg class="cp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17.5 18a4 4 0 0 0 .3-8 6 6 0 0 0-11.6 1.6A3.6 3.6 0 0 0 6.6 18h10.9"/>
+          </svg>
+          <span id="cloud-label">云同步</span>
+        </button>
       </div>
       <div id="level-cards"></div>
     </section>
@@ -2146,6 +2237,15 @@
     </section>
 
     <!-- 战利品详情 -->
+    <div id="cloud-modal" class="cloud-modal">
+      <div class="cm-card">
+        <div class="cm-title">☁ 云端存档</div>
+        <div class="cm-text" id="cm-text">登录后，金币、解锁进度和战利品词库会保存到账号，换手机打开也能接着玩。</div>
+        <button id="cm-login" class="cm-btn">微信登录并同步</button>
+        <button id="cm-cancel" class="cm-close">以后再说</button>
+      </div>
+    </div>
+
     <div id="trophy-modal" class="trophy-modal">
       <div class="tm-card">
         <div class="tm-icon"><img id="tm-img" alt=""></div>
@@ -2283,9 +2383,11 @@
   </main>
 </div>
 
-<script src="js/levels.js?v=50"></script>
-<script src="js/audio.js?v=50"></script>
-<script src="js/engine.js?v=50"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script src="js/levels.js?v=51"></script>
+<script src="js/audio.js?v=51"></script>
+<script src="js/engine.js?v=51"></script>
+<script src="js/cloud.js?v=51"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

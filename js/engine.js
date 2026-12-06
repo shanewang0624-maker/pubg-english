@@ -90,7 +90,50 @@
         trophies: state.trophies
       }));
     } catch (e) {}
+
+    // 已登录时把改动推到云端（内部 1.5s 防抖，答题途中不会每题都发请求）
+    if (window.MetroCloud) window.MetroCloud.schedulePush();
   }
+
+  /* ================================================================ 云同步桥
+   * 只暴露「读快照 / 应用云端快照」，不把内部 state 交出去。
+   * 合并规则：数值取大、战利品取并集，避免换设备后进度回退。 */
+  window.MetroGame = {
+    snapshot: function () {
+      return {
+        coins: state.coins,
+        unlocked: state.unlocked,
+        equip: state.equip,
+        weak: state.weak || [],
+        trophies: state.trophies || {}
+      };
+    },
+
+    applyCloud: function (row) {
+      if (!row) return;
+      state.coins = Math.max(state.coins, row.coins | 0);
+      state.unlocked = Math.min(LEVELS.length, Math.max(state.unlocked, row.unlocked | 0));
+      state.equip = Math.max(state.equip, row.equip | 0);
+
+      var cloudT = (row.trophies && typeof row.trophies === 'object') ? row.trophies : {};
+      Object.keys(cloudT).forEach(function (id) {
+        var c = cloudT[id] || {};
+        var l = state.trophies[id];
+        if (!l) {
+          state.trophies[id] = { got: !!c.got, right: c.right | 0, wrong: c.wrong | 0 };
+          return;
+        }
+        l.got = !!(l.got || c.got);
+        l.right = Math.max(l.right | 0, c.right | 0);
+        l.wrong = Math.max(l.wrong | 0, c.wrong | 0);
+      });
+
+      persist();
+      updateVaultPill();
+      var lb = $('screen-lobby');
+      if (lb && lb.classList.contains('active')) renderLobby();
+    }
+  };
 
   /* ================================================================ 战利品词库 */
 
@@ -3876,6 +3919,53 @@
     $('btn-vault').addEventListener('click', function () {
       S.sfx.click();
       renderVault();
+    });
+
+    /* ---- 云同步 ---- */
+    function paintCloud(st, session, err) {
+      var pill = $('btn-cloud');
+      if (!pill) return;
+      var label = $('cloud-label');
+      pill.dataset.state = st;
+      var map = {
+        boot: '云同步', offline: '云不可用', out: '登录同步',
+        syncing: '同步中…', ready: '已同步', error: '同步失败'
+      };
+      label.textContent = map[st] || '云同步';
+      pill.title = err || (session && session.user && session.user.name) || '';
+    }
+
+    if (window.MetroCloud) {
+      window.MetroCloud.onChange(paintCloud);
+      setTimeout(function () { window.MetroCloud.restore(); }, 1200);
+    } else {
+      paintCloud('offline');
+    }
+
+    $('btn-cloud').addEventListener('click', function () {
+      S.sfx.click();
+      var st = window.MetroCloud ? window.MetroCloud.status().state : 'offline';
+      if (st === 'offline') { toast('云服务组件没加载出来，检查网络后刷新'); return; }
+      if (st === 'out') { $('cloud-modal').classList.add('show'); return; }
+      if (st === 'ready' || st === 'error') {
+        window.MetroCloud.pull();
+        toast('正在与云端同步…');
+      }
+    });
+
+    $('cm-cancel').addEventListener('click', function () {
+      S.sfx.click();
+      $('cloud-modal').classList.remove('show');
+    });
+
+    $('cm-login').addEventListener('click', function () {
+      S.sfx.click();
+      $('cloud-modal').classList.remove('show');
+      if (window.MetroCloud) window.MetroCloud.signIn();
+    });
+
+    $('cloud-modal').addEventListener('click', function (e) {
+      if (e.target === this) this.classList.remove('show');
     });
 
     $('vault-back').addEventListener('click', function () {
