@@ -400,6 +400,11 @@
     if (!list.children.length) {
       list.innerHTML = '<div class="vault-empty">这一类还没有战利品，去跑几趟地铁吧</div>';
     }
+
+    // 顶部进度后面带上当前筛选结果数，翻长列表时心里有数
+    var shown = document.querySelectorAll('.trophy-card').length;
+    $('vault-progress').textContent = t.got + ' / ' + t.total +
+      (vaultFilter === 'all' ? '' : ' · 本类 ' + shown);
   }
 
   var curTrophy = null;
