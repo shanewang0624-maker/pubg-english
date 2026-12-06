@@ -385,11 +385,11 @@ window.Sound = (function () {
     sfxOn = musicOn;                 // 全局开关同时管 BGM 与 SFX
     if (musicOn) {
       if (curEl) {
-        try { curEl.volume = bgmVolume(); curEl.play(); } catch (e) {}
+        try { curEl.volume = learnHold ? LEARN_BGM : bgmVolume(); curEl.play(); } catch (e) {}
       } else {
         startMusic();
       }
-      if (musicGain) musicGain.gain.value = MUSIC_VOL;
+      if (musicGain) musicGain.gain.value = learnHold ? LEARN_BGM : MUSIC_VOL;
     } else {
       if (curEl) { try { curEl.pause(); } catch (e) {} }
       stopMusic();
@@ -614,6 +614,38 @@ window.Sound = (function () {
     });
   }
 
+  /* ---------------------------------------------------------- 学习场景（单词卡）
+   * 单词卡里是「看词 + 听音 + 逐字母拼读」，字母音是 100% 满幅，
+   * 节拍再挂 28% 就变成三层叠着响，听感很吵。
+   * 所以进入卡片时把 BGM 退到 8%，退出再回到该场景的默认音量。
+   * 这是一段持续的压低，跟 duckMusic 的单次闪避区分开：learnHold 为真时，
+   * 闪避结束也只会回到 LEARN_BGM，不会爬回满音量。 */
+  var LEARN_BGM = 0.08;
+  var learnHold = false;
+
+  function setBgmLevel(target, ms) {
+    if (curEl) { fadeTo(curEl, target, ms); return; }
+    if (!ctx || !musicGain) return;
+    var t = ctx.currentTime;
+    musicGain.gain.cancelScheduledValues(t);
+    musicGain.gain.setValueAtTime(musicGain.gain.value, t);
+    musicGain.gain.linearRampToValueAtTime(target, t + (ms || 200) / 1000);
+  }
+
+  function enterLearn() {
+    learnHold = true;
+    if (!musicOn) return;
+    if (duckTimer) { clearTimeout(duckTimer); duckTimer = null; }
+    setBgmLevel(LEARN_BGM, 180);
+  }
+
+  function exitLearn() {
+    if (!learnHold) return;
+    learnHold = false;
+    if (!musicOn) return;
+    setBgmLevel(bgmVolume(), 420);
+  }
+
   /* 说单词：1.0 常速 / 0.72 慢速 */
   /* 音量闪避：报单词的瞬间把 BGM 压到 10%，读完平滑回到 30%。
      BGM 是 HTMLAudio 之外的独立链路，所以按词长估时长手动恢复。 */
@@ -628,7 +660,7 @@ window.Sound = (function () {
       fadeTo(curEl, MUSIC_DUCK, 120);
       if (duckTimer) clearTimeout(duckTimer);
       duckTimer = setTimeout(function () {
-        if (musicOn && curEl) fadeTo(curEl, bgmVolume(), 280);
+        if (musicOn && curEl) fadeTo(curEl, learnHold ? LEARN_BGM : bgmVolume(), 280);
       }, hold);
       return;
     }
@@ -644,7 +676,7 @@ window.Sound = (function () {
       var t2 = ctx.currentTime;
       musicGain.gain.cancelScheduledValues(t2);
       musicGain.gain.setValueAtTime(musicGain.gain.value, t2);
-      musicGain.gain.linearRampToValueAtTime(MUSIC_VOL, t2 + 0.28);
+      musicGain.gain.linearRampToValueAtTime(learnHold ? LEARN_BGM : MUSIC_VOL, t2 + 0.28);
     }, hold);
   }
 
@@ -750,6 +782,9 @@ window.Sound = (function () {
   function letter(ch) {
     var c = String(ch || '').toLowerCase();
     if (!c) return;
+    // 逐字母拼读时 BGM 也要退下去：一个长词要念四五个字母，
+    // 不压的话节拍会全程贴着字母音跑。
+    duckMusic(520);
     try {
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -758,11 +793,11 @@ window.Sound = (function () {
         u.rate = 0.85;
         u.pitch = 1;
         window.speechSynthesis.speak(u);
-        tone(700, 0.06, 'sine', 0.08, 900);
+        tone(700, 0.05, 'sine', 0.035, 900);
         return;
       }
     } catch (e) {}
-    tone(700, 0.08, 'sine', 0.12, 940);
+    tone(700, 0.07, 'sine', 0.06, 940);
   }
 
   /* ------------------------------------------------------------------ 微信解锁挂载 */
@@ -875,6 +910,9 @@ window.Sound = (function () {
     replayLast: replayLast,
     stopVoices: stopVoices,
     letter: letter,
+    enterLearn: enterLearn,
+    exitLearn: exitLearn,
+    isLearning: function () { return learnHold; },
     playBgm: playBgm,
     playSfx: playSfx,
     bgmName: function () { return curName; },
