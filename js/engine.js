@@ -786,6 +786,33 @@
 
   function img(name) { return IMG[name] || null; }
 
+  /* ------------------------------------------------ 枪模 / 无人机透明图
+   * 大图不进主预加载队列（会拖慢开屏）：webp 优先，失败退 png，再失败就用
+   * 原来的 Canvas 矢量绘制兜底 —— 任何一步失败都不会黑屏或抛错。 */
+  var ART = {};
+  var ART_VER = '9';
+
+  function loadArt(name) {
+    if (ART[name]) return;
+    var rec = ART[name] = { img: new Image(), ok: false, tried: 0 };
+    rec.img.onload = function () { rec.ok = rec.img.width > 0; };
+    rec.img.onerror = function () {
+      rec.tried++;
+      if (rec.tried === 1) rec.img.src = 'assets/' + name + '.png?v=' + ART_VER;
+    };
+    rec.img.src = 'assets/' + name + '.webp?v=' + ART_VER;
+  }
+
+  function art(name) {
+    var r = ART[name];
+    return (r && r.ok) ? r.img : null;
+  }
+
+  function loadAllArt() {
+    ['gun_default', 'gun_gold', 'gun_frost', 'drone_normal', 'drone_elite']
+      .forEach(loadArt);
+  }
+
   /* ------------------------------------------------ 裁掉贴图透明留白
    * 素材是 512² 正方形，主体只占中间一块（步枪的透明区甚至 92%）。
    * 直接按原图绘制会「看着小、脚底悬空」，所以按 alpha 求包围盒再裁。 */
@@ -4065,7 +4092,8 @@
         rise: 0,
         dead: 0,
         fall: 0,
-        miss: 0
+        miss: 0,
+        drone: self.elite ? 'elite' : 'normal'
       };
     });
 
@@ -4172,9 +4200,10 @@
       col: this.palette().tracer
     });
 
-    // 抛壳：从抛壳窗向右上方飞出，受重力落出屏幕
+    // 抛壳：从真实抛壳窗向右上方飞出，受重力落出屏幕
+    var ej = this.shellPos();
     this.shells.push({
-      x: mz.x + 6, y: mz.y - 2,
+      x: ej.x, y: ej.y,
       vx: 90 + Math.random() * 70,
       vy: -210 - Math.random() * 70,
       rot: Math.random() * 6, vt: 12 + Math.random() * 8, t: 0, life: 1.1
@@ -4536,6 +4565,69 @@
 
     if (alpha <= 0.02) return;
 
+    /* ---- 有透明无人机图：机身换成真实立绘，动效（浮沉/缩放/旋转/坠落）照旧 ---- */
+    var dImg = art(t.drone === 'elite' ? 'drone_elite' : 'drone_normal');
+    if (dImg) {
+      var D = r * 3.70 * (t.drone === 'elite' ? 1.08 : 1);
+      var half = D / 2;
+
+      c.save();
+      c.globalAlpha = alpha;
+      c.translate(x, y);
+      c.rotate(rot);
+
+      // 机体底光：冷色雾，让无人机和背景分开
+      var dg = c.createRadialGradient(0, 0, half * 0.25, 0, 0, half * 1.12);
+      dg.addColorStop(0, 'rgba(130,195,235,0.18)');
+      dg.addColorStop(0.6, 'rgba(80,140,180,0.07)');
+      dg.addColorStop(1, 'rgba(60,120,160,0)');
+      c.fillStyle = dg;
+      c.beginPath();
+      c.arc(0, 0, half * 1.12, 0, Math.PI * 2);
+      c.fill();
+
+      c.globalAlpha = alpha * (0.94 + 0.06 * Math.sin(now * 2.0 + t.phase + 1.2));
+      c.drawImage(dImg, -half, -half, D, D);
+      c.globalAlpha = alpha;
+
+      /* 单词圆牌：直径贴合金属环内圈，居中不偏 */
+      var wd = r * 1.86;
+      var wr = wd / 2;
+      c.save();
+      c.beginPath();
+      c.arc(0, 0, wr, 0, Math.PI * 2);
+      c.clip();
+      c.fillStyle = 'rgba(6,10,14,0.94)';
+      c.fillRect(-wr, -wr, wd, wd);
+      var tile2 = wordTile(t.word);
+      if (tile2 && tile2.complete) c.drawImage(tile2, -wr, -wr, wd, wd);
+
+      // 极淡内阴影：让圆牌像嵌进金属环里，而不是浮在上面
+      var shade = c.createRadialGradient(0, 0, wr * 0.62, 0, 0, wr * 1.02);
+      shade.addColorStop(0, 'rgba(0,0,0,0)');
+      shade.addColorStop(0.82, 'rgba(0,0,0,0.10)');
+      shade.addColorStop(1, 'rgba(0,0,0,0.38)');
+      c.fillStyle = shade;
+      c.beginPath(); c.arc(0, 0, wr, 0, Math.PI * 2); c.fill();
+      c.restore();
+
+      // 金圈：和悬赏/透视的暖金同一族，边缘不糊
+      c.strokeStyle = 'rgba(255,214,120,0.92)';
+      c.lineWidth = Math.max(1.8, r * 0.05);
+      c.beginPath(); c.arc(0, 0, wr, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = 'rgba(255,214,120,0.20)';
+      c.lineWidth = Math.max(2.6, r * 0.11);
+      c.beginPath(); c.arc(0, 0, wr * 1.10, 0, Math.PI * 2); c.stroke();
+
+      c.restore();
+
+      if (!t.dead) {
+        var tagY = y - D * 0.52;   // 挂在机体上沿，避免被枪模/下排目标挡住
+        this.drawTargetOverlays(c, t, x, y, r * 0.76, now, tagY);
+      }
+      return;
+    }
+
     c.save();
     c.globalAlpha = alpha;
     c.translate(x, y);
@@ -4730,21 +4822,21 @@
     c.restore();
 
     /* ---- 世界坐标叠加：悬赏 / 透视 / 蓄力 / 护盾 ---- */
-    if (!t.dead) this.drawTargetOverlays(c, t, x, y, r, now);
+    if (!t.dead) this.drawTargetOverlays(c, t, x, y, r, now, y + r * 1.40);
   };
 
-  Gunfight.prototype.drawTargetOverlays = function (c, t, x, y, r, now) {
+  Gunfight.prototype.drawTargetOverlays = function (c, t, x, y, r, now, tagY) {
     // 悬赏：红色脉冲准星
     if (t.word && isBounty(t.word.id)) {
       var bp = 0.66 + 0.34 * Math.abs(Math.sin(now * 5.8));
-      var bx = x, by = y + r * 1.40;
+      var bx = x, by = (tagY == null ? y + r * 1.40 : tagY);
       c.save();
       c.globalAlpha = bp;
       c.shadowColor = 'rgba(248,80,80,0.95)';
       c.shadowBlur = 12;
       c.strokeStyle = 'rgba(255,110,110,0.95)';
       c.lineWidth = 2.2;
-      c.beginPath(); c.arc(bx, by, r * 0.30, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.arc(bx, by, r * 0.34, 0, Math.PI * 2); c.stroke();
       c.beginPath();
       c.moveTo(bx - r * 0.44, by); c.lineTo(bx - r * 0.22, by);
       c.moveTo(bx + r * 0.22, by); c.lineTo(bx + r * 0.44, by);
@@ -4752,7 +4844,7 @@
       c.moveTo(bx, by + r * 0.22); c.lineTo(bx, by + r * 0.44);
       c.stroke();
       c.shadowBlur = 4;
-      c.font = '900 ' + Math.round(r * 0.28) + 'px "Trebuchet MS", sans-serif';
+      c.font = '900 ' + Math.round(r * 0.34) + 'px "Trebuchet MS", sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillStyle = 'rgba(255,228,228,0.98)';
@@ -5145,21 +5237,56 @@
     return GUN_PALETTES[this.skin] || GUN_PALETTES[''];
   };
 
-  /* 枪口与抛壳口的世界坐标：开火特效要从严丝合缝的枪口出发 */
+  /* 枪口与抛壳口的世界坐标：开火特效要从严丝合缝的枪口出发。
+     新枪模以「枪口」为旋转锚点：图片左上端枪口正好压在 (mx,my)，
+     后坐力/呼吸摆动只绕这个点轻转，枪口焰与曳光起点因此天然对齐。 */
+  var GUN_ART = {
+    '':       { name: 'gun_default', mzx: 21,  mzy: 26, ejx: 445,  ejy: 333, w: 995,  h: 736 },
+    gun_gold: { name: 'gun_gold',    mzx: 26,  mzy: 53, ejx: 480,  ejy: 389, w: 1120, h: 757 },
+    gun_frost:{ name: 'gun_frost',   mzx: 45,  mzy: 80, ejx: 1087, ejy: 342, w: 1607, h: 745 }
+  };
+
+  Gunfight.prototype.gunArt = function () {
+    var g = GUN_ART[this.skin] || GUN_ART[''];
+    var im = art(g.name);
+    return im ? { meta: g, img: im } : null;
+  };
+
   Gunfight.prototype.gunFrame = function (W, H, now) {
     var land = W > H;
-    var L = Math.min(W * (land ? 0.55 : 0.54), H * 0.62);
     var swayX = Math.sin(now * 1.15) * 2.4;
     var swayY = Math.cos(now * 0.92) * 1.8;
     var rec = this.recoil;
+
+    // 矢量兜底锚点（原逻辑，一点不动）
+    var L = Math.min(W * (land ? 0.55 : 0.54), H * 0.62);
     var ax = W * (land ? 0.80 : 0.72) + swayX + rec * 8;
     var ay = H * 0.94 + swayY + rec * 12;
-    var rot = 0.36 + (0.5 - this.gunX) * 0.10 + rec * 0.105;    // 正角 = 枪口指向左上；开火再抬 6°
-    return { ax: ax, ay: ay, rot: rot, L: L, rec: rec };
+    var rot = 0.36 + (0.5 - this.gunX) * 0.10 + rec * 0.105;
+
+    // 图片枪模：按屏幕高度定尺寸，枪口钉在左下偏中的第一人称位置
+    var g = GUN_ART[this.skin] || GUN_ART[''];
+    var im = art(g.name);
+    var k = 0, mx = 0, my = 0;
+    if (im) {
+      var shortLand = land && H < 380;
+      var th = H * (land ? (shortLand ? 0.72 : 0.78) : 0.62) *
+               (this.skin === 'gun_frost' ? 0.80 : 1);
+      k = th / g.h;
+      mx = W * (land ? 0.29 : 0.13) + swayX + rec * 3;
+      my = H * (land ? (shortLand ? 0.72 : 0.67) : 0.63) + swayY + rec * 9;
+    }
+    return {
+      ax: ax, ay: ay, rot: rot, L: L, rec: rec,
+      mx: mx, my: my, k: k,
+      arot: (0.5 - this.gunX) * 0.055 + rec * 0.020,
+      meta: im ? g : null, img: im
+    };
   };
 
   Gunfight.prototype.muzzlePos = function () {
     var f = this.gunFrame(this.W, this.H, performance.now() / 1000);
+    if (f.meta && f.k) return { x: f.mx, y: f.my, rot: f.arot, L: f.L };
     var lx = -f.L * 0.94, ly = -4;
     return {
       x: f.ax + Math.cos(f.rot) * lx - Math.sin(f.rot) * ly,
@@ -5168,7 +5295,66 @@
     };
   };
 
+  /* 抛壳点：新枪模取真实抛壳窗位置，兜底仍用枪口右上一点 */
+  Gunfight.prototype.shellPos = function () {
+    var f = this.gunFrame(this.W, this.H, performance.now() / 1000);
+    if (f.meta && f.k) {
+      var g = f.meta;
+      var ex = (g.ejx - g.mzx) * f.k;
+      var ey = (g.ejy - g.mzy) * f.k;
+      return {
+        x: f.mx + Math.cos(f.arot) * ex - Math.sin(f.arot) * ey,
+        y: f.my + Math.sin(f.arot) * ex + Math.cos(f.arot) * ey
+      };
+    }
+    var m = this.muzzlePos();
+    return { x: m.x + 6, y: m.y - 2 };
+  };
+
+  /* 枪口星芒：局部原点已经是枪口，两套绘制共用 */
+  function muzzleStar(c, pal, fv) {
+    c.save();
+    c.globalAlpha = Math.max(0, fv);
+    var gg = c.createRadialGradient(0, 0, 0, 0, 0, 76 * fv + 14);
+    gg.addColorStop(0, 'rgba(255,255,255,0.98)');
+    gg.addColorStop(0.28, 'rgba(' + pal.flash.join(',') + ',0.92)');
+    gg.addColorStop(1, 'rgba(' + pal.flash.join(',') + ',0)');
+    c.fillStyle = gg;
+    c.beginPath(); c.arc(0, 0, 76 * fv + 14, 0, Math.PI * 2); c.fill();
+
+    c.strokeStyle = 'rgba(255,244,206,' + (0.92 * fv) + ')';
+    c.lineCap = 'round';
+    for (var pk = 0; pk < 7; pk++) {
+      var ang = pk * Math.PI * 2 / 7 + fv * 0.5;
+      var len = (18 + 34 * (1 - fv)) * fv + 8;
+      c.lineWidth = pk % 2 ? 1.6 : 3.2;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(Math.cos(ang) * len, Math.sin(ang) * len * 0.72);
+      c.stroke();
+    }
+    c.restore();
+  }
+
   Gunfight.prototype.drawGun = function (c, W, H, now) {
+    var f = this.gunFrame(W, H, now);
+    if (!f.meta) { this.drawGunVector(c, W, H, now); return; }
+
+    var g = f.meta;
+    var k = f.k;
+    var pal = this.palette();
+
+    c.save();
+    c.translate(f.mx, f.my);
+    c.rotate(f.arot);
+
+    c.drawImage(f.img, -g.mzx * k, -g.mzy * k, g.w * k, g.h * k);
+
+    if (this.flash > 0) muzzleStar(c, pal, this.flash);
+    c.restore();
+  };
+
+  Gunfight.prototype.drawGunVector = function (c, W, H, now) {
     var pal = this.palette();
     var f = this.gunFrame(W, H, now);
     var L = f.L;
@@ -5394,33 +5580,13 @@
     c.stroke();
     c.globalAlpha = 1;
 
-    // 枪口火光：多瓣星芒
+    // 枪口火光：多瓣星芒（与图片枪模共用同一套）
     if (this.flash > 0) {
-      var fv = this.flash;
       c.save();
       c.translate(-L * 1.06, -4);
-      c.globalAlpha = Math.max(0, fv);
-      var gg = c.createRadialGradient(0, 0, 0, 0, 0, 76 * fv + 14);
-      gg.addColorStop(0, 'rgba(255,255,255,0.98)');
-      gg.addColorStop(0.28, 'rgba(' + pal.flash.join(',') + ',0.92)');
-      gg.addColorStop(1, 'rgba(' + pal.flash.join(',') + ',0)');
-      c.fillStyle = gg;
-      c.beginPath(); c.arc(0, 0, 76 * fv + 14, 0, Math.PI * 2); c.fill();
-
-      c.strokeStyle = 'rgba(255,244,206,' + (0.92 * fv) + ')';
-      c.lineCap = 'round';
-      for (var pk = 0; pk < 7; pk++) {
-        var ang = pk * Math.PI * 2 / 7 + fv * 0.5;
-        var len = (18 + 34 * (1 - fv)) * fv + 8;
-        c.lineWidth = pk % 2 ? 1.6 : 3.2;
-        c.beginPath();
-        c.moveTo(0, 0);
-        c.lineTo(Math.cos(ang) * len, Math.sin(ang) * len * 0.72);
-        c.stroke();
-      }
+      muzzleStar(c, pal, this.flash);
       c.restore();
     }
-
     c.restore();
   };
 
@@ -7218,6 +7384,7 @@
     bindParkourInput();
     bindThumbPads();
     setupFullscreen();
+    loadAllArt();          // 枪模/无人机大图后台加载，没加载完自动走矢量
 
     /* 切到后台/锁屏：立刻停掉复读与所有语音，回来不补播 */
     document.addEventListener('visibilitychange', function () {
@@ -7566,6 +7733,12 @@
       return JSON.parse(JSON.stringify(mrec(id)));
     },
     wordTile: wordTile,
-    phonics: phonics
+    phonics: phonics,
+    artReady: function () {
+      var out = {};
+      ['gun_default', 'gun_gold', 'gun_frost', 'drone_normal', 'drone_elite']
+        .forEach(function (n) { out[n] = !!art(n); });
+      return out;
+    }
   };
 })();
