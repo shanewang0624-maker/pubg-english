@@ -2204,19 +2204,23 @@
   #evac-words {
     flex: 0 1 auto;
     width: min(430px, 92vw);
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 9px;
-    align-content: center;
+    display: flex;
+    flex-wrap: wrap;
     justify-content: center;
+    align-content: center;
+    gap: 9px;
     padding: 9px 0;
     min-height: 0;
     overflow: hidden;
   }
+  .evac-card { width: calc((100% - 9px) / 2); }
+  #evac-words.n3 .evac-card,
+  #evac-words.n5 .evac-card { width: calc((100% - 18px) / 3); }
 
   .evac-card {
     position: relative;
     display: flex;
+    box-sizing: border-box;
     flex-direction: column;
     align-items: center;
     justify-content: center;
@@ -2274,7 +2278,7 @@
   .q4 .ec-crest { border-color: rgba(255,214,120,0.7); }
   .q4 .ec-crest i { background: #ffd479; box-shadow: 0 0 12px rgba(255,212,121,1); }
 
-  #evac-words.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
   body.is-landscape #evac-words.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   body.is-landscape #evac-words.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
@@ -3548,11 +3552,13 @@
   body.is-landscape .evac-chips { gap: 4px; }
   body.is-landscape .ec-chip { font-size: 9.5px; padding: 2px 8px; }
   body.is-landscape #evac-words {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
     width: min(740px, 92vw);
     gap: 8px;
     padding: 6px 0;
   }
+  body.is-landscape .evac-card { width: calc((100% - 24px) / 4); }
+  body.is-landscape #evac-words.n3 .evac-card { width: calc((100% - 16px) / 3); }
+  body.is-landscape #evac-words.n5 .evac-card { width: calc((100% - 32px) / 5); }
   body.is-landscape .evac-card { padding: 7px 4px 6px; gap: 2px; }
   body.is-landscape .ec-crest { width: 22px; height: 22px; }
   body.is-landscape .ec-en { font-size: 18px; }
