@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>音频试听台 · pubg-english</title>
+<style>
+  :root{
+    --bg:#0b0e12; --panel:#141a21; --line:#232c36;
+    --txt:#e6ebf0; --dim:#9aa5b3; --accent:#f5a623; --accent2:#ffd166;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:28px 20px 60px;
+    background:radial-gradient(1200px 600px at 50% -200px,#1b2430 0%,var(--bg) 60%);
+    color:var(--txt);
+    font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    min-height:100vh;
+  }
+  .wrap{max-width:760px;margin:0 auto}
+  h1{
+    font-size:19px;margin:0 0 4px;letter-spacing:.08em;font-weight:600;
+  }
+  h1 span{color:var(--accent)}
+  .sub{color:var(--dim);font-size:12.5px;margin-bottom:22px;line-height:1.7}
+  .bar{
+    display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px;
+  }
+  button.top{
+    background:var(--panel);color:var(--txt);border:1px solid var(--line);
+    border-radius:8px;padding:7px 14px;font-size:12.5px;cursor:pointer;
+    transition:.15s;
+  }
+  button.top:hover{border-color:var(--accent);color:var(--accent)}
+  h2{
+    font-size:11px;letter-spacing:.14em;color:var(--dim);
+    margin:26px 0 10px;font-weight:600;text-transform:uppercase;
+  }
+  .item{
+    display:flex;align-items:center;gap:12px;
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:10px 14px;margin-bottom:8px;transition:.15s;
+  }
+  .item.on{border-color:var(--accent);background:#1b2027}
+  .id{color:#4a5a6a;font-size:11px;font-variant-numeric:tabular-nums;width:18px;flex:none}
+  .info{flex:1;min-width:0}
+  .fn{font-size:13.5px;font-weight:600;letter-spacing:.02em}
+  .fn em{font-style:normal;color:var(--accent);font-size:11.5px;margin-left:6px;font-weight:500}
+  .use{font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .meta{font-size:11px;color:#5f6b7a;font-variant-numeric:tabular-nums;flex:none;text-align:right}
+  .pbtn{
+    flex:none;width:34px;height:34px;border-radius:50%;
+    border:1px solid var(--line);background:#0f1419;color:var(--accent);
+    cursor:pointer;font-size:11px;display:flex;align-items:center;justify-content:center;
+    transition:.15s;
+  }
+  .pbtn:hover{border-color:var(--accent);transform:scale(1.06)}
+  .prog{
+    position:absolute;left:0;bottom:0;height:2px;background:var(--accent);
+    width:0;opacity:.9;border-radius:0 0 10px 10px;
+  }
+  .item{position:relative;overflow:hidden}
+  .foot{margin-top:26px;color:#6b7887;font-size:11.5px;line-height:1.8}
+  .foot code{color:#7d8b9b;background:#131922;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>AUDIO CHECK <span>·</span> 音频试听台</h1>
+  <div class="sub">
+    12 个程序化合成的原创音轨。BGM 默认循环、SFX 单次。<br>
+    点任意一条开始试听，切到下一条会自动停上一条。
+  </div>
+
+  <div class="bar">
+    <button class="top" id="stopAll">全部停止</button>
+    <button class="top" id="seq">顺序过一遍</button>
+    <button class="top" id="loop">循环：开</button>
+  </div>
+
+  <h2>BGM · 背景音乐</h2>
+  <div id="bgm"></div>
+
+  <h2>SFX · 音效</h2>
+  <div id="sfx"></div>
+
+  <div class="foot">
+    规格 44.1kHz 立体声 96kbps，合计约 1.6MB。<br>
+    重生成：<code>python tools/gen_audio.py</code>
+  </div>
+</div>
+
+<script>
+const BGM = [
+  ['lobby',   '大厅 / 战前单词卡 / 战利品词库', 0.28],
+  ['run',     '跑酷 / 开镜 / 密码箱 / 军械库',  0.25],
+  ['boss',    '第 6 关 · 重装机甲 BOSS',        0.28],
+  ['victory', '撤离结算（单次）',               0.35]
+];
+const SFX = [
+  ['click',  'UI 点击 / 切关'],
+  ['reload', '进入战场 / 装弹出发'],
+  ['swipe',  '切道 / 跳跃 / 滑铲'],
+  ['coin',   '拾取金币'],
+  ['hit',    '撞碎正确箱子 / 破冰充能'],
+  ['shot',   '开镜开火 / 击破弱点'],
+  ['wrong',  '选错 / 受击'],
+  ['heli',   '直升机悬停撤离']
+];
+
+const audios = {};
+let cur = null;
+let loopOn = true;
+
+function build(host, list, dir, startId) {
+  list.forEach(([name, use, vol], i) => {
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.id = 'row-' + name;
+    const a = new Audio(dir + '/' + name + '.mp3');
+    a.preload = 'metadata';
+    a.loop = dir === 'bgm' && name !== 'victory';
+    a.volume = vol == null ? 0.85 : Math.min(1, vol * 2.2);
+    audios[name] = a;
+
+    row.innerHTML =
+      '<div class="id">' + String(startId + i).padStart(2, '0') + '</div>' +
+      '<div class="info"><div class="fn">' + name + '.mp3<em>' +
+        (dir === 'bgm' ? 'BGM' : 'SFX') + '</em></div>' +
+      '<div class="use">' + use + '</div></div>' +
+      '<div class="meta"><span class="dur">--</span></div>' +
+      '<button class="pbtn">▶</button>' +
+      '<div class="prog"></div>';
+
+    a.addEventListener('loadedmetadata', () => {
+      row.querySelector('.dur').textContent = a.duration.toFixed(2) + 's';
+    });
+    a.addEventListener('timeupdate', () => {
+      if (a.duration) row.querySelector('.prog').style.width =
+        (a.currentTime / a.duration * 100) + '%';
+    });
+    a.addEventListener('ended', () => {
+      row.classList.remove('on');
+      row.querySelector('.pbtn').textContent = '▶';
+      row.querySelector('.prog').style.width = '0%';
+      if (cur === a) cur = null;
+    });
+    row.querySelector('.pbtn').onclick = () => toggle(name);
+    host.appendChild(row);
+  });
+}
+
+function toggle(name) {
+  const a = audios[name];
+  if (!a) return;
+  if (cur === a && !a.paused) { a.pause(); mark(name, false); cur = null; return; }
+  stopAll();
+  a.currentTime = 0;
+  a.play().catch(() => {});
+  cur = a;
+  mark(name, true);
+}
+
+function mark(name, on) {
+  const row = document.getElementById('row-' + name);
+  if (!row) return;
+  row.classList.toggle('on', on);
+  row.querySelector('.pbtn').textContent = on ? '■' : '▶';
+  if (!on) row.querySelector('.prog').style.width = '0%';
+}
+
+function stopAll() {
+  Object.keys(audios).forEach(k => {
+    const a = audios[k];
+    if (!a.paused) a.pause();
+    if (cur === a) mark(k, false);
+  });
+  cur = null;
+}
+
+build(document.getElementById('bgm'), BGM, 'bgm', 1);
+build(document.getElementById('sfx'), SFX, 'sfx', 5);
+
+document.getElementById('stopAll').onclick = stopAll;
+
+document.getElementById('seq').onclick = function () {
+  const order = BGM.map(x => x[0]).concat(SFX.map(x => x[0]));
+  let i = 0;
+  (function next() {
+    if (i >= order.length) return;
+    const name = order[i++];
+    const a = audios[name];
+    stopAll();
+    a.currentTime = 0;
+    a.play().catch(() => {});
+    cur = a;
+    mark(name, true);
+    a.addEventListener('ended', next, { once: true });
+    if (BGM.some(x => x[0] === name)) {
+      // BGM 循环的听 12 秒就够了，手动推进
+      setTimeout(() => { if (cur === a) { a.pause(); mark(name, false); next(); } }, 12000);
+    }
+  })();
+};
+
+document.getElementById('loop').onclick = function () {
+  loopOn = !loopOn;
+  this.textContent = '循环：' + (loopOn ? '开' : '关');
+  Object.keys(audios).forEach(k => {
+    const isBgm = BGM.some(x => x[0] === k);
+    audios[k].loop = isBgm && k !== 'victory' && loopOn;
+  });
+};
+</script>
+</body>
+</html>

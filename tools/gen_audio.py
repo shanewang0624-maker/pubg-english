@@ -1,0 +1,452 @@
+# -*- coding: utf-8 -*-
+"""
+pubg-english 音频合成器
+全部程序化生成（加法合成 + FFT 带通 + 包络），不含任何受版权保护的采样。
+输出 4 首 BGM (mp3 96k stereo) + 8 个 SFX (mp3 96k)。
+"""
+import os, wave, subprocess, math
+import numpy as np
+
+SR = 44100
+rng = np.random.default_rng(20261206)
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", "assets", "audio"))
+# 中间 WAV 优先落 F 盘，避免把 C 盘临时目录写满
+_TMPBASE = "F:/tmp" if os.path.isdir("F:/tmp") else os.environ.get("TEMP", "/tmp")
+TMPW = os.path.join(_TMPBASE, "pubg_wav")
+os.makedirs(TMPW, exist_ok=True)
+
+BGM_NAMES = ("lobby", "run", "boss", "victory")
+
+
+def ns(d):
+    return max(1, int(round(d * SR)))
+
+
+# ---------------------------------------------------------------- 波形合成
+def _harm(freq, dur, kind, nharm, p, detune=0.0):
+    """加法合成，谐波幅度 1/k^p，最高谐波限制在 12kHz 以内，天然抗混叠。"""
+    n = ns(dur)
+    t = np.arange(n) / SR
+    f = freq * (1.0 + detune)
+    nh = int(min(nharm, max(1, 12000.0 / max(f, 20.0))))
+    out = np.zeros(n)
+    k = 1
+    while k <= nh:
+        if kind == "square":
+            if k % 2 == 1:
+                out += (1.0 / k ** p) * np.sin(2 * np.pi * f * k * t)
+        elif kind == "tri":
+            if k % 2 == 1:
+                sgn = 1.0 if (k % 4 == 1) else -1.0
+                out += sgn * (1.0 / (k ** p)) * np.sin(2 * np.pi * f * k * t)
+        else:  # saw
+            out += (1.0 / k ** p) * np.sin(2 * np.pi * f * k * t)
+        k += 1
+    return out
+
+
+def bp(x, lo=0.0, hi=0.0, order=2):
+    """FFT 域零相位带通，零相位会有轻微预回声，对短音效无影响。"""
+    n = len(x)
+    if n < 16:
+        return x
+    X = np.fft.rfft(x)
+    f = np.maximum(np.fft.rfftfreq(n, 1.0 / SR), 1.0)
+    r = np.ones_like(f)
+    if lo > 0:
+        r *= 1.0 / np.sqrt(1.0 + (lo / f) ** (2 * order))
+    if hi > 0:
+        r *= 1.0 / np.sqrt(1.0 + (f / hi) ** (2 * order))
+    return np.fft.irfft(X * r, n=n)
+
+
+def perc(dur, a=0.002, k=9.0):
+    n = ns(dur)
+    t = np.arange(n) / SR
+    e = np.exp(-k * t)
+    na = ns(a)
+    if 1 < na < n:
+        e[:na] *= np.linspace(0.0, 1.0, na)
+    return e
+
+
+def sust(dur, a=0.03, d=0.12, s=0.78, rel=0.15):
+    n = ns(dur)
+    e = np.full(n, s)
+    na = min(n, ns(a))
+    nd = min(n - na, ns(d))
+    nr = min(n, ns(rel))
+    if na > 1:
+        e[:na] = np.linspace(0.0, 1.0, na)
+    if nd > 1:
+        e[na:na + nd] = 1.0 + (s - 1.0) * np.linspace(0.0, 1.0, nd)
+    if nr > 1:
+        e[n - nr:] *= np.linspace(1.0, 0.0, nr) ** 1.3
+    return e
+
+
+# ---------------------------------------------------------------- 立体声混音台
+class Mix:
+    def __init__(self, dur, stereo=True):
+        self.n = ns(dur) + ns(0.5)
+        self.st = stereo
+        self.buf = np.zeros((2, self.n)) if stereo else np.zeros((1, self.n))
+
+    def add(self, sig, at, pan=0.0, gain=1.0):
+        i = int(at * SR)
+        if i >= self.n or i < 0:
+            return
+        j = min(self.n, i + len(sig))
+        s = sig[: j - i] * gain
+        if not self.st:
+            self.buf[0, i:j] += s
+            return
+        ang = (max(-1.0, min(1.0, pan)) + 1.0) * math.pi / 4.0
+        self.buf[0, i:j] += s * math.cos(ang) * 1.4142
+        self.buf[1, i:j] += s * math.sin(ang) * 1.4142
+
+    def out(self, total, fade_out=0.03, fade_in=0.005):
+        y = self.buf[:, : ns(total)]
+        fi, fo = ns(fade_in), ns(fade_out)
+        if fi > 1:
+            y[:, :fi] *= np.linspace(0.0, 1.0, fi)
+        if fo > 1:
+            y[:, -fo:] *= np.linspace(1.0, 0.0, fo)
+        return y
+
+
+# ---------------------------------------------------------------- 鼓 / 音色
+def kick(f0=155.0, f1=44.0, dur=0.25, kk=13.0):
+    n = ns(dur)
+    t = np.arange(n) / SR
+    f = f0 * (f1 / f0) ** (t / dur)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    y = np.sin(ph) * np.exp(-t * kk)
+    y += bp(rng.standard_normal(n), 1000.0, 9000.0) * np.exp(-t * 260.0) * 0.22
+    return y
+
+
+def snare(dur=0.2):
+    n = ns(dur)
+    t = np.arange(n) / SR
+    noise = bp(rng.standard_normal(n), 1300.0, 7500.0) * np.exp(-t * 20.0)
+    body = _harm(196.0, dur, "tri", 5, 1.8) * np.exp(-t * 26.0) * 0.5
+    return noise * 0.85 + body
+
+
+def hat(dur=0.09):
+    n = ns(dur)
+    t = np.arange(n) / SR
+    return bp(rng.standard_normal(n), 6200.0, 0.0) * np.exp(-t * 75.0) * 0.5
+
+
+def bass_note(f, dur, p=1.7, nh=9):
+    return _harm(f, dur, "saw", nh, p) * perc(dur, 0.004, 3.0)
+
+
+def brass_note(f, dur, dark=False):
+    p = 1.9 if dark else 1.35
+    nh = 10 if dark else 22
+    a = _harm(f, dur, "saw", nh, p, +0.004)
+    b = _harm(f, dur, "saw", nh, p, -0.004)
+    return (a + b) * 0.5 * sust(dur, 0.035, 0.12, 0.78, min(0.2, dur * 0.3))
+
+
+def pad_note(f, dur):
+    return _harm(f, dur, "tri", 9, 2.2) * sust(dur, 0.4, 0.2, 0.9, 0.6)
+
+
+def arp_note(f, dur):
+    return _harm(f, dur, "square", 9, 1.5) * perc(dur, 0.002, 16.0)
+
+
+# ---------------------------------------------------------------- 和声（D 大调，与前端合成器一致）
+PROG = [
+    (73.42, (293.66, 369.99, 440.00)),   # D
+    (110.00, (220.00, 277.18, 329.63)),  # A
+    (123.47, (246.94, 293.66, 369.99)),  # Bm
+    (98.00, (196.00, 246.94, 293.66)),   # G
+    (73.42, (293.66, 369.99, 440.00)),   # D
+    (110.00, (220.00, 277.18, 329.63)),  # A
+    (98.00, (196.00, 246.94, 293.66)),   # G
+    (110.00, (220.00, 277.18, 329.63)),  # A
+]
+
+
+def music(kind):
+    bpm, reps = {"lobby": (126, 3), "run": (138, 3), "boss": (148, 3)}[kind]
+    use_pad = kind == "lobby"
+    use_arp = kind in ("run", "boss")
+    dark = kind == "boss"
+
+    step = 60.0 / bpm / 4.0
+    bar = step * 16.0
+    total = bar * 8 * reps
+    m = Mix(total, stereo=True)
+    hatv = 0.85 if kind == "lobby" else (1.15 if kind == "run" else 1.3)
+
+    for r in range(reps):
+        for b in range(8):
+            t0 = (r * 8 + b) * bar
+            root, chord = PROG[b]
+
+            # 鼓组
+            for s in (0, 4, 8, 12):
+                m.add(kick(), t0 + s * step, 0.0, 0.92)
+            for s in (4, 12):
+                m.add(snare(), t0 + s * step, 0.06, 0.34)
+            for s in range(0, 16, 2):
+                g = 0.115 if s % 4 else 0.075
+                m.add(hat(), t0 + s * step, -0.22 if s % 4 else 0.24, g * hatv)
+
+            # 贝斯
+            for s, mul, g in ((0, 1.0, 0.55), (3, 1.0, 0.50), (6, 2.0, 0.38),
+                              (8, 1.0, 0.55), (11, 1.0, 0.50), (14, 1.5, 0.34)):
+                m.add(bass_note(root * mul, step * 1.7, 1.9 if dark else 1.7),
+                      t0 + s * step, -0.10, g)
+
+            # 铜管主题
+            bl = step * 3.2
+            chord_sig = np.zeros(ns(bl))
+            for f in chord:
+                chord_sig += brass_note(f, bl, dark)
+            chord_sig /= len(chord)
+            m.add(chord_sig, t0, 0.16, 0.30 if not dark else 0.26)
+            m.add(brass_note(chord[2] * 2, step * 1.4, dark), t0 + 6 * step, 0.30, 0.15)
+            for k in range(3):
+                m.add(brass_note(chord[k] * 2, step * 1.1, dark),
+                      t0 + 10 * step + k * 0.055, 0.34, 0.10)
+
+            # 长音 pad（大厅）
+            if use_pad:
+                for f in chord:
+                    m.add(pad_note(f * 0.5, bar * 0.99), t0, -0.28, 0.085)
+                m.add(pad_note(root * 2, bar * 0.99), t0, 0.26, 0.05)
+
+            # 16 分琶音（跑酷 / BOSS）
+            if use_arp:
+                seq = (chord[0] * 2, chord[1] * 2, chord[2] * 2,
+                       chord[0] * 4, chord[2] * 2, chord[1] * 2)
+                for s in range(16):
+                    f = seq[s % len(seq)]
+                    m.add(arp_note(f, step * 0.9), t0 + s * step,
+                          0.22 if s % 2 else -0.22, 0.072)
+
+            # BOSS：三全音张力 + 加密军鼓
+            if dark:
+                m.add(_harm(311.13, bar * 0.55, "saw", 6, 2.2) *
+                      sust(bar * 0.55, 0.3, 0.2, 0.7, 0.3), t0 + 8 * step, 0.0, 0.055)
+                for s in (7, 15):
+                    m.add(snare(0.16), t0 + s * step, -0.04, 0.20)
+
+    return m.out(total), total
+
+
+# ---------------------------------------------------------------- 音效
+def metal_click(f, dur, k, bright=1.8):
+    n = ns(dur)
+    t = np.arange(n) / SR
+    y = _harm(f, dur, "square", 6, 1.15) * np.exp(-t * k) * 0.42
+    y += bp(rng.standard_normal(n), f * bright, 11000.0) * np.exp(-t * k * 0.9) * 0.58
+    return y
+
+
+def sfx_click():
+    n = ns(0.13)
+    y = _harm(3200.0, 0.13, "square", 7, 1.1) * perc(0.13, 0.0008, 80.0)
+    y += bp(rng.standard_normal(n), 2600.0, 12000.0) * perc(0.13, 0.0005, 150.0) * 0.25
+    y += _harm(1900.0, 0.13, "sine", 3, 1.0) * perc(0.13, 0.0005, 110.0) * 0.3
+    return y
+
+
+def sfx_reload():
+    m = Mix(0.75, stereo=False)
+    m.add(metal_click(900.0, 0.13, 62.0), 0.000, 0.0, 0.62)   # 栓上抬
+    m.add(metal_click(620.0, 0.13, 55.0), 0.085, 0.0, 0.55)   # 退壳
+    m.add(metal_click(1500.0, 0.12, 48.0), 0.195, 0.0, 0.45)  # 弹匣卡入
+    n = ns(0.2)
+    t = np.arange(n) / SR
+    m.add(bp(rng.standard_normal(n), 700.0, 3200.0) * np.exp(-t * 14.0) * 0.14, 0.30, 0.0, 1.0)
+    m.add(metal_click(470.0, 0.16, 70.0), 0.425, 0.0, 0.72)   # 拉栓到位
+    m.add(metal_click(1250.0, 0.10, 90.0), 0.470, 0.0, 0.28)  # 余振
+    return m.out(0.75, 0.05)[0]
+
+
+def sfx_swipe():
+    dur = 0.34
+    n = ns(dur)
+    t = np.arange(n) / SR
+    src = rng.standard_normal(n)
+    hi = bp(src, 1200.0, 6000.0) * np.exp(-t * 10.0)
+    lo = bp(src, 250.0, 1400.0) * np.exp(-t * 8.0)
+    w = np.clip(t / 0.18, 0.0, 1.0)
+    y = hi * (1.0 - w) * 0.85 + lo * w * 0.75
+    y *= np.clip(t / 0.012, 0.0, 1.0)
+    return y
+
+
+def sfx_coin():
+    m = Mix(0.5, stereo=False)
+    for i, (f, at) in enumerate(((1790.0, 0.0), (2650.0, 0.058))):
+        d = 0.30
+        n = ns(d)
+        t = np.arange(n) / SR
+        s = (np.sin(2 * np.pi * f * t) + 0.35 * np.sin(2 * np.pi * f * 2 * t) +
+             0.12 * np.sin(2 * np.pi * f * 3 * t)) * np.exp(-t * 15.0) * 0.5
+        m.add(s, at, 0.0, 1.0)
+    return m.out(0.5, 0.05)[0]
+
+
+def sfx_hit():
+    m = Mix(0.42, stereo=False)
+    n = ns(0.42)
+    t = np.arange(n) / SR
+    m.add(bp(rng.standard_normal(n), 1900.0, 12000.0) * np.exp(-t * 28.0) * 0.62, 0.0, 0.0, 1.0)
+    m.add(_harm(238.0, 0.18, "square", 7, 1.1) * perc(0.18, 0.001, 22.0), 0.0, 0.0, 0.45)
+    m.add(np.sin(2 * np.pi * 4300.0 * t) * np.exp(-t * 42.0), 0.0, 0.0, 0.10)
+    return m.out(0.42, 0.05)[0]
+
+
+def sfx_shot():
+    dur = 1.15
+    n = ns(dur)
+    t = np.arange(n) / SR
+    crack = bp(rng.standard_normal(n), 300.0, 9500.0) * np.exp(-t * 55.0) * 0.95
+    f = 120.0 * (38.0 / 120.0) ** (np.minimum(t, 0.4) / 0.4)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    thump = np.sin(ph) * np.exp(-t * 7.0) * 0.9
+    tail = bp(rng.standard_normal(n), 200.0, 3200.0) * np.exp(-t * 4.0) * 0.30
+    y = crack + thump + tail
+    # 简易梳状混响（尾部空间感）
+    for i, d in enumerate((0.037, 0.055, 0.073, 0.095)):
+        k = ns(d)
+        y[k:] += y[:-k] * (0.30 ** (i + 1)) * 0.9
+    return y
+
+
+def sfx_wrong():
+    dur = 0.36
+    n = ns(dur)
+    t = np.arange(n) / SR
+    f = 190.0 * (116.0 / 190.0) ** (t / dur)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    y = np.sin(ph) * 0.60 + np.sin(2 * ph) * 0.16 + np.sin(3 * ph) * 0.07
+    y *= np.clip(t / 0.006, 0.0, 1.0) * np.exp(-t * 6.5)
+    return y
+
+
+def sfx_heli():
+    dur = 2.9
+    n = ns(dur)
+    t = np.arange(n) / SR
+    rumble = bp(rng.standard_normal(n), 0.0, 380.0, 3) * 0.55
+    low = np.sin(2 * np.pi * 52.0 * t) * 0.32
+    blade = np.zeros(n)
+    per, tt = 0.165, 0.0
+    k = 0
+    while tt < dur:
+        d = 0.10
+        m = ns(d)
+        s = np.arange(m) / SR
+        amp = 0.50 * (0.72 + 0.28 * math.sin(2 * math.pi * 2.3 * tt))
+        seg = np.sin(2 * np.pi * 68.0 * s) * np.exp(-s * 38.0) * amp
+        i = ns(tt)
+        j = min(n, i + m)
+        blade[i:j] += seg[: j - i]
+        tt += per
+        k += 1
+    y = (rumble + low + blade) * 0.78
+    env = np.minimum(1.0, t / 0.35) * np.minimum(1.0, (dur - t) / 0.6)
+    return y * np.maximum(env, 0.0)
+
+
+def sfx_victory():
+    total = 5.8
+    m = Mix(total, stereo=True)
+    # 军号上行琶音
+    notes = (587.33, 739.99, 880.00, 1174.66, 1479.98, 1760.00)
+    for i, f in enumerate(notes):
+        m.add(brass_note(f, 0.30), i * 0.088, 0.10, 0.22)
+    # 落地重击 + 全和弦
+    m.add(kick(160.0, 40.0, 0.55, 8.0), 0.92, 0.0, 1.0)
+    chord = (293.66, 369.99, 440.00, 587.33)
+    cs = np.zeros(ns(2.8))
+    for f in chord:
+        cs += brass_note(f, 2.8)
+    m.add(cs / len(chord), 1.02, 0.0, 0.34)
+    m.add(pad_note(146.83, 3.4), 1.02, -0.1, 0.16)
+    # 军鼓滚奏
+    for i in range(9):
+        m.add(snare(0.14), 0.70 + i * 0.055, -0.15 + i * 0.03, 0.18 + i * 0.012)
+    # 尾镲
+    n2 = ns(1.6)
+    m.add(bp(rng.standard_normal(n2), 5000.0, 0.0) * np.exp(-np.arange(n2) / SR * 3.6) * 0.12,
+          1.05, 0.2, 1.0)
+    return m.out(total, 0.35, 0.008)
+
+
+# ---------------------------------------------------------------- 归一化 & 导出
+def norm(x, rms_target, ceiling=0.94):
+    r = np.sqrt(np.mean(x ** 2)) + 1e-12
+    y = x * (rms_target / r)
+    p = np.max(np.abs(y)) + 1e-12
+    if p > ceiling:
+        y *= ceiling / p
+    return y
+
+
+def write_mp3(name, x, bitrate="96k"):
+    x = np.clip(np.nan_to_num(x), -1.0, 1.0)
+    if x.ndim == 1:
+        x = np.vstack([x, x])
+    wav_path = os.path.join(TMPW, name + ".wav")
+    inter = (x.T * 32767.0).astype("<i2")
+    with wave.open(wav_path, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(inter.tobytes())
+    sub = "bgm" if name in BGM_NAMES else "sfx"
+    out = os.path.join(ROOT, sub, name + ".mp3")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    raw = os.path.join(TMPW, name + ".raw.mp3")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", wav_path,
+                    "-c:a", "mp3_mf", "-b:a", bitrate,
+                    "-ac", "2", "-ar", "44100", raw], check=True)
+    # mp3_mf 会把平均码率字段写错（实际 96k 却标成 332k），导致 ffprobe 与
+    # 部分播放器把时长算错。无损重封装一次，重写 Xing/Info 头即可修正。
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", raw, "-c", "copy",
+                    "-write_xing", "1", out], check=True)
+    try:
+        os.remove(raw)
+    except OSError:
+        pass
+    return out, os.path.getsize(out)
+
+
+def main():
+    jobs = []
+    for kind, rms in (("lobby", 0.130), ("run", 0.135), ("boss", 0.145)):
+        sig, total = music(kind)
+        jobs.append((kind, norm(sig, rms)))
+        print("  render %-9s %6.2fs" % (kind, total))
+
+    vic = sfx_victory()
+    jobs.append(("victory", norm(vic, 0.140)))
+
+    sfx_list = [("click", sfx_click, 0.130), ("reload", sfx_reload, 0.180),
+                ("swipe", sfx_swipe, 0.150), ("coin", sfx_coin, 0.160),
+                ("hit", sfx_hit, 0.190), ("shot", sfx_shot, 0.200),
+                ("wrong", sfx_wrong, 0.170), ("heli", sfx_heli, 0.140)]
+    for nm, fn, rms in sfx_list:
+        jobs.append((nm, norm(fn(), rms)))
+
+    print("\n%-10s %9s" % ("file", "size"))
+    for name, sig in jobs:
+        out, size = write_mp3(name, sig)
+        print("%-10s %8.1f KB  %s" % (name, size / 1024.0, out))
+
+
+if __name__ == "__main__":
+    main()
