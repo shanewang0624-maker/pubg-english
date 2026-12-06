@@ -329,6 +329,12 @@ window.Sound = (function () {
       noiseBurst(0.32, 2600, 400, 0.22, 'lowpass');
       tone(420, 0.3, 'square', 0.1, 180);
     },
+    /* 冰面：短促高频碎裂声 */
+    ice: function () {
+      if (!ensureCtx()) return;
+      noiseBurst(0.16, 3600, 1100, 0.09, 'highpass');
+      tone(1480, 0.10, 'sine', 0.05, 2200);
+    },
     /* 金币：两声短促金属，第二声高八度 */
     coin: function () {
       if (!ensureCtx()) return;

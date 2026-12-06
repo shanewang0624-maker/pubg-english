@@ -13,16 +13,19 @@
      assets/<name>.webp 优先，缺失自动退 assets/<name>.png，
      再缺失则渲染 Canvas 兜底图，绝不白屏。 */
   window.METRO_ASSET_LIST = [
-    // 场景背景 3
-    'bg_station', 'bg_train', 'bg_vault',
+    // 场景背景 6
+    'bg_level1', 'bg_level2', 'bg_level3', 'bg_level4', 'bg_level5', 'bg_level6',
     // 主角动作 5（run_sheet 是 128 帧跑步精灵图，run1/run2 留作兜底）
     'hero_run1', 'hero_run2', 'hero_jump', 'hero_slide', 'hero_run_sheet',
-    // 道具与敌人 6
-    'prop_crate', 'prop_barricade', 'prop_bot', 'prop_safe', 'prop_gold', 'prop_rifle',
-    // 单词卡片图 12
+    // 道具与敌人 7
+    'prop_crate', 'prop_barricade', 'prop_bot', 'prop_safe', 'prop_gold', 'prop_rifle', 'prop_boss_mech',
+    // 单词卡片图 24
     'word_map', 'word_bag', 'word_box', 'word_sun',
     'word_dog', 'word_cat', 'word_jump', 'word_run',
-    'word_red', 'word_gold', 'word_hat', 'word_bat'
+    'word_red', 'word_gold', 'word_hat', 'word_bat',
+    'word_bike', 'word_cake', 'word_kite', 'word_rope',
+    'word_ship', 'word_star', 'word_fish', 'word_frog',
+    'word_vest', 'word_mask', 'word_chip', 'word_win'
   ];
 
   /* 一个词 = 英文 + 中文 + 贴图名 + 兜底 emoji */
@@ -64,6 +67,39 @@
       sleeper: 'rgba(240, 150, 130, 0.15)',
       pillar: '#1d0a0d',
       rim: 'rgba(255,107,94,0.32)'    // 金库琥珀红
+    },
+    market: {
+      sky: ['#12081a', '#241033', '#3d1a4a'],
+      fog: 'rgba(220, 130, 255, 0.06)',
+      floor: ['#1a0f22', '#0a0508'],
+      rail: '#d08ab8',
+      light: '#c86bff',
+      accent: '#ffcf6b',
+      sleeper: 'rgba(210, 140, 200, 0.16)',
+      pillar: '#140a1c',
+      rim: 'rgba(200,107,255,0.30)'    // 黑市霓虹紫
+    },
+    ice: {
+      sky: ['#061018', '#0c2436', '#12475e'],
+      fog: 'rgba(130, 220, 255, 0.07)',
+      floor: ['#122430', '#060d13'],
+      rail: '#8fdcff',
+      light: '#66c8ff',
+      accent: '#a8ecff',
+      sleeper: 'rgba(150, 220, 240, 0.16)',
+      pillar: '#08161f',
+      rim: 'rgba(102,200,255,0.32)'    // 冰蓝
+    },
+    mech: {
+      sky: ['#160a0a', '#2a0f0f', '#481818'],
+      fog: 'rgba(255, 120, 90, 0.07)',
+      floor: ['#241314', '#0e0607'],
+      rail: '#e88a72',
+      light: '#ff6a5a',
+      accent: '#ffd166',
+      sleeper: 'rgba(240, 150, 130, 0.15)',
+      pillar: '#180a0b',
+      rim: 'rgba(255,106,90,0.34)'     // 机甲警报红
     }
   };
 
@@ -73,7 +109,7 @@
       id: 1,
       name: '荒岛地铁站',
       tagline: '听音切道 · 破箱推进',
-      bg: 'bg_station',
+      bg: 'bg_level1',
       theme: THEMES.station,
       words: [
         word('map', '地图', '🗺️'),
@@ -99,7 +135,7 @@
       id: 2,
       name: '废弃车厢区',
       tagline: '听指令跳跃 · 密码箱推理',
-      bg: 'bg_train',
+      bg: 'bg_level2',
       theme: THEMES.train,
       words: [
         word('dog', '小狗', '🐶'),
@@ -132,7 +168,7 @@
       id: 3,
       name: '辐射区金库',
       tagline: '六格背包 · 拼读装枪',
-      bg: 'bg_vault',
+      bg: 'bg_level3',
       theme: THEMES.vault,
       words: [
         word('red', '红色', '🟥'),
@@ -156,6 +192,86 @@
         rewardCoins: 800
       },
       reward: { crate: 100, gold: 500, hit: 150, goldHit: 500, clear: 900 }
+    },
+
+    /* ------------------------------------------------------------------ 第 4 关 */
+    {
+      id: 4,
+      name: '迷雾地下黑市',
+      tagline: '热成像索敌 · 黑市暗流',
+      bg: 'bg_level4',
+      theme: THEMES.market,
+      words: [
+        word('bike', '自行车', '🚲'),
+        word('cake', '蛋糕', '🎂'),
+        word('kite', '风筝', '🪁'),
+        word('rope', '绳索', '🪢')
+      ],
+      flow: ['loadout', 'parkour', 'scope', 'evac'],
+      parkour: {
+        waves: 6, twoCrateWaves: 2, barricades: 1, gold: false,
+        baseSpeed: 0.215, bulletTimeAt: 0.30
+      },
+      // night: 倍镜切夜视/热成像（绿底 + 热源橙红 + 扫描线）
+      scope: { rounds: 4, options: 3, night: true },
+      reward: { crate: 100, hit: 150, clear: 700 }
+    },
+
+    /* ------------------------------------------------------------------ 第 5 关 */
+    {
+      id: 5,
+      name: '冰封核电站隧道',
+      tagline: '冰面加速 · 激光破冰',
+      bg: 'bg_level5',
+      theme: THEMES.ice,
+      words: [
+        word('ship', '轮船', '🚢'),
+        word('star', '星星', '⭐'),
+        word('fish', '鱼', '🐟'),
+        word('frog', '青蛙', '🐸')
+      ],
+      flow: ['loadout', 'parkour', 'cipher', 'scope', 'evac'],
+      // ice: 跑道上刷冰面加速带
+      parkour: {
+        waves: 6, twoCrateWaves: 2, barricades: 2, gold: false,
+        baseSpeed: 0.228, bulletTimeAt: 0.30, ice: true
+      },
+      scope: { rounds: 4, options: 3 },
+      cipher: {
+        laser: true,          // 激光破冰门：按音节顺序充能
+        clues: [
+          { hint: '🐟', text: '冰层下有鱼群游过，箱子里是它？', answer: 'fish' },
+          { hint: '⭐', text: '冰晶折射出五道光，最亮那个是什么？', answer: 'star' }
+        ]
+      },
+      reward: { crate: 110, hit: 160, clear: 800 }
+    },
+
+    /* ------------------------------------------------------------------ 第 6 关 */
+    {
+      id: 6,
+      name: '重装机甲指挥中心',
+      tagline: '三处弱点 · 终局决战',
+      bg: 'bg_level6',
+      theme: THEMES.mech,
+      words: [
+        word('vest', '防弹衣', '🦺'),
+        word('mask', '面罩', '😷'),
+        word('chip', '芯片', '💾'),
+        word('win', '胜利', '🏆')
+      ],
+      flow: ['loadout', 'parkour', 'scope', 'armory', 'evac'],
+      parkour: {
+        waves: 7, twoCrateWaves: 2, barricades: 2, gold: true,
+        baseSpeed: 0.238, bulletTimeAt: 0.30
+      },
+      // boss: 倍镜换成弱点狙击，依次击破左肩 / 右臂 / 胸口核心
+      scope: { rounds: 4, options: 3, boss: true },
+      armory: {
+        targets: ['vest', 'mask', 'chip'],
+        rewardCoins: 900
+      },
+      reward: { crate: 120, gold: 600, hit: 180, goldHit: 600, clear: 1000 }
     }
   ];
 

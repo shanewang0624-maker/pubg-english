@@ -453,13 +453,20 @@
           '<span class="lc-map-tag">MAP 0' + lv.id + '</span>' +
         '</div>';
 
-      // 地图图：直接用本关的场景背景；加载失败就把整个预览窗收掉，卡片回到纯渐变样式
+      // 地图图降级链：webp -> jpg -> png -> 本关主题渐变，任何一环都不留空框
       var mapBox = card.querySelector('.lc-map');
       var mapImg = mapBox.querySelector('img');
-      mapImg.onerror = function () {
-        mapBox.style.display = 'none';
-        card.classList.add('no-map');
-      };
+      var step = 0;
+      mapImg.addEventListener('error', function () {
+        step++;
+        if (step === 1) { this.src = 'assets/' + lv.bg + '.jpg'; return; }
+        if (step === 2) { this.src = 'assets/' + lv.bg + '.png'; return; }
+        var th = lv.theme || {};
+        var sky = th.sky || ['#0b1a24', '#12303c'];
+        mapBox.classList.add('theme-fallback');
+        mapBox.style.background = 'linear-gradient(150deg,' + sky[1] + ' 0%,' + sky[0] + ' 100%)';
+        if (this.parentNode) this.parentNode.removeChild(this);
+      });
       mapImg.src = 'assets/' + lv.bg + '.webp';
 
       card.addEventListener('click', function () {
@@ -569,6 +576,8 @@
     this.particles = [];
     this.flyers = [];
     this.pickups = [];   // 沿途金币：{lane(-1..1), z, h(高度档), spin}
+    this.icePatches = [];  // 第5关冰面加速带
+    this.iceBoostT = 0;    // 提速剩余时间
     this.textFx = [];    // "+10" 浮字
     this.shake = 0;
     this.finished = false;
@@ -719,6 +728,7 @@
     setTimeout(function () { if (!self.dead) S.speak(ask.en, 0.96); }, 140);
 
     this.spawnCoinRun();
+    if (this.cfg.ice) this.spawnIcePatch();
   };
 
   Parkour.prototype.pass = function (obj) {
@@ -931,12 +941,19 @@
       $('pk-bullet').classList.remove('show');
     }
 
-    var dz = this.cfg.baseSpeed * dt * this.slow + this.cfg.baseSpeed * 0.28 * dt;
+    var iceK = 1 + Math.min(1, this.iceBoostT / 0.5) * 0.42;   // 冰面提速最高 +42%
+    var dz = (this.cfg.baseSpeed * dt * this.slow + this.cfg.baseSpeed * 0.28 * dt) * iceK;
     this.bgScroll += dz;      // 背景与障碍物共用这个推进量，速度天然一致
     this.lastDz = dz;
     for (var k = 0; k < this.objects.length; k++) {
       if (!this.objects[k].resolved) this.objects[k].z -= dz;
     }
+    // 冰面加速带同样吃 dz
+    for (var ii = 0; ii < this.icePatches.length; ii++) {
+      if (!this.icePatches[ii].used) this.icePatches[ii].z -= dz;
+    }
+    this.icePatches = this.icePatches.filter(function (q) { return q.z > -0.4; });
+
     // 金币吃同一个 dz —— 和枕木、流光、木箱严格同速，不会自己漂
     for (var ci = 0; ci < this.pickups.length; ci++) {
       if (!this.pickups[ci].got) this.pickups[ci].z -= dz;
@@ -958,6 +975,7 @@
 
     this.resolveAt();
     this.collectPickups(dt);
+    this.updateIce(dt);
 
     // 下一波
     if (this.objects.every(function (o) { return o.resolved; })) {
@@ -1065,6 +1083,7 @@
     this.drawBackdrop(c, W, H);
     this.drawTrack(c, W, H);
 
+    this.drawIcePatches(c);
     this.drawPickups(c);
 
     // 物体：远的先画
@@ -1170,6 +1189,93 @@
     this.pickups = this.pickups.filter(function (q) {
       return q.z > -0.55 && !(q.got && q.gotT > 0.45);
     });
+  };
+
+  /* ------------------------------------------------ 冰面加速带（第 5 关） */
+
+  Parkour.prototype.spawnIcePatch = function () {
+    this.icePatches.push({
+      lane: Math.floor(Math.random() * 3) - 1,
+      z: 1.0,
+      len: 0.34,
+      used: false
+    });
+  };
+
+  Parkour.prototype.updateIce = function (dt) {
+    if (this.iceBoostT > 0) this.iceBoostT = Math.max(0, this.iceBoostT - dt);
+
+    for (var i = 0; i < this.icePatches.length; i++) {
+      var p = this.icePatches[i];
+      if (p.used) continue;
+      if (p.z > 0.08 || p.z < -p.len) continue;
+      if (p.lane !== this.heroLane - 1) continue;
+
+      p.used = true;
+      this.iceBoostT = 0.6;
+      this.shake = Math.max(this.shake, 2);
+
+      // 冰晶：脚下一小簇
+      var pr = this.project(0, p.lane);
+      for (var k = 0; k < 9; k++) {
+        this.particles.push({
+          x: pr.x + rnd(-18, 18), y: this.baseY + rnd(-4, 6),
+          vx: rnd(-40, 40), vy: rnd(-70, -20),
+          life: 0.55, max: 0.55, size: rnd(1.4, 3),
+          color: 'rgba(180,236,255,0.55)', kind: 'ice', g: 130
+        });
+      }
+      if (S && S.sfx && S.sfx.ice) S.sfx.ice();
+    }
+  };
+
+  Parkour.prototype.drawIcePatches = function (c) {
+    if (!this.icePatches.length) return;
+
+    for (var i = 0; i < this.icePatches.length; i++) {
+      var p = this.icePatches[i];
+      if (p.z < -0.02) continue;
+
+      var zFar = Math.min(1, p.z);
+      var zNear = Math.max(0, p.z - p.len);
+      var pf = this.project(zFar, p.lane);
+      var pn = this.project(zNear, p.lane);
+
+      var wf = this.W * 0.085 * pf.s;
+      var wn = this.W * 0.085 * pn.s;
+
+      c.save();
+      if (p.used) c.globalAlpha = 0.35;
+      c.beginPath();
+      c.moveTo(pf.x - wf, pf.y);
+      c.lineTo(pf.x + wf, pf.y);
+      c.lineTo(pn.x + wn, pn.y);
+      c.lineTo(pn.x - wn, pn.y);
+      c.closePath();
+
+      var g = c.createLinearGradient(pf.x, pf.y, pn.x, pn.y);
+      g.addColorStop(0, 'rgba(140,220,255,0.10)');
+      g.addColorStop(0.45, 'rgba(190,240,255,0.30)');
+      g.addColorStop(1, 'rgba(230,250,255,0.44)');
+      c.fillStyle = g;
+      c.fill();
+
+      c.strokeStyle = 'rgba(200,245,255,0.55)';
+      c.lineWidth = 1;
+      c.stroke();
+
+      // 冰面划痕
+      c.globalAlpha = (p.used ? 0.2 : 0.4);
+      c.strokeStyle = 'rgba(255,255,255,0.7)';
+      c.lineWidth = Math.max(0.6, pn.s * 1.4);
+      for (var s2 = -1; s2 <= 1; s2++) {
+        c.beginPath();
+        c.moveTo(pf.x + wf * 0.4 * s2, pf.y);
+        c.lineTo(pn.x + wn * 0.4 * s2, pn.y);
+        c.stroke();
+      }
+      c.restore();
+    }
   };
 
   Parkour.prototype.drawPickups = function (c) {
@@ -2149,8 +2255,14 @@
     this.currentAsk = ask;
 
     $('scope-progress').textContent = (this.idx + 1) + ' / ' + this.cfg.rounds;
-    $('scope-title').textContent = isGold ? '💰 大金机器人' : '🤖 巡逻机器人';
-    $('scope-tip').textContent = '拖动准星瞄准，点一下开火';
+    $('scope-title').textContent = this.cfg.boss
+      ? '🦾 重装守卫机甲'
+      : (this.cfg.night ? '🌡️ 热成像索敌' : (isGold ? '💰 大金机器人' : '🤖 巡逻机器人'));
+    $('scope-tip').textContent = this.cfg.boss
+      ? '击破弱点护盾 · 还剩 ' + (this.cfg.rounds - this.idx) + ' 处'
+      : (this.cfg.night
+        ? '夜视已开启 · 热源发亮的就是目标'
+        : '拖动准星瞄准，点一下开火');
 
     // 机器人只占镜片中间一段，别贴到圆边上被镜筒裁掉
     var W = this.W;
@@ -2170,8 +2282,63 @@
       };
     }, this);
 
+    if (this.cfg.boss) {
+      var spots = [[-0.165, -0.115], [0.175, 0.035], [0, 0.135]];   // 左肩 / 右臂 / 胸口
+      for (var bi = 0; bi < this.bots.length; bi++) {
+        var sp = spots[bi % spots.length];
+        this.bots[bi].x = this.cx + this.W * sp[0];
+        this.bots[bi].y = this.cy + this.H * sp[1];
+        this.bots[bi].r = Math.min(this.W, this.H) * 0.070;
+        this.bots[bi].weak = bi % 3;
+      }
+    }
+
     var self = this;
     setTimeout(function () { if (!self.dead) S.speak(ask.en, 0.96); }, 220);
+  };
+
+  /* 第 6 关 BOSS 立绘 + 三处弱点护盾 */
+  ScopeStage.prototype.drawBossMech = function (c) {
+    var mech = img('prop_boss_mech');
+    var mh = this.H * 0.60;
+    var mw = mech && mech.naturalWidth ? mh * (mech.naturalWidth / mech.naturalHeight) : mh * 0.92;
+
+    if (mech && mech.complete) {
+      c.save();
+      c.globalAlpha = 0.95;
+      c.drawImage(mech, this.cx - mw / 2, this.cy - mh * 0.44, mw, mh);
+      c.restore();
+    } else {
+      c.save();
+      c.fillStyle = 'rgba(52,44,40,0.85)';
+      c.beginPath();
+      c.ellipse(this.cx, this.cy - mh * 0.1, mw * 0.36, mh * 0.38, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+
+    // 弱点护盾：激活的亮红，已破的留焦痕
+    for (var i = 0; i < this.bots.length; i++) {
+      var b = this.bots[i];
+      if (!b.alive) {
+        c.save();
+        c.globalAlpha = 0.5;
+        c.fillStyle = 'rgba(20,10,8,0.8)';
+        c.beginPath(); c.arc(b.x, b.y, b.r * 0.9, 0, Math.PI * 2); c.fill();
+        c.restore();
+        continue;
+      }
+      var pulse = 0.5 + 0.5 * Math.abs(Math.sin(this.t * 3 + i));
+      c.save();
+      c.strokeStyle = 'rgba(255,86,64,' + (0.45 + pulse * 0.4) + ')';
+      c.lineWidth = 2;
+      c.shadowColor = 'rgba(255,90,60,0.8)';
+      c.shadowBlur = 14;
+      c.beginPath(); c.arc(b.x, b.y, b.r * 1.32, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 0.35 + pulse * 0.3;
+      c.beginPath(); c.arc(b.x, b.y, b.r * 1.62, 0, Math.PI * 2); c.stroke();
+      c.restore();
+    }
   };
 
   ScopeStage.prototype.fire = function () {
@@ -2212,6 +2379,7 @@
       this.bubbleHint(ask);
 
       var gain = bot.gold ? this.level.reward.goldHit : this.level.reward.hit;
+      if (this.cfg.boss) gain *= 2;   // 终局 BOSS：双倍大金
       state.runCoins += gain;
       setHud('开镜');
       $('scope-tip').textContent = '命中！+' + gain;
@@ -2228,10 +2396,20 @@
       }
 
       var self = this;
+      if (this.cfg.boss) $('scope-tip').textContent = '弱点击破！机甲失衡，继续';
       setTimeout(function () {
         if (self.dead) return;
         self.idx++;
-        if (self.idx >= self.cfg.rounds) { self.destroy(); self.onDone(); }
+        if (self.idx >= self.cfg.rounds) {
+          if (self.cfg.boss) {
+            $('scope-title').textContent = '🚁 武装直升机悬停撤离中';
+            $('scope-tip').textContent = '机甲已瘫痪 · 双倍大金结算';
+            self.bossDownT = 0;
+            setTimeout(function () { if (!self.dead) { self.destroy(); self.onDone(); } }, 1500);
+          } else {
+            self.destroy(); self.onDone();
+          }
+        }
         else self.setupRound();
       }, 1150);
     } else {
@@ -2359,9 +2537,56 @@
     c.fillStyle = vg;
     c.fillRect(0, 0, W, H);
 
+    if (this.cfg.boss) this.drawBossMech(c);
+
     // 机器人 + 举牌，按 y 排序（远的先画）
     var arr = this.bots.slice().sort(function (a, b) { return a.y - b.y; });
     for (var i = 0; i < arr.length; i++) this.drawBot(c, arr[i]);
+
+    if (this.cfg.night) this.drawNightVision(c, W, H);
+  };
+
+  /* 第 4 关：夜视 / 热成像。先压暗去彩，再叠绿，最后补扫描线与热源 */
+  ScopeStage.prototype.drawNightVision = function (c, W, H) {
+    c.save();
+    // 压暗 + 去彩（低饱和深绿底）
+    c.fillStyle = 'rgba(6,22,14,0.24)';
+    c.fillRect(0, 0, W, H);
+    c.fillStyle = 'rgba(46,205,120,0.17)';
+    c.fillRect(0, 0, W, H);
+
+    // 目标热源：橙红光斑，越近越亮
+    for (var i = 0; i < this.bots.length; i++) {
+      var b = this.bots[i];
+      if (!b.alive || b.hit) continue;
+      var r = b.r * 1.75;
+      var g = c.createRadialGradient(b.x, b.y, 0, b.x, b.y, r);
+      g.addColorStop(0, 'rgba(255,130,70,0.30)');
+      g.addColorStop(0.5, 'rgba(255,90,45,0.13)');
+      g.addColorStop(1, 'rgba(255,60,30,0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(b.x, b.y, r, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // 扫描线：三条缓慢下移的细亮线
+    for (var k = 0; k < 3; k++) {
+      var sy = ((this.t * 46 + k * H / 3) % H);
+      c.fillStyle = 'rgba(150,255,190,0.06)';
+      c.fillRect(0, sy, W, 2);
+    }
+    // 细密横纹，出显像管质感
+    c.fillStyle = 'rgba(120,255,170,0.028)';
+    for (var ly = 0; ly < H; ly += 4) c.fillRect(0, ly, W, 1);
+
+    // 四角压暗 + 中央提亮
+    var vg = c.createRadialGradient(this.cx, this.cy, this.radius * 0.2, this.cx, this.cy, this.radius * 1.25);
+    vg.addColorStop(0, 'rgba(110,255,170,0.10)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.46)');
+    c.fillStyle = vg;
+    c.fillRect(0, 0, W, H);
+    c.restore();
   };
 
   ScopeStage.prototype.drawBot = function (c, b) {
@@ -2393,9 +2618,9 @@
       c.beginPath(); c.arc(x, y - r * 0.3, r * 0.9, 0, Math.PI * 2); c.fill();
     }
 
-    // 举着的目标牌：牌面就是单词贴图
-    var pw = r * 1.22, ph = pw;
-    var py = y - r * 2.15;
+    // 举着的目标牌：牌面就是单词贴图（BOSS 弱点位更大，得看清是什么词）
+    var pw = r * (this.cfg.boss ? 2.0 : 1.22), ph = pw;
+    var py = y - r * (this.cfg.boss ? 2.9 : 2.15);
     var px = x - pw / 2;
 
     c.save();
