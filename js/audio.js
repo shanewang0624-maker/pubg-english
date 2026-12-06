@@ -104,7 +104,15 @@ window.Sound = (function () {
         } catch (e) { a.muted = false; }
       });
     }
-    if (musicOn && !running) startMusic();
+    if (musicOn && !running && !filePlaying) {
+      if (!bgmTried) {
+        useFileBgm(function (ok) { if (musicOn && !filePlaying && !running) { if (ok) startFileBgm(); else startMusic(); } });
+      } else if (bgmReady) {
+        startFileBgm();
+      } else {
+        startMusic();
+      }
+    }
   }
 
   /* ------------------------------------------------------------------ 层 1 BGM */
@@ -269,6 +277,48 @@ window.Sound = (function () {
     }
   }
 
+  /* ---------------------------------------------------------- 文件 BGM（可选）
+   * 放 assets/audio/bgm.mp3（或 .m4a / .ogg）就自动用它，并沿用同一套闪避与静音开关；
+   * 没放就继续用上面的合成器。这样换曲子只是替换文件，不用改代码。 */
+  var bgmEl = null, bgmReady = false, bgmTried = false, filePlaying = false;
+
+  function useFileBgm(cb) {
+    if (bgmTried) { cb(bgmReady); return; }
+    bgmTried = true;
+    var exts = ['mp3', 'm4a', 'ogg'], i = 0;
+
+    (function next() {
+      if (i >= exts.length) { bgmReady = false; cb(false); return; }
+      var a = new Audio();
+      a.loop = true;
+      a.preload = 'auto';
+      a.setAttribute('playsinline', '');
+      a.src = 'assets/audio/bgm.' + exts[i++];
+
+      a.addEventListener('canplaythrough', function () {
+        bgmEl = a; bgmReady = true; cb(true);
+      }, { once: true });
+      a.addEventListener('error', function () { next(); }, { once: true });
+    })();
+  }
+
+  function startFileBgm() {
+    if (!bgmEl) return false;
+    stopMusic();                       // 合成器让位，避免两路同时响
+    try {
+      bgmEl.volume = MUSIC_VOL;
+      var p = bgmEl.play();
+      if (p && p.catch) p.catch(function () { filePlaying = false; startMusic(); });
+      filePlaying = true;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function stopFileBgm() {
+    if (bgmEl) { try { bgmEl.pause(); } catch (e) {} }
+    filePlaying = false;
+  }
+
   function startMusic() {
     if (!ensureCtx() || running) return;
     running = true;
@@ -285,10 +335,17 @@ window.Sound = (function () {
   function setMusicOn(on) {
     musicOn = !!on;
     if (musicOn) {
-      startMusic();
+      if (bgmTried && bgmReady) {
+        startFileBgm();
+      } else if (!bgmTried) {
+        useFileBgm(function (ok) { if (!musicOn) return; if (ok) startFileBgm(); else startMusic(); });
+      } else {
+        startMusic();
+      }
       if (musicGain) musicGain.gain.value = MUSIC_VOL;
     } else {
       stopMusic();
+      stopFileBgm();
     }
     return musicOn;
   }
@@ -515,7 +572,16 @@ window.Sound = (function () {
   var duckTimer = null;
 
   function duckMusic(ms) {
-    if (!ctx || !musicGain || !musicOn) return;
+    if (!musicOn) return;
+
+    if (bgmEl && filePlaying) {
+      bgmEl.volume = MUSIC_DUCK;
+      if (duckTimer) clearTimeout(duckTimer);
+      duckTimer = setTimeout(function () { if (bgmEl) bgmEl.volume = MUSIC_VOL; }, Math.max(700, ms || 1000));
+      return;
+    }
+
+    if (!ctx || !musicGain) return;
     var t = ctx.currentTime;
     musicGain.gain.cancelScheduledValues(t);
     musicGain.gain.setValueAtTime(musicGain.gain.value, t);
@@ -702,7 +768,11 @@ window.Sound = (function () {
     setEnergy: setEnergy,
     sfx: SFX,
     // 调试出口：读当前 BGM 增益（验证音量闪避是否生效）
-    musicLevel: function () { return musicGain ? musicGain.gain.value : null; },
+    musicLevel: function () {
+      if (bgmEl && filePlaying) return +bgmEl.volume.toFixed(3);
+      return musicGain ? musicGain.gain.value : null;
+    },
+    bgmMode: function () { return bgmTried ? (bgmReady ? 'file' : 'synth') : 'pending'; },
     bpmNow: function () { return bpm; }
   };
 })();
