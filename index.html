@@ -2154,6 +2154,300 @@
     .gun-slot { width: 52px; height: 52px; }
     .part-chip { width: 56px; height: 56px; font-size: 22px; }
   }
+
+  /* ==========================================================
+     横屏基础（竖屏不受影响）
+     ========================================================== */
+  /* 大厅：竖屏下这层只是透明包装，仍是原来的单列滚动 */
+  .lobby-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .lobby-pick { display: none; }
+
+  .lp-kicker { font-size: 10px; letter-spacing: 2px; color: var(--muted); font-weight: 800; }
+  .lp-kicker b { color: var(--gold-2); font-size: 13px; letter-spacing: 0; }
+  .lp-title {
+    font-size: 26px; font-weight: 900; margin: 3px 0 0; line-height: 1.15;
+    background: linear-gradient(180deg, #ffffff, #ffd479);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .lp-tag { font-size: 12px; color: rgba(200,216,228,0.72); margin: 4px 0 0; font-weight: 700; }
+  .lp-words { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .lp-word {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 9px; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(255,255,255,0.05);
+    font-size: 11px; font-weight: 800; color: #e7f2fa;
+  }
+  .lp-word i { font-style: normal; color: var(--gold-2); }
+  .lp-go { margin-top: auto; }
+
+  /* 横屏双手拇指区：竖屏一律不显示 */
+  .thumb-pad { display: none; }
+  .tp-btn {
+    width: 66px; height: 66px; border-radius: 20px;
+    border: 1px solid rgba(255,255,255,0.20);
+    background: rgba(10,18,26,0.46);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    color: #e9f4fb; font-size: 22px; font-weight: 900; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+    touch-action: manipulation; user-select: none; -webkit-user-select: none;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.36);
+  }
+  .tp-btn:active { transform: scale(0.94); background: rgba(245,185,66,0.26); border-color: rgba(245,185,66,0.6); }
+  .tp-jump {
+    width: 80px; height: 80px; border-radius: 50%;
+    border-color: rgba(34,197,94,0.55); color: #86efac; font-size: 26px;
+  }
+  .tp-slide { width: 56px; height: 48px; border-radius: 16px; font-size: 18px; border-color: rgba(59,130,246,0.5); color: #93c5fd; }
+  .tp-round { width: 50px; height: 50px; border-radius: 50%; font-size: 18px; }
+
+  /* ==========================================================
+     横屏模式 body.is-landscape
+     ========================================================== */
+  body.is-landscape #app { max-width: none; }
+
+  body.is-landscape .hud {
+    padding: calc(4px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 4px calc(12px + env(safe-area-inset-left, 0px));
+  }
+  body.is-landscape .hud-btn { width: 30px; height: 28px; border-radius: 8px; }
+  body.is-landscape .hud-title { font-size: 12px; }
+  #btn-full svg { width: 15px; height: 15px; }
+
+  body.is-landscape .screen {
+    padding: 4px calc(14px + env(safe-area-inset-right, 0px)) 8px calc(14px + env(safe-area-inset-left, 0px));
+    overflow: hidden;
+  }
+  body.is-landscape #screen-splash,
+  body.is-landscape #screen-parkour,
+  body.is-landscape #screen-scope { padding: 0; }
+
+  /* ---------------------------------------------------------- 大厅：左右分栏 */
+  body.is-landscape #screen-lobby.active {
+    display: grid;
+    grid-template-columns: minmax(0, 0.40fr) minmax(0, 0.60fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 14px;
+  }
+  body.is-landscape .lobby-body { display: contents; }
+  body.is-landscape .lobby-head {
+    grid-area: 1 / 1;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    justify-content: start;
+    align-items: center;
+    gap: 6px 8px;
+    text-align: left;
+    padding: 0 0 6px;
+  }
+  body.is-landscape .lobby-kicker { grid-area: 1 / 1; font-size: 9px; letter-spacing: 2px; }
+  body.is-landscape .lobby-title { grid-area: 1 / 2; font-size: 19px; margin: 0; align-self: center; }
+  body.is-landscape .vault-pill { grid-area: 2 / 1; margin: 0; padding: 5px 10px; font-size: 11px; }
+  body.is-landscape .cloud-pill { grid-area: 2 / 2; margin: 0; padding: 5px 10px; font-size: 11px; justify-self: start; }
+
+  body.is-landscape .lobby-pick {
+    grid-area: 2 / 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 12px 13px;
+    border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.10);
+    background: linear-gradient(160deg, rgba(11,20,29,0.80), rgba(8,14,20,0.90));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    animation: screenIn .22s ease-out both;
+  }
+  body.is-landscape .lp-title { font-size: 23px; }
+  body.is-landscape .lp-word { font-size: 10.5px; padding: 4px 8px; }
+  body.is-landscape .lp-go { padding: 10px 14px; font-size: 14px; border-radius: 12px; }
+
+  body.is-landscape #level-cards {
+    grid-area: 1 / 2 / span 2 / 2;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 0;
+    overflow: hidden;
+  }
+  body.is-landscape .level-card { height: auto; margin: 0; border-radius: 12px; }
+  body.is-landscape .lc-name { font-size: 14px; }
+  body.is-landscape .lc-tag { font-size: 9px; margin-top: 2px; }
+  body.is-landscape .lc-num { font-size: 9px; }
+  body.is-landscape .level-card.picked { border-color: rgba(245,185,66,0.9); box-shadow: 0 0 0 1px rgba(245,185,66,0.5), 0 0 22px rgba(245,185,66,0.22); }
+  body.is-landscape .lc-go { font-size: 13px; right: 10px; bottom: 8px; }
+
+  /* ---------------------------------------------------------- 战前单词卡：4×1 */
+  body.is-landscape #screen-loadout { justify-content: flex-start; }
+  body.is-landscape #loadout-cards {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: auto;
+    align-content: center;
+    gap: 9px;
+    overflow: hidden;
+    padding-bottom: 4px;
+  }
+  body.is-landscape .load-card { padding: 10px 6px 8px; justify-content: center; gap: 4px; border-radius: 14px; }
+  body.is-landscape .load-img-wrap { width: 56px; height: 56px; border-radius: 13px; }
+  body.is-landscape .load-en { font-size: 18px; padding: 3px 7px; }
+  body.is-landscape .load-zh { font-size: 10px; }
+  body.is-landscape .load-hint { font-size: 9px; min-height: 0; }
+  body.is-landscape .sec-title { font-size: 15px; }
+  body.is-landscape .sec-sub { font-size: 11px; margin: 2px 0 6px; }
+  body.is-landscape #btn-loadout-go { max-width: 340px; width: 100%; margin: 6px auto 0; padding: 10px 16px; font-size: 14px; }
+
+  /* ---------------------------------------------------------- 跑酷：拇指区 */
+  body.is-landscape #screen-parkour .thumb-pad {
+    display: flex;
+    position: absolute;
+    z-index: 16;
+    gap: 9px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  body.is-landscape #screen-parkour .thumb-left { left: calc(12px + env(safe-area-inset-left, 0px)); }
+  body.is-landscape #screen-parkour .thumb-right {
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  body.is-landscape #pk-replay { display: none !important; }
+  body.is-landscape #pk-hint {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    font-size: 10.5px;
+    max-width: 52vw;
+    padding: 3px 10px;
+  }
+  /* 背包移到两拇指区之间的底部居中，不再跟顶部提示抢位置 */
+  body.is-landscape #pk-backpack {
+    position: absolute;
+    left: 50%;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    top: auto;
+    transform: translateX(-50%);
+    width: min(30vw, 220px);
+    margin: 0;
+    z-index: 15;
+  }
+  body.is-landscape .pkh-pill { padding: 3px 8px; }
+  body.is-landscape .pkh-pill b { font-size: 11px; }
+  body.is-landscape #pk-swipe-guide { display: none; }
+
+  /* ---------------------------------------------------------- 开镜：镜框左右暗区 */
+  body.is-landscape #screen-scope .scope-head {
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    right: auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  body.is-landscape #screen-scope .scope-head .sec-title { font-size: 12px; }
+  body.is-landscape #scope-progress { font-size: 11px; }
+  body.is-landscape #screen-scope #scope-tip {
+    top: auto;
+    bottom: calc(16% + env(safe-area-inset-bottom, 0px));
+    left: auto;
+    right: calc(2vw + env(safe-area-inset-right, 0px));
+    width: 26vw;
+    text-align: center;
+    font-size: 10.5px;
+    line-height: 1.5;
+  }
+  body.is-landscape .scope-shield {
+    top: 50%;
+    transform: translateY(-50%);
+    left: calc(2vw + env(safe-area-inset-left, 0px));
+    right: auto;
+    width: 23vw;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 11px 12px;
+    border-radius: 14px;
+    background: rgba(6,11,16,0.55);
+    border: 1px solid rgba(255,120,90,0.22);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  body.is-landscape .sh-label { font-size: 9.5px; }
+  body.is-landscape .sh-track { height: 8px; }
+  body.is-landscape .sh-count {
+    font-size: 10px;
+    font-weight: 800;
+    color: rgba(255,176,150,0.92);
+    letter-spacing: .5px;
+  }
+  body.is-landscape #scope-replay {
+    left: auto;
+    right: calc(2vw + env(safe-area-inset-right, 0px));
+    bottom: 30%;
+    transform: none;
+    max-width: 23vw;
+    justify-content: center;
+    padding: 9px 12px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  body.is-landscape #scope-replay:active { transform: scale(0.95); }
+
+  /* ---------------------------------------------------------- 密码箱 / 破冰门：左右双栏 */
+  body.is-landscape #screen-cipher.active {
+    display: grid;
+    grid-template-columns: minmax(0, 0.44fr) minmax(0, 0.56fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    column-gap: 14px;
+    align-content: stretch;
+  }
+  body.is-landscape .cipher-top { grid-area: 1 / 1; justify-content: center; gap: 6px; }
+  body.is-landscape #cipher-safe { width: 96px; height: 96px; border-radius: 16px; font-size: 40px; }
+  body.is-landscape .clue-emoji { font-size: 34px; }
+  body.is-landscape .clue-text { font-size: 12px; }
+  body.is-landscape #cipher-status { grid-area: 2 / 1; margin: 0; padding: 2px 0 0; font-size: 11px; }
+  body.is-landscape #laser-charge { grid-area: 3 / 1; }
+  body.is-landscape #cipher-options {
+    grid-area: 1 / 2 / span 3 / 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    align-content: stretch;
+    gap: 8px;
+    padding-top: 0;
+  }
+  body.is-landscape .cipher-opt {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 12px;
+    border-radius: 14px;
+  }
+  body.is-landscape .cipher-opt img { width: 52px; height: 52px; flex: 0 0 auto; }
+  body.is-landscape .cipher-opt .co-en { font-size: 19px; }
+  body.is-landscape .cipher-opt .co-zh { font-size: 11px; }
+
+  /* ---------------------------------------------------------- 军械库：横屏收紧 */
+  body.is-landscape #screen-armory { overflow: hidden; }
+  body.is-landscape #armory-rifle { height: 26vh; min-height: 84px; margin: 4px 0; }
+  body.is-landscape #armory-word { font-size: 30px; }
+  body.is-landscape .gun-slot { width: 54px; height: 54px; }
+  body.is-landscape .part-chip { width: 56px; height: 56px; font-size: 20px; }
+
+  /* ---------------------------------------------------------- 战利品词库：多列 */
+  body.is-landscape #screen-trophies { overflow: hidden; }
+  body.is-landscape .vault-head { padding-bottom: 4px; }
+  body.is-landscape .vault-filters { padding-bottom: 6px; }
+  body.is-landscape #vault-list { overflow-y: auto; }
+  body.is-landscape .vault-group { margin-bottom: 9px; }
+  body.is-landscape .vg-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+  body.is-landscape .vg-title { font-size: 10px; }
+  body.is-landscape .trophy-card { padding: 6px 4px; }
+  body.is-landscape .tc-icon { width: 46px; height: 46px; }
+  body.is-landscape .tc-en { font-size: 12px; }
+  body.is-landscape .tc-zh { font-size: 10px; }
+  body.is-landscape .tm-card { width: min(520px, 60vw); max-width: min(520px, 60vw); max-height: 88dvh; padding: 14px 16px 10px; }
+  body.is-landscape .tm-icon img { width: 76px; height: 76px; }
+  body.is-landscape .tm-en { font-size: 26px; }
+  body.is-landscape .cm-card { width: min(420px, 56vw); max-width: min(420px, 56vw); }
 </style>
 </head>
 <body>
@@ -2166,6 +2460,12 @@
     </div>
     <div class="hud-title" id="hud-title">地铁逃生</div>
     <div class="hud-right">
+      <button class="hud-btn" id="btn-full" title="全屏 / 横屏">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>
+        </svg>
+      </button>
       <button class="hud-btn" id="btn-music" title="音乐开关">🎵</button>
       <button class="hud-btn" id="btn-replay" title="重听">🔊</button>
       <button class="hud-btn" id="btn-slow" title="慢速">🐢</button>
@@ -2187,7 +2487,7 @@
       <img id="splash-img" class="splash-bg" src="assets/cover_splash.webp" alt="">
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v60</span>
+      <span class="splash-ver" id="splash-ver">v62</span>
       <div class="splash-cta">
         <button id="btn-enter">
           <span class="cta-main">⚡ 点击进入战场</span>
@@ -2219,7 +2519,18 @@
           <span id="cloud-label">云同步</span>
         </button>
       </div>
-      <div id="level-cards"></div>
+
+      <!-- 横屏左栏：当前战区详情 + 主按钮（竖屏隐藏） -->
+      <div class="lobby-body">
+        <aside class="lobby-pick" id="lobby-pick">
+          <div class="lp-kicker">战区 <b id="lp-no">01</b> · 已解锁 <span id="lp-unlocked">6</span></div>
+          <h2 class="lp-title" id="lp-title">荒岛地铁站</h2>
+          <p class="lp-tag" id="lp-tag">听音切道 · 破箱推进</p>
+          <div class="lp-words" id="lp-words"></div>
+          <button id="lp-go" class="btn lp-go">进入战区 · 战前装弹</button>
+        </aside>
+        <div id="level-cards"></div>
+      </div>
     </section>
 
     <!-- 战利品词库 -->
@@ -2291,6 +2602,17 @@
         <div id="pk-bullet">⚡ 子弹时间</div>
         <div id="pk-arrow">⬆️</div>
         <button id="pk-replay">🔊 再听</button>
+
+        <!-- 横屏双手拇指区：左切道 / 右跳跃 + 再听（竖屏隐藏，手势照旧） -->
+        <div class="thumb-pad thumb-left" id="thumb-left">
+          <button class="tp-btn" data-act="left" aria-label="向左切道">◀</button>
+          <button class="tp-btn" data-act="right" aria-label="向右切道">▶</button>
+        </div>
+        <div class="thumb-pad thumb-right" id="thumb-right">
+          <button class="tp-btn tp-round tp-audio" data-act="replay" aria-label="再听单词">🔊</button>
+          <button class="tp-btn tp-jump" data-act="jump" aria-label="跳跃">⬆</button>
+          <button class="tp-btn tp-slide" data-act="slide" aria-label="滑铲">⬇</button>
+        </div>
       </div>
       <div id="pk-backpack"></div>
       <div id="pk-swipe-guide">
@@ -2314,6 +2636,7 @@
       <div id="scope-shield" class="scope-shield">
         <span class="sh-label">装甲护盾</span>
         <div class="sh-track"><i id="sh-fill"></i></div>
+        <span class="sh-count" id="sh-count">剩 3</span>
       </div>
       <button id="scope-replay" class="scope-replay">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
@@ -2385,10 +2708,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="js/levels.js?v=60"></script>
-<script src="js/audio.js?v=60"></script>
-<script src="js/engine.js?v=60"></script>
-<script src="js/cloud.js?v=60"></script>
+<script src="js/levels.js?v=62"></script>
+<script src="js/audio.js?v=62"></script>
+<script src="js/engine.js?v=62"></script>
+<script src="js/cloud.js?v=62"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

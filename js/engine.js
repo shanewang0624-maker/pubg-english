@@ -41,6 +41,14 @@
 
   var VOWELS = 'aeiou';
 
+  /* ================================================================ 横屏判定
+   * 只用宽高比，不依赖 matchMedia 的方向查询：部分安卓 WebView 在
+   * 旋转后 matchMedia 会滞后一拍，宽高是当场就能读到的真值。 */
+  var _landscape = null;
+  function isLandscape() {
+    return window.innerWidth > window.innerHeight;
+  }
+
   /* 自然拼读分色：元音珊瑚红，辅音深蓝 */
   function phonics(en) {
     return String(en).split('').map(function (c) {
@@ -532,12 +540,14 @@
     $('tm-zone').textContent = '第 ' + lv.id + ' 战区 · ' + lv.name +
       ((tr.wrong || 0) > 0 ? ' · 需巩固' : '');
     $('trophy-modal').classList.add('show');
+    S.enterLearn();                       // 学习界面：BGM 退到背景，别压住发音
     S.speakWord(w.en, { mode: 'normal' });
   }
 
   function closeTrophy() {
     $('trophy-modal').classList.remove('show');
     curTrophy = null;
+    S.exitLearn();                        // 退出学习界面，BGM 回到场景音量
   }
 
   function renderLobby() {
@@ -592,10 +602,56 @@
       card.addEventListener('click', function () {
         if (locked) { S.sfx.error(); toast('先通关第 ' + (lv.id - 1) + ' 关才能解锁'); return; }
         S.sfx.click();
+        // 横屏是「左栏详情 + 右侧缩略图」的选关台：先选中，再由主按钮进场
+        if (isLandscape()) { state.pick = lv.id; renderPick(); return; }
         startLevel(i);
       });
       box.appendChild(card);
     });
+
+    if (!state.pick) state.pick = state.unlocked;
+    renderPick();
+  }
+
+  /* 横屏左栏：当前选中战区的详情。竖屏下这栏是 display:none，渲染也无副作用 */
+  function pickedLevel() {
+    var id = clamp(state.pick || state.unlocked, 1, LEVELS.length);
+    return LEVELS[id - 1];
+  }
+
+  function renderPick() {
+    var pick = $('lobby-pick');
+    if (!pick) return;
+
+    var lv = pickedLevel();
+    if (!lv) return;
+    var locked = lv.id > state.unlocked;
+
+    $('lp-no').textContent = ('0' + lv.id).slice(-2);
+    $('lp-title').textContent = lv.name;
+    $('lp-tag').textContent = lv.tagline || '';
+    var un = $('lp-unlocked');
+    if (un) un.textContent = state.unlocked;
+
+    var box = $('lp-words');
+    box.innerHTML = '';
+    lv.words.forEach(function (w) {
+      var chip = document.createElement('span');
+      chip.className = 'lp-word';
+      chip.innerHTML = '<i></i>' + w.en + ' · ' + w.zh;
+      chip.firstChild.textContent = w.emoji || '🔤';
+      box.appendChild(chip);
+    });
+
+    var go = $('lp-go');
+    go.disabled = locked;
+    go.textContent = locked ? '未解锁 · 先通关上一关' : '进入战区 · 战前装弹';
+
+    // 缩略图高亮跟着走
+    var cards = $('level-cards').children;
+    for (var i = 0; i < cards.length; i++) {
+      cards[i].classList.toggle('picked', i === lv.id - 1);
+    }
   }
 
   /* ================================================================ 战前装弹 / 学词 */
@@ -787,9 +843,17 @@
     this.canvas.style.width = this.W + 'px';
     this.canvas.style.height = this.H + 'px';
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.horizonY = this.H * HORIZON_RATIO;
-    this.baseY = this.H * BASE_RATIO;
-    this.laneW = this.W * 0.30;
+    /* 横屏：地平线抬到 34%、脚底 86%，把可视高度让给铁轨纵深；
+       赛道底边总宽上限 = min(W*0.62, H*1.15)，两侧留出隧道墙面景深
+       与双手拇指握持区，箱子也不会被拉到屏幕最边上。 */
+    var land = isLandscape();
+    this.landscape = land;
+    this.horizonY = this.H * (land ? 0.34 : HORIZON_RATIO);
+    this.baseY = this.H * (land ? 0.86 : BASE_RATIO);
+    var trackW = this.W * 0.90;
+    if (land) trackW = Math.min(this.W * 0.62, this.H * 1.15);
+    this.trackW = trackW;
+    this.laneW = trackW / 3;
     this.cx = this.W / 2;
     this.backdrop = null;
     this._gVig = null;   // 暗角渐变：缓存，避免每帧重建
@@ -1493,8 +1557,8 @@
       var pf = this.project(zFar, p.lane);
       var pn = this.project(zNear, p.lane);
 
-      var wf = this.W * 0.085 * pf.s;
-      var wn = this.W * 0.085 * pn.s;
+      var wf = this.laneW * 0.28 * pf.s;
+      var wn = this.laneW * 0.28 * pn.s;
 
       c.save();
       if (p.used) c.globalAlpha = 0.35;
@@ -2053,22 +2117,37 @@
   };
 
   Parkour.prototype.drawTrack = function (c, W, H) {
-    // 实拍背景自带铁轨与枕木，再画一遍会变成双重轨道
-    if (img(this.level.bg)) return;
+    /* 实拍背景自带铁轨与枕木，竖屏再画一遍就是双重轨道，直接跳过。
+       横屏不同：实拍图是竖图 cover 裁切，图里的地面比我们的投影平面低一大截，
+       箱子到地平线附近就会“悬空”。横屏叠一层半透明地面把箱子钉在地面上，
+       两侧隧道墙的景深仍然留着。 */
+    var hasBg = !!img(this.level.bg);
+    if (hasBg && !this.landscape) return;
 
     var th = this.level.theme;
     var hy = this.horizonY, by = H;
+    /* 横屏把路面画满（不透明）：实拍图里的地面和我们的投影对不上，
+       宁可让照片只当隧道墙，路面由引擎重新铺，箱子和铁轨才对得齐。 */
+    var wide = this.landscape ? 2.15 : 1.62;
+    var wideB = this.landscape ? 2.9 : 1.95;
 
-    // 地面
+    // 地面：横屏从地平线处透明渐入，路面像从黑暗里浮出来，不会有生硬的梯形边缘
     var g = c.createLinearGradient(0, hy, 0, by);
-    g.addColorStop(0, th.floor[1]);
-    g.addColorStop(1, th.floor[0]);
+    if (this.landscape) {
+      g.addColorStop(0, 'rgba(6,13,19,0)');
+      g.addColorStop(0.22, 'rgba(6,13,19,0.42)');
+      g.addColorStop(0.55, 'rgba(6,13,19,0.86)');
+      g.addColorStop(1, 'rgba(6,13,19,0.97)');
+    } else {
+      g.addColorStop(0, th.floor[1]);
+      g.addColorStop(1, th.floor[0]);
+    }
     c.fillStyle = g;
     c.beginPath();
-    c.moveTo(this.cx - this.laneW * 1.62, hy);
-    c.lineTo(this.cx + this.laneW * 1.62, hy);
-    c.lineTo(this.cx + this.laneW * 1.95, by);
-    c.lineTo(this.cx - this.laneW * 1.95, by);
+    c.moveTo(this.cx - this.laneW * wide, hy);
+    c.lineTo(this.cx + this.laneW * wide, hy);
+    c.lineTo(this.cx + this.laneW * wideB, by);
+    c.lineTo(this.cx - this.laneW * wideB, by);
     c.closePath();
     c.fill();
 
@@ -2078,6 +2157,7 @@
     for (var i = 0; i < 20; i++) {
       var z = ((i + 1 - phase) % 20) / 20;
       if (z < 0.02) continue;
+      if (this.landscape && z > 0.68) return;   // 远处枕木落在渐变透明区，画了反而显脏
       sleepers.push(z);
     }
     sleepers.sort(function (a, b) { return b - a; });
@@ -2115,6 +2195,7 @@
     c.lineTo(this.cx - this.laneW * 1.2, by);
     c.closePath();
     c.fill();
+    c.restore();
   };
 
   /* 物资箱：底边中点死死压在 project(lane, z) 的地面线上，全程零垂直偏移。
@@ -2135,7 +2216,8 @@
 
   Parkour.prototype.drawObjectInner = function (c, o, p, s) {
     var th = (this.level && this.level.theme) || {};
-    var baseSize = this.W * 0.252;   // 放大一档：三道间距 0.30W，半宽 0.126 仍不重叠
+    // 以赛道宽为准（竖屏 laneW=0.30W，等价于原来的 0.252W；横屏跟着收窄，箱子不会溢出铁轨）
+    var baseSize = this.laneW * 0.84;
 
     /* ---------------- 跨轨路障 ---------------- */
     if (o.kind === 'barricade') {
@@ -2164,7 +2246,7 @@
        原来这里有个 0.135W（约 53px）的保底，等于把远端的箱子放大了近 4 倍，
        挂在消失点上就成了「悬在半空的大卡片」——那正是「从天而降」的观感来源。
        现在只留 0.045W 的下限，纯粹是防亚像素糊掉，不再扭曲透视。 */
-    var size = Math.max(baseSize * s, this.W * 0.045);
+    var size = Math.max(baseSize * s, this.trackW * 0.05);
 
     /* 接触阴影：中心就在 p.y 上（箱底中点），随箱体同步缩放。
        没有这一层，箱子看着就是悬空的。 */
@@ -2350,7 +2432,7 @@
     var heroH = this.H * 0.315;   // 30%~35%，近景冲刺感
 
     // 影子：跳得越高越淡越小。用径向渐变做柔边，纯色椭圆会像一块贴上去的黑斑
-    var shR = this.W * 0.105 * (1 - jumpOff / (this.H * 0.62));
+    var shR = this.laneW * 0.35 * (1 - jumpOff / (this.H * 0.62));
     var shRy = Math.max(2, 8 * (1 - jumpOff / (this.H * 0.62)));
     var shA = Math.max(0.08, 0.42 - (jumpOff / (this.H * 0.5)) * 0.28) + this.landSquash * 0.16;
     c.save();
@@ -2609,14 +2691,7 @@
     canvas.addEventListener('pointerup', function () { down = false; }, { passive: true });
     canvas.addEventListener('pointercancel', function () { down = false; }, { passive: true });
 
-    $('pk-replay').addEventListener('click', function () {
-      this.classList.remove('ping');
-      void this.offsetWidth;
-      this.classList.add('ping');
-      S.sfx.click();
-      if (pk && pk.currentAsk) S.speakWord(pk.currentAsk.en, { mode: 'normal' });
-      if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
-    });
+    $('pk-replay').addEventListener('click', replayCurrent);
 
     $('pk-back').addEventListener('click', function () {
       S.sfx.click();
@@ -2634,10 +2709,114 @@
 
     window.addEventListener('keydown', function (e) {
       if (!pk || !$('screen-parkour').classList.contains('active')) return;
-      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') pkMove(-1);
-      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') pkMove(1);
-      else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') pkJump();
-      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') pkSlide();
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      var k = e.key;
+      if (k === 'ArrowLeft' || k === 'a' || k === 'A') { pkMove(-1); e.preventDefault(); }
+      else if (k === 'ArrowRight' || k === 'd' || k === 'D') { pkMove(1); e.preventDefault(); }
+      else if (k === 'ArrowUp' || k === 'w' || k === 'W' || k === ' ' || k === 'Spacebar') { pkJump(); e.preventDefault(); }
+      else if (k === 'ArrowDown' || k === 's' || k === 'S') { pkSlide(); e.preventDefault(); }
+      else if (k === 'r' || k === 'R') { replayCurrent(); e.preventDefault(); }
+    });
+  }
+
+  /* 再听当前目标词：右下角原按钮与横屏拇指区共用这一份逻辑 */
+  function replayCurrent() {
+    var btn = $('pk-replay');
+    if (btn) { btn.classList.remove('ping'); void btn.offsetWidth; btn.classList.add('ping'); }
+    S.sfx.click();
+    if (pk && pk.currentAsk) S.speakWord(pk.currentAsk.en, { mode: 'normal' });
+    buzz(10);
+  }
+
+  /* 横屏双手拇指区：pointerdown 即触发，不滑不拖也不等 click */
+  function bindThumbPads() {
+    var acts = {
+      left: function () { pkMove(-1); },
+      right: function () { pkMove(1); },
+      jump: function () { pkJump(); },
+      slide: function () { pkSlide(); },
+      replay: replayCurrent
+    };
+    var btns = document.querySelectorAll('.tp-btn');
+    for (var i = 0; i < btns.length; i++) {
+      (function (b) {
+        var act = acts[b.getAttribute('data-act')];
+        if (!act) return;
+        b.addEventListener('pointerdown', function (e) {
+          e.preventDefault();                 // 防止长按选中文本 / 触发滚动
+          if (!$('screen-parkour').classList.contains('active')) return;
+          if (!pk) return;
+          S.unlock();                         // 顺手解锁音频，与画布手势一致
+          act();
+        });
+        b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      })(btns[i]);
+    }
+  }
+
+  /* 横竖屏切换：动 body 的类，并让两块画布按新尺寸重算投影 */
+  var _orientTimer = null;
+  var _lastLandscape = null;
+
+  function applyOrientation() {
+    var on = isLandscape();
+    if (on === _lastLandscape) return;
+    _lastLandscape = on;
+    document.body.classList.toggle('is-landscape', on);
+
+    if (pk && pk.resize) pk.resize();
+    if (scopeStage && scopeStage.resize) scopeStage.resize();
+
+    if (on && $('screen-lobby').classList.contains('active')) renderPick();
+  }
+
+  function setupOrientation() {
+    applyOrientation();
+    var kick = function () {
+      clearTimeout(_orientTimer);
+      // 转屏时 iOS / 微信会连发多次 resize，120ms 后只按最终尺寸算一次
+      _orientTimer = setTimeout(applyOrientation, 120);
+    };
+    window.addEventListener('resize', kick);
+    window.addEventListener('orientationchange', kick);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', kick);
+  }
+
+  /* 全屏 + 横屏锁定：不支持的端（iOS Safari / 微信内置）静默降级成提示 */
+  function setupFullscreen() {
+    var btn = $('btn-full');
+    if (!btn) return;
+    var doc = document.documentElement;
+
+    btn.addEventListener('click', function () {
+      S.sfx.click();
+      var reqFn = doc.requestFullscreen || doc.webkitRequestFullscreen;
+      var exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+
+      if (!reqFn) { toast('横握手机即可横屏游玩'); return; }
+
+      var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fsEl) {
+        try { exitFn.call(document); } catch (e) {}
+        return;
+      }
+
+      var lockLandscape = function () {
+        try {
+          if (screen.orientation && screen.orientation.lock) {
+            var pr = screen.orientation.lock('landscape');
+            if (pr && pr.catch) pr.catch(function () {});   // 桌面浏览器必失败，忽略
+          }
+        } catch (e) {}
+      };
+
+      var ret;
+      try { ret = reqFn.call(doc); } catch (e) { toast('横握手机即可横屏游玩'); return; }
+      if (ret && ret.then) {
+        ret.then(lockLandscape, function () { toast('横握手机即可横屏游玩'); });
+      } else {
+        lockLandscape();
+      }
     });
   }
 
@@ -2781,7 +2960,10 @@
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.cx = this.W / 2;
     this.cy = this.H / 2;
-    this.radius = Math.min(this.W * 0.45, this.H * 0.40);   // 约视口宽 90%，视野更开阔
+    // 横屏按「短边 84%」定直径（镜片不会被上下裁掉），竖屏保持原来的比例
+    this.radius = isLandscape()
+      ? Math.min(this.W, this.H) * 0.42
+      : Math.min(this.W * 0.45, this.H * 0.40);
     if (!this.aim.x) {
       this.aim.x = this.cx; this.aim.y = this.cy;
       this.tpos.x = this.cx; this.tpos.y = this.cy;
@@ -2855,6 +3037,8 @@
         shBox.classList.add('show');
         var left = Math.max(0, this.cfg.rounds - this.idx) / this.cfg.rounds;
         shFill.style.transform = 'scaleX(' + left + ')';
+        var sc = $('sh-count');
+        if (sc) sc.textContent = '剩 ' + Math.max(0, this.cfg.rounds - this.idx) + ' 处';
       } else {
         shBox.classList.remove('show');
       }
@@ -3930,7 +4114,10 @@
 
   function init() {
     loadSave();
+    setupOrientation();
     bindParkourInput();
+    bindThumbPads();
+    setupFullscreen();
 
     $('btn-music').addEventListener('click', function () {
       var on = S.toggleMusic();
@@ -3951,6 +4138,15 @@
       var w = pk && pk.currentAsk ? pk.currentAsk : null;
       if (w) { S.speak(w.en, 0.72); bubble(w, 1800); }
       else S.replayLast(0.72);
+    });
+
+    /* ---- 横屏左栏主按钮：进入选中战区 ---- */
+    var lpGo = $('lp-go');
+    if (lpGo) lpGo.addEventListener('click', function () {
+      var lv = pickedLevel();
+      if (!lv || lv.id > state.unlocked) { S.sfx.error(); return; }
+      S.sfx.click();
+      startLevel(lv.id - 1);
     });
 
     /* ---- 战利品词库 ---- */
@@ -4054,13 +4250,17 @@
       if (!curTrophy) return;
       S.sfx.click();
       var w = String(curTrophy.word.en).toLowerCase();
-      var gap = 560;
+      // 640ms 而不是 560ms：w 读作 double-u，比单字母长得多，
+      // 间隔太挤会被下一次 cancel 掐断，听起来就是碎音。
+      var gap = 640;
+      S.stopVoices();                       // 先清掉正在播的整词，别叠着念
       for (var i = 0; i < w.length; i++) {
         (function (ch, k) {
           setTimeout(function () { S.letter(ch); }, k * gap);
         })(w.charAt(i), i);
       }
-      setTimeout(function () { S.speakWord(w, { mode: 'slow' }); }, w.length * gap + 180);
+      // 收尾多留 520ms，等最后一个字母念完再进整词
+      setTimeout(function () { S.speakWord(w, { mode: 'slow' }); }, w.length * gap + 520);
     });
 
     $('scope-replay').addEventListener('click', function () {
