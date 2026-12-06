@@ -2155,6 +2155,167 @@
     .part-chip { width: 56px; height: 56px; font-size: 22px; }
   }
 
+  /* ---------------------------------------------------------- 玩法切换器 */
+  .mode-seg {
+    position: relative;
+    display: flex;
+    width: 236px;
+    padding: 3px;
+    margin: 10px auto 0;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(9,17,24,0.55);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    z-index: 2;
+    flex: 0 0 auto;
+  }
+  .ms-thumb {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: calc(50% - 3px);
+    height: calc(100% - 6px);
+    border-radius: 999px;
+    background: linear-gradient(180deg, #ffeab0, #e6a52a 58%, #c98a1e);
+    box-shadow: 0 4px 14px rgba(245,185,66,0.32);
+    transition: transform .22s cubic-bezier(.3,1.3,.5,1);
+  }
+  .mode-seg[data-mode="gun"] .ms-thumb { transform: translateX(100%); }
+  .ms-btn {
+    position: relative;
+    z-index: 2;
+    flex: 1 1 0;
+    border: none;
+    background: none;
+    padding: 7px 6px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    color: rgba(200,216,228,0.7);
+    cursor: pointer;
+    transition: color .2s;
+    white-space: nowrap;
+  }
+  .ms-btn.on { color: #221403; }
+
+  /* ---------------------------------------------------------- 枪战模式 */
+  #screen-gunfight { padding: 0; overflow: hidden; }
+  .gf-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    background: #08121a;
+    touch-action: manipulation;
+  }
+  #gf-canvas { display: block; width: 100%; height: 100%; }
+
+  .gf-hud {
+    position: absolute;
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    z-index: 12;
+    pointer-events: none;
+  }
+  .gf-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: rgba(10,16,24,0.5);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.14);
+    font-size: 12px;
+    font-weight: 800;
+    color: #e9f4fb;
+    white-space: nowrap;
+  }
+  .gf-pill b { color: #ffd479; }
+  .gf-combo { margin-left: auto; }
+  .gf-armor { gap: 4px; padding: 0 9px; }
+  .gf-armor i {
+    width: 9px; height: 12px;
+    border-radius: 3px 3px 2px 2px;
+    background: rgba(110,235,160,0.92);
+    box-shadow: 0 0 8px rgba(90,220,150,0.45);
+    transition: background .2s, transform .2s, box-shadow .2s;
+  }
+  .gf-armor i.off { background: rgba(255,255,255,0.16); box-shadow: none; transform: scale(0.86); }
+
+  .gf-hint {
+    position: absolute;
+    left: 50%;
+    top: calc(52px + env(safe-area-inset-top, 0px));
+    transform: translateX(-50%);
+    z-index: 11;
+    max-width: 74%;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.10);
+    background: rgba(9,22,30,0.5);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    font-size: 10.5px;
+    color: rgba(203,224,236,0.92);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    transition: opacity .4s;
+  }
+  .gf-hint.fade { opacity: 0; }
+
+  .gf-bottom {
+    position: absolute;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    z-index: 14;
+  }
+  .gf-round {
+    width: 48px; height: 48px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(10,16,24,0.5);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #e9f4fb;
+    font-size: 18px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .gf-round:active { transform: scale(0.92); }
+  .gf-ammo {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    min-width: 84px;
+    padding: 6px 12px 5px;
+    border-radius: 16px;
+    border: 1px solid rgba(245,185,66,0.35);
+    background: rgba(10,16,24,0.55);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    cursor: pointer;
+  }
+  .gf-mag { font-size: 10px; letter-spacing: 2.5px; color: #ffd479; line-height: 1; }
+  .gf-ammo em { font-style: normal; font-size: 10.5px; font-weight: 800; color: rgba(255,255,255,0.72); }
+  .gf-ammo.reloading { border-color: rgba(255,255,255,0.3); opacity: 0.75; }
+
   /* ==========================================================
      横屏基础（竖屏不受影响）
      ========================================================== */
@@ -2243,6 +2404,18 @@
   body.is-landscape .lobby-title { grid-area: 1 / 2; font-size: 19px; margin: 0; align-self: center; }
   body.is-landscape .vault-pill { grid-area: 2 / 1; margin: 0; padding: 5px 10px; font-size: 11px; }
   body.is-landscape .cloud-pill { grid-area: 2 / 2; margin: 0; padding: 5px 10px; font-size: 11px; justify-self: start; }
+  body.is-landscape .mode-seg {
+    grid-area: 3 / 1 / 4 / 3;
+    margin: 2px 0 0;
+    width: 100%;
+    max-width: 260px;
+    justify-self: start;
+  }
+  body.is-landscape .ms-btn { font-size: 11px; padding: 6px 4px; }
+
+  body.is-landscape #gf-hint { top: calc(46px + env(safe-area-inset-top, 0px)); }
+  body.is-landscape .gf-bottom { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  body.is-landscape .gf-round { width: 42px; height: 42px; font-size: 16px; }
 
   body.is-landscape .lobby-pick {
     grid-area: 2 / 1;
@@ -2487,7 +2660,7 @@
       <img id="splash-img" class="splash-bg" src="assets/cover_splash.webp" alt="">
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v65</span>
+      <span class="splash-ver" id="splash-ver">v66</span>
       <div class="splash-cta">
         <button id="btn-enter">
           <span class="cta-main">⚡ 点击进入战场</span>
@@ -2518,6 +2691,13 @@
           </svg>
           <span id="cloud-label">云同步</span>
         </button>
+
+        <!-- 玩法切换：跑酷突围 / 枪战模式 -->
+        <div class="mode-seg" id="mode-seg" role="tablist" aria-label="玩法切换">
+          <span class="ms-thumb" id="ms-thumb" aria-hidden="true"></span>
+          <button class="ms-btn on" data-mode="parkour" role="tab">🎽 跑酷突围</button>
+          <button class="ms-btn" data-mode="gun" role="tab">🔫 枪战模式</button>
+        </div>
       </div>
 
       <!-- 横屏左栏：当前战区详情 + 主按钮（竖屏隐藏） -->
@@ -2625,6 +2805,32 @@
       </div>
     </section>
 
+    <!-- 枪战模式：第一人称掩体点射（独立于跑酷） -->
+    <section class="screen no-scroll" id="screen-gunfight">
+      <div class="gf-wrap">
+        <canvas id="gf-canvas"></canvas>
+
+        <div class="gf-hud">
+          <span class="gf-pill">波次 <b id="gf-wave">1/8</b></span>
+          <span class="gf-pill">🪙 <b id="gf-coins">0</b></span>
+          <span class="gf-pill gf-combo">x<b id="gf-combo">1</b></span>
+          <span class="gf-pill gf-armor" id="gf-armor">
+            <i></i><i></i><i></i>
+          </span>
+        </div>
+
+        <div id="gf-hint" class="gf-hint">听发音，点中举着那个词的敌人</div>
+
+        <div class="gf-bottom">
+          <button id="gf-replay" class="gf-round" aria-label="再听目标词">🔊</button>
+          <button id="gf-reload" class="gf-ammo" aria-label="换弹">
+            <span class="gf-mag" id="gf-mag">●●●●●●</span>
+            <em id="gf-ammo-text">6/6</em>
+          </button>
+        </div>
+      </div>
+    </section>
+
     <!-- 开镜：第一人称 4x 光学倍镜，全部由 canvas 渲染 -->
     <section class="screen" id="screen-scope">
       <canvas id="scope-canvas"></canvas>
@@ -2708,10 +2914,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="js/levels.js?v=65"></script>
-<script src="js/audio.js?v=65"></script>
-<script src="js/engine.js?v=65"></script>
-<script src="js/cloud.js?v=65"></script>
+<script src="js/levels.js?v=66"></script>
+<script src="js/audio.js?v=66"></script>
+<script src="js/engine.js?v=66"></script>
+<script src="js/cloud.js?v=66"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

@@ -60,6 +60,8 @@
   /* ================================================================ 存档 */
 
   var SAVE_KEY = 'metro_escape_en_v2';
+  var MODE_KEY = 'metro_mode_v1';       // 玩法：parkour | gun（跟存档分开存，不上云）
+  var GUN_FLOW = ['loadout', 'gunfight', 'evac'];
 
   var state = {
     coins: 0,
@@ -72,7 +74,9 @@
     runCoins: 0,
     learned: [],
     trophies: {},     // id -> { got, right, wrong }
-    vaultNew: 0        // 本次新缴获数量，用于大厅呼吸提醒
+    vaultNew: 0,      // 本次新缴获数量，用于大厅呼吸提醒
+    mode: 'parkour',  // parkour | gun
+    flow: null        // 本次闯关的流程（枪战模式会替换掉跑酷链）
   };
 
   function loadSave() {
@@ -86,6 +90,10 @@
       state.weak = Array.isArray(d.weak) ? d.weak : [];
       state.trophies = (d.trophies && typeof d.trophies === 'object') ? d.trophies : {};
     } catch (e) {}
+
+    try {
+      state.mode = localStorage.getItem(MODE_KEY) === 'gun' ? 'gun' : 'parkour';
+    } catch (e) { state.mode = 'parkour'; }
   }
 
   function persist() {
@@ -407,6 +415,7 @@
     'screen-cipher': 'run',
     'screen-armory': 'run',
     'screen-scope': 'run',
+    'screen-gunfight': 'run',
     'screen-evac': 'victory'
   };
 
@@ -611,6 +620,7 @@
 
     if (!state.pick) state.pick = state.unlocked;
     renderPick();
+    renderModeSeg();
   }
 
   /* 横屏左栏：当前选中战区的详情。竖屏下这栏是 display:none，渲染也无副作用 */
@@ -645,12 +655,26 @@
 
     var go = $('lp-go');
     go.disabled = locked;
-    go.textContent = locked ? '未解锁 · 先通关上一关' : '进入战区 · 战前装弹';
+    go.textContent = locked ? '未解锁 · 先通关上一关'
+      : (state.mode === 'gun' ? '⚡ 枪战模式 · 战前装弹' : '进入战区 · 战前装弹');
 
     // 缩略图高亮跟着走
     var cards = $('level-cards').children;
     for (var i = 0; i < cards.length; i++) {
       cards[i].classList.toggle('picked', i === lv.id - 1);
+    }
+  }
+
+  /* 模式切换器：滑块位置 + 选中态 */
+  function renderModeSeg() {
+    var seg = $('mode-seg');
+    if (!seg) return;
+    var gun = state.mode === 'gun';
+    seg.dataset.mode = gun ? 'gun' : 'parkour';
+    var btns = seg.querySelectorAll('.ms-btn');
+    for (var i = 0; i < btns.length; i++) {
+      var m = btns[i].getAttribute('data-mode');
+      btns[i].classList.toggle('on', m === (gun ? 'gun' : 'parkour'));
     }
   }
 
@@ -2717,6 +2741,14 @@
       else if (k === 'ArrowDown' || k === 's' || k === 'S') { pkSlide(); e.preventDefault(); }
       else if (k === 'r' || k === 'R') { replayCurrent(); e.preventDefault(); }
     });
+
+    window.addEventListener('keydown', function (e) {
+      if (!gf || !$('screen-gunfight').classList.contains('active')) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      var k = e.key;
+      if (k === 'r' || k === 'R') { gf.replay(); e.preventDefault(); }
+      else if (k === ' ') { gf.startReload(); e.preventDefault(); }
+    });
   }
 
   /* 再听当前目标词：右下角原按钮与横屏拇指区共用这一份逻辑 */
@@ -2766,6 +2798,7 @@
 
     if (pk && pk.resize) pk.resize();
     if (scopeStage && scopeStage.resize) scopeStage.resize();
+    if (gf && gf.resize) gf.resize();
 
     if (on && $('screen-lobby').classList.contains('active')) renderPick();
   }
@@ -2908,6 +2941,825 @@
     pk.start();
     showSwipeGuide();
   }
+
+
+  /* ================================================================ 枪战模式
+   * 与跑酷并列的独立玩法：三处掩体后冒头三个目标，听发音点中正确那个。
+   * 8 波，最后一波两格血的精英。全部画在 canvas 上，DOM 只留 HUD 与两个按钮。 */
+
+  var gf = null;
+
+  var GF_WAVES = 8;
+  var GF_LANES = [0.22, 0.5, 0.78];
+
+  function startGunfight() {
+    var lv = state.level;
+    showScreen('screen-gunfight');
+    document.body.classList.add('immersive');
+    setHud('枪战');
+
+    var hint = $('gf-hint');
+    if (hint) {
+      hint.classList.remove('fade');
+      clearTimeout(startGunfight._ht);
+      startGunfight._ht = setTimeout(function () { hint.classList.add('fade'); }, 3400);
+    }
+
+    gf = new Gunfight(lv, function (res) {
+      state.runCoins = res.coins;
+      state.learned = lv.words.slice();
+      collectLevelTrophies(lv);
+      gf = null;
+      document.body.classList.remove('immersive');
+      if (S.playBgm) S.playBgm('victory');
+      nextStage();                       // -> 撤离结算
+    });
+    gf.start();
+  }
+
+  function Gunfight(level, onDone) {
+    this.level = level;
+    this.onDone = onDone;
+    this.canvas = $('gf-canvas');
+    this.ctx = this.canvas.getContext('2d');
+
+    this.raf = null;
+    this.lastTs = 0;
+    this.dead = false;
+
+    this.wave = 0;
+    this.totalWaves = GF_WAVES;
+    this.coins = 0;
+    this.combo = 0;
+    this.armor = 3;
+    this.magSize = 6;
+    this.ammo = 6;
+    this.reloadT = -1;
+
+    this.targets = [];
+    this.tracers = [];
+    this.shells = [];
+    this.marks = [];
+    this.floats = [];
+
+    this.shake = 0;
+    this.freeze = 0;
+    this.flash = 0;
+    this.wrongFlash = 0;
+    this.recoil = 0;
+    this.gunX = 0.5;
+    this.timeLeft = 7;
+    this.waveActive = false;
+    this.pending = false;
+    this.elite = false;
+    this.hp = 1;
+    this.ask = null;
+    this.doneT = -1;
+
+    this.resize();
+    this.bind();
+  }
+
+  Gunfight.prototype.resize = function () {
+    var rect = this.canvas.parentElement.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.W = Math.max(280, Math.round(rect.width));
+    this.H = Math.max(240, Math.round(rect.height));
+    this.canvas.width = this.W * dpr;
+    this.canvas.height = this.H * dpr;
+    this.canvas.style.width = this.W + 'px';
+    this.canvas.style.height = this.H + 'px';
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    this.landscape = isLandscape();
+    this.baseY = this.H * (this.landscape ? 0.86 : 0.84);
+    this.coverH = this.H * (this.landscape ? 0.17 : 0.15);
+    // 目标半径按「道间距的 44%」定：三道之间必定留缝，横竖屏都不会叠在一起
+    this.tR = Math.min(this.W * 0.123, this.H * 0.115);
+    this._bg = null;
+
+    // 转屏时把已经冒头的目标重新摆位，不然它们会停在旧坐标上跑出画面
+    if (this.targets && this.targets.length) this.layoutTargets();
+  };
+
+  Gunfight.prototype.layoutTargets = function () {
+    var W = this.W, r = this.tR;
+    var restY = this.baseY - this.coverH - r * 0.55;
+    for (var i = 0; i < this.targets.length; i++) {
+      this.targets[i].x = W * GF_LANES[i % GF_LANES.length];
+      this.targets[i].y = restY;
+      this.targets[i].r = r;
+    }
+  };
+
+  Gunfight.prototype.bind = function () {
+    var self = this;
+
+    this.canvas.addEventListener('pointerdown', function (e) {
+      var r = self.canvas.getBoundingClientRect();
+      S.unlock();
+      self.fire(e.clientX - r.left, e.clientY - r.top);
+    });
+
+    $('gf-replay').addEventListener('click', function () {
+      S.sfx.click();
+      self.replay();
+    });
+
+    $('gf-reload').addEventListener('click', function () {
+      if (self.reloadT >= 0 || self.ammo === self.magSize) return;
+      self.startReload();
+    });
+  };
+
+  Gunfight.prototype.start = function () {
+    var self = this;
+    this.resize();
+    S.preload(this.level.words);
+    S.setEnergy(false);
+    this.updateHud();
+    this.nextWave(0.45);
+
+    this.lastTs = performance.now();
+    (function loop(ts) {
+      if (self.dead) return;
+      var dt = Math.min((ts - self.lastTs) / 1000, 0.05);
+      self.lastTs = ts;
+      self.update(dt);
+      self.draw();
+      self.raf = requestAnimationFrame(loop);
+    })(this.lastTs);
+  };
+
+  Gunfight.prototype.destroy = function () {
+    this.dead = true;
+    if (this.raf) cancelAnimationFrame(this.raf);
+  };
+
+  /* ------------------------------------------------ 波次 */
+
+  Gunfight.prototype.nextWave = function (delay) {
+    var self = this;
+    if (this.pending) return;
+    this.pending = true;
+    this.waveActive = false;
+    setTimeout(function () {
+      if (self.dead) return;
+      self.pending = false;
+      self.wave++;
+      if (self.wave > self.totalWaves) { self.finish(); return; }
+      self.elite = self.wave === self.totalWaves;
+      self.hp = self.elite ? 2 : 1;
+      self.spawnWave();
+    }, Math.max(0, (delay == null ? 0.55 : delay) * 1000));
+  };
+
+  Gunfight.prototype.pickAsk = function () {
+    var lv = this.level;
+    // 精英第二格血换下一个词，同一波内不重复
+    var idx = (this.wave - 1 + (this.hp === 1 && this.elite ? 1 : 0)) % lv.words.length;
+    return lv.words[idx];
+  };
+
+  Gunfight.prototype.pickDistractors = function (ask, n) {
+    var pool = [];
+    var lv = this.level;
+    lv.words.forEach(function (w) { if (w.id !== ask.id) pool.push(w); });
+    var nb = LEVELS[lv.id];                 // 下一关（LEVELS 下标从 0 起，lv.id 正好是下一关）
+    if (nb) nb.words.forEach(function (w) { if (w.id !== ask.id) pool.push(w); });
+    pool = shuffle(pool);
+    var out = [];
+    for (var i = 0; i < pool.length && out.length < n; i++) {
+      if (!out.some(function (o) { return o.id === pool[i].id; })) out.push(pool[i]);
+    }
+    return out;
+  };
+
+  Gunfight.prototype.spawnWave = function () {
+    var self = this;
+    var ask = this.pickAsk();
+    this.ask = ask;
+    this.timeLeft = 7;
+    this.waveActive = true;
+
+    var others = this.pickDistractors(ask, 2);
+    var words = shuffle([ask].concat(others));
+
+    var r = this.tR;
+    var restY = this.baseY - this.coverH - r * 0.55;
+
+    this.targets = words.map(function (w, i) {
+      return {
+        word: w,
+        x: self.W * GF_LANES[i % GF_LANES.length],
+        y: restY,
+        r: r,
+        rise: 0,
+        dead: 0,
+        fall: 0,
+        miss: 0,
+        born: 0
+      };
+    });
+
+    // 冒头 220ms 缓出，落位后再报词
+    setTimeout(function () {
+      if (self.dead || !self.waveActive) return;
+      if (self.ask && self.ask.id === ask.id) S.speak(ask.en, 1.0);
+    }, 260);
+
+    this.updateHud();
+  };
+
+  /* 同一波换词（精英第二格血 / 答错重听）：目标不重排，只换牌面 */
+  Gunfight.prototype.relabel = function () {
+    var ask = this.pickAsk();
+    this.ask = ask;
+    var others = this.pickDistractors(ask, 2);
+    var words = shuffle([ask].concat(others));
+    for (var i = 0; i < this.targets.length; i++) {
+      this.targets[i].word = words[i];
+      this.targets[i].miss = 0;
+      this.targets[i].dead = 0;
+      this.targets[i].fall = 0;
+    }
+    var self = this;
+    setTimeout(function () {
+      if (self.dead || !self.waveActive) return;
+      S.speak(ask.en, 1.0);
+    }, 220);
+    this.updateHud();
+  };
+
+  /* ------------------------------------------------ 开火 */
+
+  Gunfight.prototype.startReload = function () {
+    if (this.reloadT >= 0) return;
+    this.reloadT = 0.65;
+    S.sfx.bolt();
+    var btn = $('gf-reload');
+    if (btn) btn.classList.add('reloading');
+    this.updateHud();
+  };
+
+  Gunfight.prototype.replay = function () {
+    if (this.ask) S.speak(this.ask.en, 1.0);
+  };
+
+  Gunfight.prototype.fire = function (x, y) {
+    if (this.dead || !this.waveActive) return;
+    if (this.reloadT >= 0) return;
+
+    if (this.ammo <= 0) { this.startReload(); return; }
+    this.ammo--;
+
+    this.recoil = 1;
+    this.flash = 1;
+    this.gunX = clamp(x / this.W, 0.1, 0.95);
+    this.shake = Math.max(this.shake, 3.2);
+    S.sfx.laser();
+
+    var best = null, bestD = Infinity;
+    for (var i = 0; i < this.targets.length; i++) {
+      var t = this.targets[i];
+      if (t.dead || t.rise < 0.55) continue;
+      var d = Math.hypot(t.x - x, t.y - y);
+      if (d < t.r * 1.35 && d < bestD) { bestD = d; best = t; }
+    }
+
+    var mx = this.W * 0.86, my = this.H * 0.86;
+    this.tracers.push({
+      x1: mx, y1: my,
+      x2: best ? best.x : x,
+      y2: best ? best.y : y,
+      t: 0
+    });
+    // 弹壳：抛向右后方
+    this.shells.push({
+      x: mx - 10, y: my - 18,
+      vx: -40 + Math.random() * 30, vy: -150 - Math.random() * 60,
+      rot: Math.random() * 6, vt: 8 + Math.random() * 6, t: 0
+    });
+
+    if (best && best.word.id === this.ask.id) {
+      this.hitCorrect(best, x, y);
+    } else if (best) {
+      this.hitWrong(best);
+    }
+
+    if (this.ammo <= 0) this.startReload();
+    this.updateHud();
+  };
+
+  Gunfight.prototype.hitCorrect = function (target, x, y) {
+    markWord(this.ask, true);
+    target.dead = 1;
+    target.fall = 0;
+
+    this.combo++;
+    this.coins += 150;
+    this.shake = Math.max(this.shake, 6);
+    this.freeze = Math.max(this.freeze, 0.04);
+    S.sfx.gold();
+    S.speak(this.ask.en, 1.0);
+
+    this.marks.push({ x: x, y: y, t: 0, good: true });
+    this.floats.push({ x: x, y: y - 12, t: 0, text: '+150' });
+
+    var self = this;
+    if (this.elite && this.hp > 1) {
+      // 精英：护盾碎一层，换词再来
+      this.hp--;
+      toast('护盾碎了！再来一个词');
+      setTimeout(function () {
+        if (self.dead || !self.waveActive) return;
+        self.relabel();
+      }, 520);
+      return;
+    }
+
+    this.waveActive = false;
+    this.doneT = 0.7;
+    if (this.combo > 0 && this.combo % 3 === 0) {
+      toast('连中 ' + this.combo + '！');
+      S.sfx.cheer2();
+    }
+  };
+
+  Gunfight.prototype.hitWrong = function (target) {
+    target.miss = 1;
+    this.combo = 0;
+    this.wrongFlash = 0.5;
+    this.shake = Math.max(this.shake, 4);
+    S.sfx.error();
+    this.loseArmor();
+    this.timeLeft = 7;
+    var self = this;
+    setTimeout(function () {
+      if (self.dead || !self.waveActive) return;
+      if (self.ask) S.speak(self.ask.en, 0.9);
+    }, 380);
+    this.updateHud();
+  };
+
+  Gunfight.prototype.loseArmor = function () {
+    this.armor--;
+    if (this.armor <= 0) {
+      this.armor = 3;
+      toast('紧急补给护甲，接着打！');
+      S.sfx.upgrade();
+    }
+    this.updateHud();
+  };
+
+  Gunfight.prototype.finish = function () {
+    if (this.dead) return;
+    this.dead = true;
+    if (this.raf) cancelAnimationFrame(this.raf);
+    var btn = $('gf-reload');
+    if (btn) btn.classList.remove('reloading');
+    this.onDone({ coins: this.coins });
+  };
+
+  /* ------------------------------------------------ 更新 */
+
+  Gunfight.prototype.update = function (dt) {
+    var self = this;
+
+    if (this.freeze > 0) { this.freeze -= dt; dt = 0; }
+
+    for (var i = 0; i < this.targets.length; i++) {
+      var t = this.targets[i];
+      if (t.rise < 1) t.rise = Math.min(1, t.rise + dt / 0.22);   // 220ms 缓出
+      if (t.dead) t.fall = Math.min(1, t.fall + dt / 0.42);
+      if (t.miss > 0) t.miss = Math.max(0, t.miss - dt * 1.6);
+    }
+
+    this.shake = Math.max(0, this.shake - dt * 22);
+    this.flash = Math.max(0, this.flash - dt / 0.06);
+    this.wrongFlash = Math.max(0, this.wrongFlash - dt / 0.55);
+    this.recoil = Math.max(0, this.recoil - dt / 0.12);
+
+    if (this.reloadT >= 0) {
+      this.reloadT -= dt;
+      if (this.reloadT <= 0) {
+        this.reloadT = -1;
+        this.ammo = this.magSize;
+        var btn = $('gf-reload');
+        if (btn) btn.classList.remove('reloading');
+        this.updateHud();
+      }
+    }
+
+    // 波次超时：不卡死，扣一格护甲并重报
+    if (this.waveActive && this.reloadT < 0) {
+      this.timeLeft -= dt;
+      if (this.timeLeft <= 0) {
+        this.timeLeft = 7;
+        this.wrongFlash = 0.45;
+        this.loseArmor();
+        toast('没打中，护甲 -1');
+        this.relabel();
+      }
+    }
+
+    if (this.doneT > 0) {
+      this.doneT -= dt;
+      if (this.doneT <= 0) {
+        this.doneT = -1;
+        this.nextWave(0.25);
+      }
+    }
+
+    [this.tracers, this.shells, this.marks, this.floats].forEach(function (arr) {
+      for (var k = arr.length - 1; k >= 0; k--) {
+        var o = arr[k];
+        o.t += dt;
+        if (o.vy != null) { o.vy += 900 * dt; o.x += o.vx * dt; o.y += o.vy * dt; o.rot += o.vt * dt; }
+        if (o.t > (o.life || 1)) arr.splice(k, 1);
+      }
+    });
+  };
+
+  /* ------------------------------------------------ 绘制 */
+
+  Gunfight.prototype.draw = function () {
+    var c = this.ctx, W = this.W, H = this.H;
+    c.clearRect(0, 0, W, H);
+
+    var shx = 0, shy = 0;
+    if (this.shake > 0) {
+      shx = (Math.random() - 0.5) * 10 * this.shake;
+      shy = (Math.random() - 0.5) * 7 * this.shake;
+    }
+    c.save();
+    c.translate(shx, shy);
+
+    this.drawBg(c, W, H);
+    this.drawCovers(c, W, H);
+    this.drawTargets(c);
+    this.drawFx(c);
+    this.drawGun(c, W, H);
+
+    c.restore();
+    this.drawVignette(c, W, H);
+  };
+
+  Gunfight.prototype.drawBg = function (c, W, H) {
+    if (!this._bg) this._bg = img(this.level.bg) || img('bg_station');
+    var bg = this._bg;
+    if (bg) {
+      var s = Math.max(W / bg.width, H / bg.height);
+      var bw = bg.width * s, bh = bg.height * s;
+      c.drawImage(bg, (W - bw) / 2, (H - bh) / 2, bw, bh);
+    } else {
+      c.fillStyle = '#0a1319';
+      c.fillRect(0, 0, W, H);
+    }
+    // 压暗：目标与枪口要跳出来
+    var g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, 'rgba(4,10,14,0.55)');
+    g.addColorStop(0.42, 'rgba(4,10,14,0.22)');
+    g.addColorStop(1, 'rgba(4,10,14,0.72)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+  };
+
+  Gunfight.prototype.drawCovers = function (c, W, H) {
+    var top = this.baseY - this.coverH;
+    var cw = Math.min(W * 0.245, H * 0.46);
+
+    for (var i = 0; i < GF_LANES.length; i++) {
+      var cx = W * GF_LANES[i];
+
+      // 接地阴影
+      c.save();
+      c.translate(cx, this.baseY + 4);
+      c.scale(1, 0.22);
+      var sg = c.createRadialGradient(0, 0, 0, 0, 0, cw * 0.62);
+      sg.addColorStop(0, 'rgba(0,0,0,0.55)');
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = sg;
+      c.beginPath();
+      c.arc(0, 0, cw * 0.62, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+
+      // 掩体主体（上窄下宽的梯形，像贴着地面的战术墙）
+      var topW = cw * 0.86, botW = cw;
+      c.beginPath();
+      c.moveTo(cx - topW / 2, top);
+      c.lineTo(cx + topW / 2, top);
+      c.lineTo(cx + botW / 2, this.baseY);
+      c.lineTo(cx - botW / 2, this.baseY);
+      c.closePath();
+      var gd = c.createLinearGradient(0, top, 0, this.baseY);
+      gd.addColorStop(0, 'rgba(46,58,68,0.98)');
+      gd.addColorStop(0.55, 'rgba(24,33,42,0.98)');
+      gd.addColorStop(1, 'rgba(14,20,26,0.98)');
+      c.fillStyle = gd;
+      c.fill();
+
+      // 顶面：一条略亮的窄带，做出墙体厚度
+      c.fillStyle = 'rgba(96,116,132,0.55)';
+      c.fillRect(cx - topW / 2, top - 5, topW, 5);
+
+      // 顶边高光 + 侧面暗边
+      c.strokeStyle = 'rgba(190,220,235,0.24)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(cx - topW / 2, top);
+      c.lineTo(cx + topW / 2, top);
+      c.stroke();
+      c.strokeStyle = 'rgba(0,0,0,0.45)';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(cx + topW / 2, top);
+      c.lineTo(cx + botW / 2, this.baseY);
+      c.stroke();
+
+      // 沙袋纹路：几条横向分层线
+      c.strokeStyle = 'rgba(255,255,255,0.06)';
+      c.lineWidth = 1;
+      for (var k = 1; k <= 3; k++) {
+        var yy = top + (this.baseY - top) * (k / 4);
+        c.beginPath();
+        c.moveTo(cx - (topW + (botW - topW) * (k / 4)) / 2, yy);
+        c.lineTo(cx + (topW + (botW - topW) * (k / 4)) / 2, yy);
+        c.stroke();
+      }
+    }
+  };
+
+  Gunfight.prototype.drawTargets = function (c) {
+    var arr = this.targets.slice().sort(function (a, b) { return a.rise - b.rise; });
+    for (var i = 0; i < arr.length; i++) this.drawTarget(c, arr[i]);
+  };
+
+  Gunfight.prototype.drawTarget = function (c, t) {
+    var e = easeOutCubic(t.rise);
+    var drop = (1 - e) * (t.r * 1.15);
+    var fall = t.fall ? t.fall : 0;
+    var x = t.x;
+    var y = t.y + drop + fall * t.r * 1.5;
+    var r = t.r * (1 - fall * 0.25);
+    var a = 1 - fall;
+
+    c.save();
+    c.globalAlpha = a;
+
+    // 背后底光
+    var glow = c.createRadialGradient(x, y, r * 0.2, x, y, r * 1.5);
+    glow.addColorStop(0, 'rgba(255,196,110,0.16)');
+    glow.addColorStop(1, 'rgba(255,196,110,0)');
+    c.fillStyle = glow;
+    c.beginPath();
+    c.arc(x, y, r * 1.5, 0, Math.PI * 2);
+    c.fill();
+
+    // 命中/受击：红闪
+    var miss = t.miss || 0;
+    if (miss > 0) {
+      c.save();
+      c.globalAlpha = a * miss * 0.6;
+      c.fillStyle = 'rgba(255,70,50,0.55)';
+      c.beginPath(); c.arc(x, y, r * 1.18, 0, Math.PI * 2); c.fill();
+      c.restore();
+    }
+
+    // 圆形全息底盘
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(6,12,18,0.82)';
+    c.fill();
+
+    // 单词贴图（圆形裁剪）
+    c.save();
+    c.beginPath();
+    c.arc(x, y, r * 0.86, 0, Math.PI * 2);
+    c.clip();
+    var tile = wordTile(t.word);
+    if (tile && tile.complete) {
+      c.drawImage(tile, x - r * 0.86, y - r * 0.86, r * 1.72, r * 1.72);
+    }
+    c.restore();
+
+    // 描边 + 金色外圈（统一配色，不透露答案）
+    c.strokeStyle = 'rgba(255,214,120,0.85)';
+    c.lineWidth = 2.4;
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = 'rgba(255,214,120,0.18)';
+    c.lineWidth = 6;
+    c.beginPath(); c.arc(x, y, r * 1.1, 0, Math.PI * 2); c.stroke();
+
+    // 精英护盾：两段弧
+    if (this.elite && this.hp > 1) {
+      c.strokeStyle = 'rgba(96,190,255,0.85)';
+      c.lineWidth = 3;
+      c.beginPath(); c.arc(x, y, r * 1.22, -0.9, 0.9); c.stroke();
+      c.beginPath(); c.arc(x, y, r * 1.22, Math.PI - 0.9, Math.PI + 0.9); c.stroke();
+    }
+
+    c.restore();
+  };
+
+  Gunfight.prototype.drawFx = function (c) {
+    var i, o;
+
+    for (i = 0; i < this.tracers.length; i++) {
+      o = this.tracers[i];
+      var k = 1 - o.t / 0.09;
+      if (k <= 0) continue;
+      c.save();
+      c.globalAlpha = Math.max(0, k);
+      c.strokeStyle = 'rgba(255,206,120,0.95)';
+      c.lineWidth = 3;
+      c.shadowColor = 'rgba(255,180,80,0.9)';
+      c.shadowBlur = 12;
+      c.beginPath();
+      c.moveTo(o.x1, o.y1);
+      c.lineTo(o.x2, o.y2);
+      c.stroke();
+      c.restore();
+    }
+
+    for (i = 0; i < this.shells.length; i++) {
+      o = this.shells[i];
+      c.save();
+      c.translate(o.x, o.y);
+      c.rotate(o.rot);
+      c.fillStyle = 'rgba(226,178,86,0.9)';
+      c.fillRect(-3, -1.5, 6, 3);
+      c.restore();
+    }
+
+    for (i = 0; i < this.marks.length; i++) {
+      o = this.marks[i];
+      var p = o.t / 0.22;
+      c.save();
+      c.globalAlpha = Math.max(0, 1 - p);
+      c.translate(o.x, o.y);
+      var s = 9 + p * 6;
+      c.strokeStyle = o.good ? 'rgba(255,232,150,0.98)' : 'rgba(255,80,60,0.95)';
+      c.lineWidth = 2.4;
+      c.shadowColor = o.good ? 'rgba(255,200,90,0.9)' : 'rgba(255,60,40,0.9)';
+      c.shadowBlur = 10;
+      c.beginPath();
+      c.moveTo(-s, -s); c.lineTo(s, s);
+      c.moveTo(s, -s); c.lineTo(-s, s);
+      c.stroke();
+      c.restore();
+    }
+
+    for (i = 0; i < this.floats.length; i++) {
+      o = this.floats[i];
+      var q = o.t / 0.9;
+      c.save();
+      c.globalAlpha = Math.max(0, 1 - q);
+      c.font = '900 15px "Trebuchet MS", sans-serif';
+      c.textAlign = 'center';
+      c.fillStyle = '#ffd479';
+      c.strokeStyle = 'rgba(0,0,0,0.65)';
+      c.lineWidth = 3;
+      c.strokeText(o.text, o.x, o.y - q * 34);
+      c.fillText(o.text, o.x, o.y - q * 34);
+      c.restore();
+    }
+  };
+
+  Gunfight.prototype.drawGun = function (c, W, H) {
+    var L = Math.min(W, H) * 0.72;            // 枪身长度跟着短边走，横竖屏都不会顶出画面
+    var rec = this.recoil;
+    var tilt = 0.52 + (0.5 - this.gunX) * 0.16 + rec * 0.03;
+
+    c.save();
+    c.translate(W * 0.99 - rec * 14, H * 1.01 + rec * 10);
+    c.rotate(tilt);
+
+    // 枪管
+    var bar = c.createLinearGradient(0, -8, 0, 8);
+    bar.addColorStop(0, 'rgba(70,84,96,0.98)');
+    bar.addColorStop(0.5, 'rgba(26,34,42,0.98)');
+    bar.addColorStop(1, 'rgba(10,15,20,0.98)');
+    c.fillStyle = bar;
+    c.fillRect(-L, -6, L * 0.58, 12);
+
+    // 消焰器
+    c.fillStyle = 'rgba(14,19,25,0.98)';
+    c.fillRect(-L - 9, -9, 12, 18);
+    c.fillStyle = 'rgba(90,105,118,0.7)';
+    c.fillRect(-L - 7, -7, 4, 14);
+
+    // 护木 + 导轨
+    c.fillStyle = 'rgba(18,24,31,0.98)';
+    c.fillRect(-L * 0.66, -15, L * 0.30, 30);
+    c.fillStyle = 'rgba(56,68,80,0.85)';
+    for (var i = 0; i < 5; i++) {
+      c.fillRect(-L * 0.64 + i * (L * 0.058), -17, L * 0.034, 4);
+    }
+
+    // 机匣
+    c.fillStyle = 'rgba(12,17,23,0.99)';
+    c.fillRect(-L * 0.40, -21, L * 0.32, 44);
+    c.strokeStyle = 'rgba(150,185,205,0.18)';
+    c.lineWidth = 1.4;
+    c.strokeRect(-L * 0.40, -21, L * 0.32, 44);
+
+    // 弹匣（带一点弧度）
+    c.beginPath();
+    c.moveTo(-L * 0.30, 20);
+    c.lineTo(-L * 0.19, 20);
+    c.lineTo(-L * 0.15, 58);
+    c.lineTo(-L * 0.28, 56);
+    c.closePath();
+    c.fillStyle = 'rgba(16,22,29,0.98)';
+    c.fill();
+
+    // 握把
+    c.beginPath();
+    c.moveTo(-L * 0.11, 16);
+    c.lineTo(-L * 0.02, 18);
+    c.lineTo(-L * 0.06, 52);
+    c.lineTo(-L * 0.15, 48);
+    c.closePath();
+    c.fillStyle = 'rgba(20,27,34,0.98)';
+    c.fill();
+
+    // 枪托
+    c.fillStyle = 'rgba(17,23,30,0.98)';
+    c.fillRect(-L * 0.02, -12, L * 0.14, 30);
+
+    // 顶边高光：一条细亮线沿着枪管走
+    c.strokeStyle = 'rgba(190,220,240,0.3)';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(-L - 6, -6);
+    c.lineTo(-L * 0.40, -19);
+    c.stroke();
+
+    // 枪口火光（60ms）
+    if (this.flash > 0) {
+      var f = this.flash;
+      c.save();
+      c.translate(-L - 10, 0);
+      c.rotate(-tilt);                       // 星芒保持正向
+      c.globalAlpha = Math.max(0, f);
+      var gg = c.createRadialGradient(0, 0, 0, 0, 0, 52 * f + 10);
+      gg.addColorStop(0, 'rgba(255,248,210,0.98)');
+      gg.addColorStop(0.32, 'rgba(255,170,60,0.9)');
+      gg.addColorStop(1, 'rgba(255,120,20,0)');
+      c.fillStyle = gg;
+      c.beginPath(); c.arc(0, 0, 52 * f + 10, 0, Math.PI * 2); c.fill();
+
+      c.strokeStyle = 'rgba(255,238,190,' + (0.9 * f) + ')';
+      c.lineWidth = 2;
+      for (var k = 0; k < 6; k++) {
+        var ang = k * Math.PI / 3 + f * 0.6;
+        var len = (14 + 26 * (1 - f)) * f + 10;
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.lineTo(Math.cos(ang) * len, Math.sin(ang) * len);
+        c.stroke();
+      }
+      c.restore();
+    }
+    c.restore();
+  };
+
+  Gunfight.prototype.drawVignette = function (c, W, H) {
+    if (this.wrongFlash > 0) {
+      var g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.30, W / 2, H / 2, Math.max(W, H) * 0.72);
+      g.addColorStop(0, 'rgba(255,40,30,0)');
+      g.addColorStop(1, 'rgba(255,40,30,' + (this.wrongFlash * 0.55) + ')');
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
+    }
+  };
+
+  Gunfight.prototype.updateHud = function () {
+    var w = $('gf-wave');
+    if (!w) return;
+    w.textContent = Math.min(this.wave === 0 ? 1 : this.wave, this.totalWaves) + '/' + this.totalWaves;
+    var co = $('gf-coins');
+    if (co) co.textContent = this.coins;
+    var cb = $('gf-combo');
+    if (cb) cb.textContent = Math.max(1, this.combo);
+    var ar = $('gf-armor');
+    if (ar) {
+      var dots = ar.getElementsByTagName('i');
+      for (var i = 0; i < dots.length; i++) {
+        dots[i].className = i < this.armor ? '' : 'off';
+      }
+    }
+    var mag = $('gf-mag');
+    var txt = $('gf-ammo-text');
+    if (mag) {
+      var s = '';
+      for (var k = 0; k < this.magSize; k++) s += k < this.ammo ? '●' : '○';
+      mag.textContent = s;
+    }
+    if (txt) txt.textContent = this.ammo + '/' + this.magSize;
+  };
 
   /* ================================================================ 开镜点射 */
 
@@ -4149,13 +5001,16 @@
     // 预生成单词贴图，避免跑酷第一波箱子图案还没解码出来
     state.level.words.forEach(function (w) { wordTile(w); });
     S.setEnergy(false);
-    runStage(state.level.flow[0]);
+    // 枪战模式不跑跑酷链：装弹 -> 枪战 8 波 -> 撤离
+    state.flow = state.mode === 'gun' ? GUN_FLOW.slice() : state.level.flow.slice();
+    runStage(state.flow[0]);
   }
 
   function runStage(name) {
     switch (name) {
       case 'loadout': return startLoadout();
       case 'parkour': return startParkour();
+      case 'gunfight': return startGunfight();
       case 'scope': return startScope();
       case 'cipher': return startCipher();
       case 'armory': return startArmory();
@@ -4166,7 +5021,7 @@
   function nextStage() {
     if (!state.level) return;
     state.stage++;
-    var flow = state.level.flow;
+    var flow = state.flow || state.level.flow;
     if (state.stage >= flow.length) return;
     runStage(flow[state.stage]);
   }
@@ -4209,6 +5064,24 @@
       S.sfx.click();
       startLevel(lv.id - 1);
     });
+
+    /* ---- 玩法切换：跑酷突围 / 枪战模式 ---- */
+    var seg = $('mode-seg');
+    if (seg) {
+      seg.addEventListener('click', function (e) {
+        var b = e.target;
+        while (b && b !== seg && !(b.className && String(b.className).indexOf('ms-btn') >= 0)) b = b.parentNode;
+        if (!b || b === seg) return;
+        var m = b.getAttribute('data-mode');
+        if (!m || m === state.mode) return;
+        state.mode = m;
+        try { localStorage.setItem(MODE_KEY, m); } catch (err) {}
+        S.sfx.tick();
+        renderModeSeg();
+        renderPick();
+        toast(m === 'gun' ? '枪战模式：8 波掩体点射' : '跑酷突围：听音切道');
+      });
+    }
 
     /* ---- 战利品词库 ---- */
     $('btn-vault').addEventListener('click', function () {
@@ -4418,6 +5291,7 @@
     getState: function () { return state; },
     getParkour: function () { return pk; },
     getScope: function () { return scopeStage; },
+    getGun: function () { return gf; },
     wordTile: wordTile,
     phonics: phonics
   };
