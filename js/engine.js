@@ -384,11 +384,26 @@
     bubbleTimer = setTimeout(function () { el.classList.remove('show'); }, hold || 1700);
   }
 
+  /* 屏幕 -> BGM 轨道。开镜默认走 run，BOSS 战在 ScopeStage 里覆盖成 boss。 */
+  var BGM_FOR_SCREEN = {
+    'screen-lobby': 'lobby',
+    'screen-trophies': 'lobby',
+    'screen-loadout': 'lobby',
+    'screen-parkour': 'run',
+    'screen-cipher': 'run',
+    'screen-armory': 'run',
+    'screen-scope': 'run',
+    'screen-evac': 'victory'
+  };
+
   function showScreen(id) {
     var list = document.querySelectorAll('.screen');
     for (var i = 0; i < list.length; i++) list[i].classList.remove('active');
     var el = $(id);
     if (el) el.classList.add('active');
+
+    var track = BGM_FOR_SCREEN[id];
+    if (track && S && S.playBgm) S.playBgm(track);
   }
 
   // 金币过万就缩写，避免 HUD 被长数字撑爆
@@ -2980,6 +2995,7 @@
         if (self.idx >= self.cfg.rounds) {
           if (self.cfg.boss) {
             $('scope-title').textContent = '🚁 武装直升机悬停撤离中';
+            if (S.sfx && S.sfx.heli) S.sfx.heli();
             $('scope-tip').textContent = '机甲已瘫痪 · 双倍大金结算';
             self.bossDownT = 0;
             setTimeout(function () { if (!self.dead) { self.destroy(); self.onDone(); } }, 1500);
@@ -3453,6 +3469,7 @@
 
   function startScope() {
     showScreen('screen-scope');
+    if (cfg && cfg.boss && S.playBgm) S.playBgm('boss');
     setHud('开镜');
     scopeStage = new ScopeStage(state.level, function () {
       scopeStage = null;
@@ -4071,7 +4088,7 @@
         if (primed) return;
         primed = true;
         S.unlock();
-        S.setMusicOn(true);
+        if (S.playBgm) S.playBgm('lobby'); else S.setMusicOn(true);
       }
       ['pointerdown', 'touchstart', 'click'].forEach(function (ev) {
         sp.addEventListener(ev, primeAudio, { passive: true });
@@ -4094,7 +4111,7 @@
         setTimeout(function () { sp.classList.add('out'); }, 250);
         setTimeout(function () {
           renderLobby();
-          S.setMusicOn(true);          // 大厅入场即起 BGM
+          if (S.playBgm) S.playBgm('lobby');   // 大厅入场即起 BGM（同曲续播）
           sp.classList.remove('active');
           sp.style.display = 'none';
         }, 780);

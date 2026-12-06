@@ -16,11 +16,12 @@ window.Sound = (function () {
   var master = null, musicGain = null, sfxGain = null, voiceGain = null;
 
   var musicOn = true;
+  var sfxOn = true;
   var musicTimer = null;
   var step = 0;
   var nextNoteTime = 0;
   var bpm = 126;   // 大厅/跑酷行军节奏；决赛圈升到 138
-  var MUSIC_VOL = 0.42, MUSIC_DUCK = 0.10;   // BGM 提到 42%：25% 在手机外放上太轻，实测峰值仅满幅 14%
+  var MUSIC_VOL = 0.42, MUSIC_DUCK = 0.07;   // BGM 提到 42%：25% 在手机外放上太轻，实测峰值仅满幅 14%
   var running = false;
 
   var unlocked = false;
@@ -104,15 +105,8 @@ window.Sound = (function () {
         } catch (e) { a.muted = false; }
       });
     }
-    if (musicOn && !running && !filePlaying) {
-      if (!bgmTried) {
-        useFileBgm(function (ok) { if (musicOn && !filePlaying && !running) { if (ok) startFileBgm(); else startMusic(); } });
-      } else if (bgmReady) {
-        startFileBgm();
-      } else {
-        startMusic();
-      }
-    }
+    // 文件轨在加载中（bgmPending）就先等一下，别让合成器和它撞车
+    if (musicOn && !running && !curEl && !bgmPending) startMusic();
   }
 
   /* ------------------------------------------------------------------ 层 1 BGM */
@@ -277,46 +271,87 @@ window.Sound = (function () {
     }
   }
 
-  /* ---------------------------------------------------------- 文件 BGM（可选）
-   * 放 assets/audio/bgm.mp3（或 .m4a / .ogg）就自动用它，并沿用同一套闪避与静音开关；
-   * 没放就继续用上面的合成器。这样换曲子只是替换文件，不用改代码。 */
-  var bgmEl = null, bgmReady = false, bgmTried = false, filePlaying = false;
+  /* ---------------------------------------------------------- 本地 BGM（多轨）
+   * 约定：assets/audio/bgm/<lobby|run|boss|victory>.mp3（或 .ogg）
+   * 有文件就走文件 + 300ms 交叉淡化；没有就回落到上面的合成器。
+   * 缺失结果缓存在 missingFile，一个文件一个会话只探一次，不会反复 404。 */
+  var BGM_TRACKS = {
+    lobby:   { file: 'lobby',   vol: 0.28, loop: true },
+    run:     { file: 'run',     vol: 0.25, loop: true },
+    boss:    { file: 'boss',    vol: 0.28, loop: true },
+    victory: { file: 'victory', vol: 0.35, loop: false }
+  };
 
-  function useFileBgm(cb) {
-    if (bgmTried) { cb(bgmReady); return; }
-    bgmTried = true;
-    var exts = ['mp3', 'm4a', 'ogg'], i = 0;
+  var missingFile = {};        // 'bgm:lobby' / 'sfx:coin' -> true
+  var curEl = null, curName = null, bgmPending = false;
 
+  function fadeTo(el, target, ms, done) {
+    if (!el) { if (done) done(); return; }
+    clearInterval(el.__fade);
+    var from = el.volume, t0 = Date.now();
+    if (ms <= 0) { el.volume = target; if (done) done(); return; }
+    el.__fade = setInterval(function () {
+      var k = Math.min(1, (Date.now() - t0) / ms);
+      el.volume = Math.max(0, Math.min(1, from + (target - from) * k));
+      if (k >= 1) { clearInterval(el.__fade); if (done) done(); }
+    }, 16);
+  }
+
+  function makeTrackEl(track, cb) {
+    var exts = ['mp3', 'ogg'], i = 0;
     (function next() {
-      if (i >= exts.length) { bgmReady = false; cb(false); return; }
+      if (i >= exts.length) { cb(null); return; }
       var a = new Audio();
-      a.loop = true;
       a.preload = 'auto';
+      a.loop = !!track.loop;
       a.setAttribute('playsinline', '');
-      a.src = 'assets/audio/bgm.' + exts[i++];
-
-      a.addEventListener('canplaythrough', function () {
-        bgmEl = a; bgmReady = true; cb(true);
-      }, { once: true });
+      a.src = 'assets/audio/bgm/' + track.file + '.' + exts[i++];
+      a.addEventListener('canplaythrough', function () { cb(a); }, { once: true });
       a.addEventListener('error', function () { next(); }, { once: true });
     })();
   }
 
-  function startFileBgm() {
-    if (!bgmEl) return false;
-    stopMusic();                       // 合成器让位，避免两路同时响
-    try {
-      bgmEl.volume = MUSIC_VOL;
-      var p = bgmEl.play();
-      if (p && p.catch) p.catch(function () { filePlaying = false; startMusic(); });
-      filePlaying = true;
-      return true;
-    } catch (e) { return false; }
+  /* 场景切换：同曲续播不重头；不同曲 300ms 淡出旧的、淡入新的 */
+  function playBgm(name) {
+    var tr = BGM_TRACKS[name];
+    if (!tr) return null;
+
+    if (curName === name && curEl) {
+      if (curEl.paused && musicOn) { try { curEl.play(); } catch (e) {} }
+      return name;
+    }
+    if (missingFile['bgm:' + name]) { synthFor(name); return name; }
+
+    bgmPending = true;
+    makeTrackEl(tr, function (el) {
+      bgmPending = false;
+      if (!el) {
+        missingFile['bgm:' + name] = true;
+        synthFor(name);
+        return;
+      }
+      var old = curEl;
+      curEl = el; curName = name;
+      el.volume = 0;
+      if (musicOn) { try { el.play(); } catch (e) {} }
+      fadeTo(el, tr.vol, 300);
+      if (old && old !== el) {
+        fadeTo(old, 0, 300, function () { try { old.pause(); } catch (e) {} });
+      }
+      stopMusic();                 // 文件接管后合成器让位，避免两路齐响
+    });
+    return name;
   }
 
-  function stopFileBgm() {
-    if (bgmEl) { try { bgmEl.pause(); } catch (e) {} }
-    filePlaying = false;
+  /* 没有文件时的程序化兜底：只按场景调 BPM，其余照旧 */
+  function synthFor(name) {
+    bpm = (name === 'boss') ? 138 : 126;
+    if (musicOn && !curEl) startMusic();
+  }
+
+  function bgmVolume() {
+    if (curName && BGM_TRACKS[curName]) return BGM_TRACKS[curName].vol;
+    return MUSIC_VOL;
   }
 
   function startMusic() {
@@ -334,21 +369,21 @@ window.Sound = (function () {
 
   function setMusicOn(on) {
     musicOn = !!on;
+    sfxOn = musicOn;                 // 全局开关同时管 BGM 与 SFX
     if (musicOn) {
-      if (bgmTried && bgmReady) {
-        startFileBgm();
-      } else if (!bgmTried) {
-        useFileBgm(function (ok) { if (!musicOn) return; if (ok) startFileBgm(); else startMusic(); });
+      if (curEl) {
+        try { curEl.volume = bgmVolume(); curEl.play(); } catch (e) {}
       } else {
         startMusic();
       }
       if (musicGain) musicGain.gain.value = MUSIC_VOL;
     } else {
+      if (curEl) { try { curEl.pause(); } catch (e) {} }
       stopMusic();
-      stopFileBgm();
     }
     return musicOn;
   }
+
 
   function toggleMusic() { return setMusicOn(!musicOn); }
 
@@ -389,7 +424,7 @@ window.Sound = (function () {
     src.start(t); src.stop(t + dur + 0.02);
   }
 
-  var SFX = {
+  var SFX_PROC = {
     click: function () { tone(640, 0.07, 'sine', 0.12, 820); },
     whoosh: function () { noiseBurst(0.2, 1400, 260, 0.26); },
     jump: function () { tone(320, 0.2, 'sine', 0.15, 760); noiseBurst(0.16, 900, 2200, 0.1); },
@@ -573,11 +608,15 @@ window.Sound = (function () {
 
   function duckMusic(ms) {
     if (!musicOn) return;
+    var hold = Math.max(600, ms || 1000);
 
-    if (bgmEl && filePlaying) {
-      bgmEl.volume = MUSIC_DUCK;
+    // 文件 BGM：120ms 压到 0.07，读完 280ms 回到该场景默认音量
+    if (curEl) {
+      fadeTo(curEl, MUSIC_DUCK, 120);
       if (duckTimer) clearTimeout(duckTimer);
-      duckTimer = setTimeout(function () { if (bgmEl) bgmEl.volume = MUSIC_VOL; }, Math.max(700, ms || 1000));
+      duckTimer = setTimeout(function () {
+        if (musicOn && curEl) fadeTo(curEl, bgmVolume(), 280);
+      }, hold);
       return;
     }
 
@@ -585,16 +624,17 @@ window.Sound = (function () {
     var t = ctx.currentTime;
     musicGain.gain.cancelScheduledValues(t);
     musicGain.gain.setValueAtTime(musicGain.gain.value, t);
-    musicGain.gain.linearRampToValueAtTime(MUSIC_DUCK, t + 0.10);
+    musicGain.gain.linearRampToValueAtTime(MUSIC_DUCK, t + 0.12);
     if (duckTimer) clearTimeout(duckTimer);
     duckTimer = setTimeout(function () {
       if (!ctx || !musicGain) return;
       var t2 = ctx.currentTime;
       musicGain.gain.cancelScheduledValues(t2);
       musicGain.gain.setValueAtTime(musicGain.gain.value, t2);
-      musicGain.gain.linearRampToValueAtTime(MUSIC_VOL, t2 + 0.50);
-    }, Math.max(700, ms || 1000));
+      musicGain.gain.linearRampToValueAtTime(MUSIC_VOL, t2 + 0.28);
+    }, hold);
   }
+
 
   /* 本地发音包：assets/audio/<word>.mp3 -> .wav -> .ogg。
      有就用，没有再走在线/合成音。结果缓存在 localCache，避免反复 404。 */
@@ -719,6 +759,101 @@ window.Sound = (function () {
     document.addEventListener(ev, function () { unlock(); }, { once: true, passive: true });
   });
 
+  /* ---------------------------------------------------------- 本地 SFX（文件优先）
+   * 约定：assets/audio/sfx/<name>.mp3（或 .ogg）
+   * 首次使用时探一次；探测期间先用程序化声音顶上，成功后改走文件。
+   * 每个音效保留 4 个实例轮转，连续吃金币/快速切道不会互相截断。 */
+  var SFX_VOL = 0.62;
+  var sfxPools = {};
+
+  /* 程序化音效名 -> 文件名 */
+  var SFX_FOR = {
+    click: 'click', tick: 'click', scope: 'click',
+    bolt: 'reload', upgrade: 'reload',
+    whoosh: 'swipe', jump: 'swipe', land: 'swipe',
+    metal: 'hit', gold: 'hit',
+    laser: 'shot', shot: 'shot',
+    error: 'wrong', shield: 'wrong',
+    coin: 'coin', heli: 'heli'
+  };
+
+  function sfxPool(file) {
+    var p = sfxPools[file];
+    if (!p) p = sfxPools[file] = { els: [], idx: 0, ready: false, bad: false, probing: false };
+    return p;
+  }
+
+  function probeSfx(file) {
+    var p = sfxPool(file);
+    if (p.probing || p.ready || p.bad) return;
+    p.probing = true;
+
+    var exts = ['mp3', 'ogg'], i = 0;
+    (function next() {
+      if (i >= exts.length) {
+        p.bad = true;
+        missingFile['sfx:' + file] = true;
+        return;
+      }
+      var el = new Audio();
+      el.preload = 'auto';
+      el.setAttribute('playsinline', '');
+      el.src = 'assets/audio/sfx/' + file + '.' + exts[i++];
+
+      el.addEventListener('canplaythrough', function () {
+        p.ready = true;
+        p.els.push(el);
+        for (var k = 0; k < 3; k++) {
+          var c = el.cloneNode();
+          c.volume = SFX_VOL;
+          p.els.push(c);
+        }
+      }, { once: true });
+
+      el.addEventListener('error', next, { once: true });
+    })();
+  }
+
+  function playFileSfx(key) {
+    var file = SFX_FOR[key];
+    if (!file || !sfxOn) return false;
+
+    var p = sfxPool(file);
+    if (p.bad) return false;
+    if (!p.ready) { probeSfx(file); return false; }
+
+    var el = p.els[p.idx % p.els.length];
+    p.idx++;
+    try {
+      el.currentTime = 0;
+      el.volume = SFX_VOL;
+      var pr = el.play();
+      if (pr && pr.catch) pr.catch(function () {});
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* 直升机：没有文件时的程序化兜底（低频轰鸣 + 桨叶扫击） */
+  SFX_PROC.heli = function () {
+    if (!ensureCtx()) return;
+    noiseBurst(1.2, 520, 140, 0.16, 'lowpass');
+    for (var i = 0; i < 7; i++) {
+      setTimeout(function () { tone(74, 0.1, 'sine', 0.14, 55); }, i * 95);
+    }
+  };
+
+  /* 统一出口：先试文件，失败回落程序化 */
+  var SFX = {};
+  Object.keys(SFX_PROC).forEach(function (k) {
+    SFX[k] = function () {
+      if (!sfxOn) return;
+      if (playFileSfx(k)) return;
+      return SFX_PROC[k].apply(null, arguments);
+    };
+  });
+
+  function playSfx(name) { if (SFX[name]) SFX[name](); }
+
   return {
     unlock: unlock,
     preload: preload,
@@ -727,6 +862,9 @@ window.Sound = (function () {
     replayLast: replayLast,
     stopVoices: stopVoices,
     letter: letter,
+    playBgm: playBgm,
+    playSfx: playSfx,
+    bgmName: function () { return curName; },
     setMusicOn: setMusicOn,
     toggleMusic: toggleMusic,
     isMusicOn: function () { return musicOn; },
@@ -758,6 +896,8 @@ window.Sound = (function () {
     /* 给页面做音频自检用：state 是 suspended 就说明被系统压着没起来 */
     audioState: function () {
       return {
+        bgm: curName,
+        paused: curEl ? curEl.paused : null,
         ctx: ctx ? ctx.state : 'none',
         running: running,
         musicOn: musicOn,
@@ -769,10 +909,14 @@ window.Sound = (function () {
     sfx: SFX,
     // 调试出口：读当前 BGM 增益（验证音量闪避是否生效）
     musicLevel: function () {
-      if (bgmEl && filePlaying) return +bgmEl.volume.toFixed(3);
+      if (curEl) return +curEl.volume.toFixed(3);
       return musicGain ? musicGain.gain.value : null;
     },
-    bgmMode: function () { return bgmTried ? (bgmReady ? 'file' : 'synth') : 'pending'; },
+    bgmMode: function () {
+      if (curEl) return 'file';
+      if (bgmPending) return 'pending';
+      return 'synth';
+    },
     bpmNow: function () { return bpm; }
   };
 })();
