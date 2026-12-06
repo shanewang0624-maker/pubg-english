@@ -411,17 +411,61 @@ window.Sound = (function () {
     });
   }
 
-  function tts(text, rate) {
+  /* 音色挑选：优先美式，其次英式，再次任意 en*。
+     系统默认音色经常是中文音色读英文，又硬又怪，这是"听不清"的主因之一。 */
+  var pickedVoice = null, voiceScanned = false;
+
+  function pickVoice() {
+    if (!('speechSynthesis' in window)) return null;
+    if (pickedVoice) return pickedVoice;
+    var vs = window.speechSynthesis.getVoices() || [];
+    if (!vs.length) return null;
+    voiceScanned = true;
+
+    function norm(l) { return String(l || '').replace('_', '-').toLowerCase(); }
+    var order = ['en-us', 'en-gb', 'en-au', 'en'];
+
+    for (var o = 0; o < order.length; o++) {
+      for (var i = 0; i < vs.length; i++) {
+        var lang = norm(vs[i].lang);
+        if (lang === order[o] || (order[o] === 'en' && lang.indexOf('en') === 0)) {
+          // 同语言里优先带 "natural / google / samantha" 这类高质量音色
+          if (/natural|google|samantha|aria|jenny|guy|zira/i.test(vs[i].name || '')) {
+            pickedVoice = vs[i];
+            return pickedVoice;
+          }
+          if (!pickedVoice) pickedVoice = vs[i];
+        }
+      }
+      if (pickedVoice) return pickedVoice;
+    }
+    return pickedVoice;
+  }
+
+  if ('speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.onvoiceschanged = function () { pickedVoice = null; pickVoice(); };
+      pickVoice();
+    } catch (e) {}
+  }
+
+  function ttsSpeak(text, rate) {
     try {
       if (!('speechSynthesis' in window)) return;
       window.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-US';
-      u.rate = rate || 1;
-      u.pitch = 1.05;
+      var v = pickVoice();
+      if (v) u.voice = v;
+      u.lang = v ? v.lang : 'en-US';
+      u.rate = rate;
+      u.pitch = 1.0;
+      u.volume = 1.0;
       window.speechSynthesis.speak(u);
     } catch (e) {}
   }
+
+  /* 兼容旧名 */
+  function tts(text, rate) { ttsSpeak(text, rate || 0.88); }
 
   function stopVoices() {
     Object.keys(pool).forEach(function (k) {
@@ -451,29 +495,97 @@ window.Sound = (function () {
     }, Math.max(700, ms || 1000));
   }
 
-  function speak(word, rate) {
+  /* 本地发音包：assets/audio/<word>.mp3 -> .wav -> .ogg。
+     有就用，没有再走在线/合成音。结果缓存在 localCache，避免反复 404。 */
+  var localCache = {};
+
+  function playLocal(word, rate, onFail) {
+    var cached = localCache[word];
+    if (cached === false) { onFail(); return; }
+
+    if (cached && cached.play) {
+      try {
+        cached.currentTime = 0;
+        cached.playbackRate = rate;
+        var pr = cached.play();
+        if (pr && pr.catch) pr.catch(onFail);
+      } catch (e) { onFail(); }
+      return;
+    }
+
+    var exts = ['mp3', 'wav', 'ogg'], i = 0;
+
+    (function next() {
+      if (i >= exts.length) { localCache[word] = false; onFail(); return; }
+      var a = new Audio();
+      a.preload = 'auto';
+      a.src = 'assets/audio/' + word + '.' + exts[i++];
+
+      var ok = function () {
+        a.removeEventListener('error', bad);
+        localCache[word] = a;
+        try {
+          a.playbackRate = rate;
+          var p = a.play();
+          if (p && p.catch) p.catch(onFail);
+        } catch (e) { onFail(); }
+      };
+
+      var bad = function () {
+        a.removeEventListener('canplaythrough', ok);
+        next();
+      };
+
+      a.addEventListener('canplaythrough', ok, { once: true });
+      a.addEventListener('error', bad, { once: true });
+    })();
+  }
+
+  /* 统一发音入口
+     opts.mode: 'normal' | 'slow'
+     链路：本地音频 -> 在线发音 -> 浏览器合成音（带美式音色筛选） */
+  function speakWord(word, opts) {
+    opts = opts || {};
     var key = String(word || '').toLowerCase();
     if (!key) return;
+
+    var mode = opts.mode === 'slow' ? 'slow' : 'normal';
+    var ttsRate = mode === 'slow' ? 0.68 : 0.88;
+    var audioRate = mode === 'slow' ? 0.72 : 1.0;
+
     lastWord = key;
     duckMusic(520 + key.length * 115);
+
+    // 防重叠：先掐掉上一条
     stopVoices();
-    var a = pool[key];
-    if (!a) {
-      var n = new Audio();
-      n.preload = 'auto';
-      n.src = voiceUrl(key);
-      pool[key] = n;
-      a = n;
-    }
-    try {
-      a.muted = false;
-      a.currentTime = 0;
-      a.playbackRate = Math.max(0.65, Math.min(1.2, rate || 1));
-      var p = a.play();
-      if (p && p.catch) p.catch(function () { tts(key, rate || 1); });
-    } catch (e) {
-      tts(key, rate || 1);
-    }
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+
+    playLocal(key, audioRate, function () {
+      var a = pool[key];
+      if (!a) {
+        var n = new Audio();
+        n.preload = 'auto';
+        n.setAttribute('playsinline', '');
+        n.src = voiceUrl(key);
+        pool[key] = n;
+        a = n;
+      }
+      try {
+        a.muted = false;
+        a.currentTime = 0;
+        a.playbackRate = audioRate;
+        var p = a.play();
+        if (p && p.catch) p.catch(function () { ttsSpeak(key, ttsRate); });
+      } catch (e) {
+        ttsSpeak(key, ttsRate);
+      }
+    });
+  }
+
+  /* 旧签名兼容：把 rate 映射成档位，避免逐个改调用点 */
+  function speak(word, rate) {
+    var mode = (rate && rate <= 0.75) ? 'slow' : 'normal';
+    speakWord(word, { mode: mode });
   }
 
   function replayLast(rate) {
@@ -510,6 +622,7 @@ window.Sound = (function () {
     unlock: unlock,
     preload: preload,
     speak: speak,
+    speakWord: speakWord,
     replayLast: replayLast,
     stopVoices: stopVoices,
     letter: letter,

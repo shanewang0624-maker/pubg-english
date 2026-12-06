@@ -419,7 +419,7 @@
     $('tm-zone').textContent = '第 ' + lv.id + ' 战区 · ' + lv.name +
       ((tr.wrong || 0) > 0 ? ' · 需巩固' : '');
     $('trophy-modal').classList.add('show');
-    S.speak(w.en, 1.0);
+    S.speakWord(w.en, { mode: 'normal' });
   }
 
   function closeTrophy() {
@@ -3321,7 +3321,7 @@
     $('tm-say').addEventListener('click', function () {
       if (!curTrophy) return;
       S.sfx.click();
-      S.speak(curTrophy.word.en, 1.0);
+      S.speakWord(curTrophy.word.en, { mode: 'normal' });
     });
 
     /* 慢速拼读：逐字母读一遍，再整词收尾，像老师带读 */
@@ -3335,7 +3335,7 @@
           setTimeout(function () { S.letter(ch); }, k * gap);
         })(w.charAt(i), i);
       }
-      setTimeout(function () { S.speak(w, 0.72); }, w.length * gap + 180);
+      setTimeout(function () { S.speakWord(w, { mode: 'slow' }); }, w.length * gap + 180);
     });
 
     $('tm-close').addEventListener('click', closeTrophy);
