@@ -12,6 +12,13 @@ BGM：assets/audio/bgm/<name>.mp3（或 .ogg，循环播放）
   boss.mp3     第 6 关重装机甲 BOSS                 0.28  162bpm  35.6s  417KB
   victory.mp3  撤离结算（单次播放）                 0.35    —      5.9s   69KB
 
+单词发音（英式 RP，en-GB-SoniaNeural，edge-tts 生成）：
+  <word>.mp3        常速版，rate -10%，-14 LUFS
+  <word>_slow.mp3   慢速跟读版，rate -25%，-14 LUFS（原生录制，不走变速）
+  共 24 个词 x 2 = 48 个文件，统一 44.1kHz / 128kbps 单声道，
+  首 60ms / 尾 80ms 静音缓冲，防微信与 iOS 吞掉首尾辅音。
+  换了发音包要把 audio.js 里的 WORD_VER 加一（当前 uk1），否则手机会吃旧缓存。
+
 SFX：assets/audio/sfx/<name>.mp3（或 .ogg）
   click.mp3   UI 点击 / 切关                0.18s
   reload.mp3  进入战场 / 装弹出发            0.81s

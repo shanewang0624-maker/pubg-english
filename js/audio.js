@@ -20,6 +20,12 @@ window.Sound = (function () {
     var m = s && s.src && /[?&]v=(\d+)/.exec(s.src);
     return m ? m[1] : '';
   })();
+  /* 单词发音包单独一套版本号：换了英式录音就升这个，不必动整页指纹 */
+  var WORD_VER = 'uk1';
+  function wordUrl(name, ext) {
+    return 'assets/audio/' + name + '.' + ext + '?v=' + WORD_VER;
+  }
+
   function av(url) {
     if (!ASSET_V) return url;
     return url + (url.indexOf('?') < 0 ? '?' : '&') + 'v=' + ASSET_V;
@@ -563,14 +569,16 @@ window.Sound = (function () {
     voiceScanned = true;
 
     function norm(l) { return String(l || '').replace('_', '-').toLowerCase(); }
-    var order = ['en-us', 'en-gb', 'en-au', 'en'];
+    // 英式优先：Sonia / Libby / Daniel / Serena / Google UK 都是 RP 教学常用音色
+    var order = ['en-gb', 'en-au', 'en-us', 'en'];
+    var pref = /sonia|libby|daniel|serena|google uk|kate|arthur|stephanie/i;
 
     for (var o = 0; o < order.length; o++) {
       for (var i = 0; i < vs.length; i++) {
         var lang = norm(vs[i].lang);
         if (lang === order[o] || (order[o] === 'en' && lang.indexOf('en') === 0)) {
-          // 同语言里优先带 "natural / google / samantha" 这类高质量音色
-          if (/natural|google|samantha|aria|jenny|guy|zira/i.test(vs[i].name || '')) {
+          // 同语言里优先英式教学音色，其次退到 natural / google 这类高质量音色
+          if (pref.test(vs[i].name || '') || /natural|google|samantha|aria|jenny|zira/i.test(vs[i].name || '')) {
             pickedVoice = vs[i];
             return pickedVoice;
           }
@@ -685,8 +693,9 @@ window.Sound = (function () {
      有就用，没有再走在线/合成音。结果缓存在 localCache，避免反复 404。 */
   var localCache = {};
 
-  function playLocal(word, rate, onFail, onPlay) {
-    var cached = localCache[word];
+  function playLocal(word, rate, onFail, onPlay, suffix) {
+    var key2 = word + (suffix || '');
+    var cached = localCache[key2];
     if (cached === false) { onFail(); return; }
 
     if (cached && cached.play) {
@@ -703,14 +712,14 @@ window.Sound = (function () {
     var exts = ['mp3', 'wav', 'ogg'], i = 0;
 
     (function next() {
-      if (i >= exts.length) { localCache[word] = false; onFail(); return; }
+      if (i >= exts.length) { localCache[key2] = false; onFail(); return; }
       var a = new Audio();
       a.preload = 'auto';
-      a.src = av('assets/audio/' + word + '.' + exts[i++]);
+      a.src = wordUrl(key2, exts[i++]);
 
       var ok = function () {
         a.removeEventListener('error', bad);
-        localCache[word] = a;
+        localCache[key2] = a;
         try {
           a.playbackRate = rate;
           var p = a.play();
@@ -757,7 +766,11 @@ window.Sound = (function () {
     stopVoices();
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
 
-    playLocal(key, audioRate, function () {
+    var onLocal = function (el) {
+      holdDuckFor(el, el && el.playbackRate ? el.playbackRate : audioRate);
+    };
+
+    var fallbackVoice = function () {
       var a = pool[key];
       if (!a) {
         var n = new Audio();
@@ -777,9 +790,17 @@ window.Sound = (function () {
       } catch (e) {
         ttsSpeak(key, ttsRate);
       }
-    }, function (el) {
-      holdDuckFor(el, audioRate);          // 本地发音包：按真实时长压
-    });
+    };
+
+    if (mode === 'slow') {
+      // 慢速包是原生 -25% 语速录的，直接 1.0 倍速播放，避免浏览器变速失真
+      playLocal(key, 1.0, function () {
+        // 没有 _slow 文件就退回标准版，用 0.72 倍速播放
+        playLocal(key, 0.72, fallbackVoice, onLocal);
+      }, onLocal, '_slow');
+    } else {
+      playLocal(key, 1.0, fallbackVoice, onLocal);
+    }
   }
 
   /* 旧签名兼容：把 rate 映射成档位，避免逐个改调用点 */
