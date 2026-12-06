@@ -4039,6 +4039,22 @@
         else img.onerror = null;
       };
 
+      var sp = $('screen-splash');
+
+      /* 微信 / iOS 的要求：音频必须由用户手势触发。
+         开屏页第一次触摸就把 AudioContext 解锁并起 BGM，
+         这样「一碰就有音乐」，点进战场时直接叠拉栓 + 低音重击。 */
+      var primed = false;
+      function primeAudio() {
+        if (primed) return;
+        primed = true;
+        S.unlock();
+        S.setMusicOn(true);
+      }
+      ['pointerdown', 'touchstart', 'click'].forEach(function (ev) {
+        sp.addEventListener(ev, primeAudio, { passive: true });
+      });
+
       var entering = false;
       var btn = $('btn-enter');
       btn.addEventListener('click', function () {
@@ -4050,7 +4066,6 @@
         S.sfx.bolt();
         setTimeout(function () { S.sfx.subDrop(); }, 85);
 
-        var sp = $('screen-splash');
         sp.classList.add('boom');
         $('splash-flash').classList.add('on');
 
