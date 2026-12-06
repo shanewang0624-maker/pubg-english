@@ -109,6 +109,12 @@
       };
     },
 
+    // 回归测试出口：仅 ?debug=1 时暴露当前舞台实例（读坐标，不改逻辑）
+    _stage: function () {
+      if (!/[?&]debug=1/.test(location.search)) return null;
+      return scopeStage || pk || null;
+    },
+
     applyCloud: function (row) {
       if (!row) return;
       state.coins = Math.max(state.coins, row.coins | 0);
@@ -898,6 +904,7 @@
   };
 
   Parkour.prototype.hit = function (obj) {
+    if (!obj.word) { this.breakBarricade(obj); return; }
     obj.resolved = true;
     obj.z = -0.4;
     this.combo++;
@@ -948,6 +955,18 @@
     this._comboTimer = setTimeout(function () { el.classList.remove('on'); }, 1600);
   };
 
+  /* 路障被教官撞开：只走特效，不计金币、不报词（路障没有 word，走 hit() 会崩） */
+  Parkour.prototype.breakBarricade = function (obj) {
+    obj.resolved = true;
+    obj.z = -0.4;
+    var p = this.project(0, obj.lane);
+    this.burst(p.x, p.y - 34, 24, '#94a3b8', 'wood');
+    this.shake = Math.max(this.shake, 6);
+    this.freeze = Math.max(this.freeze, 0.04);
+    S.sfx.metal();
+    toast('教官帮你撞开了！下次记得提前起跳');
+  };
+
   Parkour.prototype.shieldBounce = function (obj) {
     if (obj.word) markWord(obj.word, false);
     buzz([20, 30, 20]);
@@ -965,6 +984,7 @@
     }
 
     if (obj.fails >= 4) {
+      if (obj.kind === 'barricade') { this.breakBarricade(obj); return; }
       toast('教练帮你破门！记住这个音~');
       this.hit(obj);
       return;
@@ -3468,8 +3488,9 @@
   };
 
   function startScope() {
+    var lv = state.level;
     showScreen('screen-scope');
-    if (cfg && cfg.boss && S.playBgm) S.playBgm('boss');
+    if (lv && lv.scope && lv.scope.boss && S.playBgm) S.playBgm('boss');
     setHud('开镜');
     scopeStage = new ScopeStage(state.level, function () {
       scopeStage = null;
