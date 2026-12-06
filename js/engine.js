@@ -438,8 +438,11 @@
     setHud('地铁逃生');
     S.setEnergy(false);
 
-    $('lobby-coins').textContent = state.coins;
-    $('lobby-equip').textContent = 'Lv.' + state.equip;
+    // 顶栏已经显示金币/等级，大厅不再重复这两块（元素已删，判空防崩）
+    var lcEl = $('lobby-coins');
+    if (lcEl) lcEl.textContent = state.coins;
+    var leEl = $('lobby-equip');
+    if (leEl) leEl.textContent = 'Lv.' + state.equip;
     updateVaultPill();
 
     var box = $('level-cards');
@@ -448,36 +451,33 @@
       var locked = lv.id > state.unlocked;
       var card = document.createElement('button');
       card.className = 'level-card' + (locked ? ' locked' : '');
+      var num = ('0' + lv.id).slice(-2);
       card.innerHTML =
-        '<div class="lc-main">' +
-          '<div class="lc-badge">第 ' + lv.id + ' 关</div>' +
+        '<img class="lc-bg" alt="">' +
+        '<div class="lc-veil"></div>' +
+        '<div class="lc-body">' +
+          '<div class="lc-top">' +
+            '<span class="lc-num">' + num + '</span>' +
+            '<span class="lc-map-tag">MAP ' + num + '</span>' +
+          '</div>' +
           '<div class="lc-name">' + lv.name + '</div>' +
           '<div class="lc-tag">' + lv.tagline + '</div>' +
-          '<div class="lc-words">' + lv.words.slice(0, 4).map(function (w) {
-            return '<span class="lc-word">' + phonics(w.en) + '</span>';
-          }).join('') + '</div>' +
-          '<div class="lc-go">' + (locked ? '🔒 未解锁' : '出发 →') + '</div>' +
-        '</div>' +
-        '<div class="lc-map">' +
-          '<img alt="">' +
-          '<span class="lc-map-tag">MAP 0' + lv.id + '</span>' +
+          '<div class="lc-go">' + (locked ? '未解锁' : '→') + '</div>' +
         '</div>';
 
-      // 地图图降级链：webp -> jpg -> png -> 本关主题渐变，任何一环都不留空框
-      var mapBox = card.querySelector('.lc-map');
-      var mapImg = mapBox.querySelector('img');
+      // 卡片背景降级链：webp -> jpg -> png -> 本关主题渐变
+      var cardBg = card.querySelector('.lc-bg');
+      var th = lv.theme || {};
+      var sky = th.sky || ['#0b1a24', '#12303c'];
+      card.style.background = 'linear-gradient(140deg,' + sky[1] + ' 0%,' + sky[0] + ' 100%)';
       var step = 0;
-      mapImg.addEventListener('error', function () {
+      cardBg.addEventListener('error', function () {
         step++;
         if (step === 1) { this.src = 'assets/' + lv.bg + '.jpg'; return; }
         if (step === 2) { this.src = 'assets/' + lv.bg + '.png'; return; }
-        var th = lv.theme || {};
-        var sky = th.sky || ['#0b1a24', '#12303c'];
-        mapBox.classList.add('theme-fallback');
-        mapBox.style.background = 'linear-gradient(150deg,' + sky[1] + ' 0%,' + sky[0] + ' 100%)';
         if (this.parentNode) this.parentNode.removeChild(this);
       });
-      mapImg.src = 'assets/' + lv.bg + '.webp';
+      cardBg.src = 'assets/' + lv.bg + '.webp';
 
       card.addEventListener('click', function () {
         if (locked) { S.sfx.error(); toast('先通关第 ' + (lv.id - 1) + ' 关才能解锁'); return; }
@@ -497,6 +497,8 @@
     $('loadout-title').textContent = '第 ' + lv.id + ' 关 · ' + lv.name;
     $('loadout-sub').textContent = '点开每张卡听真人发音，四个都听完才能出发';
     $('btn-loadout-go').disabled = true;
+    $('btn-loadout-go').textContent = '请先听完单词 (0/' + lv.words.length + ')';
+    $('btn-loadout-go').classList.remove('ready');
 
     var read = {};
     var grid = $('loadout-cards');
@@ -506,23 +508,40 @@
       var card = document.createElement('button');
       card.className = 'load-card';
       card.innerHTML =
-        '<img class="load-img" alt="' + w.en + '">' +
+        '<div class="load-img-wrap"><img class="load-img" alt="' + w.en + '"></div>' +
+        '<span class="load-tick">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" ' +
+          'stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>' +
+        '</span>' +
         '<div class="load-en">' + phonics(w.en) + '</div>' +
         '<div class="load-zh">' + w.zh + '</div>' +
-        '<div class="load-check">点击装弹</div>';
+        '<div class="load-hint">点击听音</div>';
       card.querySelector('img').src = wordTile(w).src;
       card.addEventListener('click', function () {
         S.unlock();
         S.sfx.click();
-        S.speak(w.en, 0.96);
-        bubble(w, 1500);
+        S.speakWord(w.en, { mode: 'normal' });
         read[w.id] = true;
-        card.classList.add('read');
-        card.querySelector('.load-check').textContent = '✅ ' + w.en;
-        if (Object.keys(read).length >= lv.words.length) {
-          $('btn-loadout-go').disabled = false;
+
+        // 焦点改由卡片自身承担：发光脉冲 + 角落声波，不再用顶部浮层挡标题
+        card.classList.remove('pulse');
+        void card.offsetWidth;
+        card.classList.add('read', 'pulse');
+
+        var done = Object.keys(read).length;
+        var total = lv.words.length;
+        card.querySelector('.load-hint').textContent = '';
+
+        var go = $('btn-loadout-go');
+        if (done >= total) {
+          go.disabled = false;
+          go.textContent = '⚡ 装弹完毕 · 出发突围';
+          go.classList.add('ready');
           S.sfx.gold();
+        } else {
+          go.textContent = '请先听完单词 (' + done + '/' + total + ')';
         }
+        if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
       });
       grid.appendChild(card);
     });
@@ -2316,7 +2335,7 @@
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.cx = this.W / 2;
     this.cy = this.H / 2;
-    this.radius = Math.min(this.W, this.H) * 0.40;   // 镜筒内视野半径
+    this.radius = Math.min(this.W * 0.45, this.H * 0.40);   // 约视口宽 90%，视野更开阔
     if (!this.aim.x) {
       this.aim.x = this.cx; this.aim.y = this.cy;
       this.tpos.x = this.cx; this.tpos.y = this.cy;
@@ -2380,12 +2399,27 @@
     this.parts = [];
     this.currentAsk = ask;
 
-    $('scope-progress').textContent = (this.idx + 1) + ' / ' + this.cfg.rounds;
+    $('scope-progress').textContent = (this.idx + 1) + '/' + this.cfg.rounds;
+
+    // BOSS 装甲护盾条：每击破一处扣一格
+    var shBox = $('scope-shield');
+    var shFill = $('sh-fill');
+    if (shBox && shFill) {
+      if (this.cfg.boss) {
+        shBox.classList.add('show');
+        var left = Math.max(0, this.cfg.rounds - this.idx) / this.cfg.rounds;
+        shFill.style.transform = 'scaleX(' + left + ')';
+      } else {
+        shBox.classList.remove('show');
+      }
+    }
+    var rp = $('scope-replay');
+    if (rp) rp.classList.add('show');
     $('scope-title').textContent = this.cfg.boss
-      ? '🦾 重装守卫机甲'
-      : (this.cfg.night ? '🌡️ 热成像索敌' : (isGold ? '💰 大金机器人' : '🤖 巡逻机器人'));
+      ? '重装守卫机甲'
+      : (this.cfg.night ? '热成像索敌' : (isGold ? '大金机器人' : '巡逻机器人'));
     $('scope-tip').textContent = this.cfg.boss
-      ? '击破弱点护盾 · 还剩 ' + (this.cfg.rounds - this.idx) + ' 处'
+      ? '听发音，点击对应弱点护盾开火 · 剩余 ' + (this.cfg.rounds - this.idx) + ' 处'
       : (this.cfg.night
         ? '夜视已开启 · 热源发亮的就是目标'
         : '拖动准星瞄准，点一下开火');
@@ -2409,12 +2443,14 @@
     }, this);
 
     if (this.cfg.boss) {
-      var spots = [[-0.165, -0.115], [0.175, 0.035], [0, 0.135]];   // 左肩 / 右臂 / 胸口
+      // 极坐标布局：距镜心不超过半径的 52%，保证整块靶标都落在镜片内不被边缘切掉
+      var angs = [-2.15, 0.42, 1.62];
+      var dist = this.radius * 0.52;
       for (var bi = 0; bi < this.bots.length; bi++) {
-        var sp = spots[bi % spots.length];
-        this.bots[bi].x = this.cx + this.W * sp[0];
-        this.bots[bi].y = this.cy + this.H * sp[1];
-        this.bots[bi].r = Math.min(this.W, this.H) * 0.070;
+        var a2 = angs[bi % angs.length];
+        this.bots[bi].x = this.cx + Math.cos(a2) * dist;
+        this.bots[bi].y = this.cy + Math.sin(a2) * dist;
+        this.bots[bi].r = Math.min(this.W, this.H) * 0.062;
         this.bots[bi].weak = bi % 3;
       }
     }
@@ -2522,7 +2558,11 @@
       }
 
       var self = this;
-      if (this.cfg.boss) $('scope-tip').textContent = '弱点击破！机甲失衡，继续';
+      if (this.cfg.boss) {
+        $('scope-tip').textContent = '弱点击破！机甲失衡，继续';
+        var f = $('sh-fill');
+        if (f) { f.classList.remove('hit'); void f.offsetWidth; f.classList.add('hit'); }
+      }
       setTimeout(function () {
         if (self.dead) return;
         self.idx++;
@@ -2717,6 +2757,7 @@
 
   ScopeStage.prototype.drawBot = function (c, b) {
     if (b.hit) return;
+    if (this.cfg.boss) { this.drawWeakTarget(c, b); return; }
 
     var bob = Math.sin(this.t * 1.8 + b.x * 0.03) * 3;
     var pop = b.born < 1 ? (1 - b.born) * 24 : 0;   // 入场：从掩体后升起
@@ -2781,6 +2822,76 @@
     c.restore();
   };
 
+  /* BOSS 弱点：圆形全息锁定靶（圆底 + 圆形裁剪图标 + 外圈刻度弧） */
+  ScopeStage.prototype.drawWeakTarget = function (c, b) {
+    var r = Math.max(16, b.r * 1.55);
+    var pulse = 0.5 + 0.5 * Math.abs(Math.sin(this.t * 2.6 + b.weak));
+
+    c.save();
+
+    // 圆底：半透明，能透出后面的机甲
+    c.beginPath();
+    c.arc(b.x, b.y, r, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(8,14,20,0.52)';
+    c.fill();
+
+    // 图标圆形裁剪
+    c.save();
+    c.beginPath();
+    c.arc(b.x, b.y, r * 0.80, 0, Math.PI * 2);
+    c.clip();
+    var tile = wordTile(b.word);
+    if (tile && tile.complete) {
+      c.drawImage(tile, b.x - r * 0.80, b.y - r * 0.80, r * 1.60, r * 1.60);
+    }
+    c.restore();
+
+    // 内发光
+    var ig = c.createRadialGradient(b.x, b.y, r * 0.42, b.x, b.y, r);
+    ig.addColorStop(0, 'rgba(255,255,255,0)');
+    ig.addColorStop(1, 'rgba(255,120,80,' + (0.16 + pulse * 0.12) + ')');
+    c.fillStyle = ig;
+    c.beginPath();
+    c.arc(b.x, b.y, r, 0, Math.PI * 2);
+    c.fill();
+
+    // 主环
+    c.strokeStyle = 'rgba(255,96,72,' + (0.7 + pulse * 0.3) + ')';
+    c.lineWidth = 2;
+    c.shadowColor = 'rgba(255,96,72,0.85)';
+    c.shadowBlur = 12;
+    c.beginPath();
+    c.arc(b.x, b.y, r, 0, Math.PI * 2);
+    c.stroke();
+    c.shadowBlur = 0;
+
+    // 四段短弧刻度（像瞄准镜的分划）
+    c.strokeStyle = 'rgba(255,214,120,0.85)';
+    c.lineWidth = 2.4;
+    for (var k = 0; k < 4; k++) {
+      var st = k * Math.PI / 2 + Math.PI / 4 - 0.22;
+      c.beginPath();
+      c.arc(b.x, b.y, r * 1.16, st, st + 0.44);
+      c.stroke();
+    }
+
+    c.restore();
+
+    // 单词牌移到靶下方，小字，不遮挡靶心图标
+    var tile2 = wordTile(b.word);
+    var py = b.y + r * 1.22;
+    c.save();
+    c.font = '900 ' + Math.round(Math.max(9, r * 0.30)) + 'px "Trebuchet MS", sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = 'rgba(255,232,180,0.95)';
+    c.strokeStyle = 'rgba(0,0,0,0.7)';
+    c.lineWidth = 3;
+    c.strokeText(b.word.en.toUpperCase(), b.x, py);
+    c.fillText(b.word.en.toUpperCase(), b.x, py);
+    c.restore();
+  };
+
   ScopeStage.prototype.drawScopeMask = function (c, W, H) {
     var cx = this.cx, cy = this.cy, R = this.radius;
 
@@ -2789,7 +2900,8 @@
     c.beginPath();
     c.rect(0, 0, W, H);
     c.arc(cx, cy, R, 0, Math.PI * 2, true);
-    c.fillStyle = '#04080b';
+    // 镜外不做死黑：留 12% 的场景透出来，像真的贴在眼前
+    c.fillStyle = 'rgba(5,9,13,0.88)';
     c.fill();
     c.restore();
 
@@ -3430,6 +3542,14 @@
         })(w.charAt(i), i);
       }
       setTimeout(function () { S.speakWord(w, { mode: 'slow' }); }, w.length * gap + 180);
+    });
+
+    $('scope-replay').addEventListener('click', function () {
+      S.sfx.click();
+      if (scopeStage && scopeStage.currentAsk) {
+        S.speakWord(scopeStage.currentAsk.en, { mode: 'normal' });
+      }
+      if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
     });
 
     $('tm-close').addEventListener('click', closeTrophy);

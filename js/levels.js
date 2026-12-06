@@ -267,8 +267,8 @@
         waves: 7, twoCrateWaves: 2, barricades: 2, gold: true,
         baseSpeed: 0.400, bulletTimeAt: 0.30
       },
-      // boss: 倍镜换成弱点狙击，依次击破左肩 / 右臂 / 胸口核心
-      scope: { rounds: 4, options: 3, boss: true },
+      // boss: 3 处弱点各一轮，击破全部才算通关
+      scope: { rounds: 3, options: 3, boss: true },
       armory: {
         targets: ['vest', 'mask', 'chip'],
         rewardCoins: 900

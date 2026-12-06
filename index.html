@@ -192,7 +192,27 @@
   }
 
   .btn:active { transform: scale(0.97); }
-  .btn[disabled] { opacity: 0.4; box-shadow: none; }
+
+  /* 未就绪：清晰暗灰，不是半透明糊掉 */
+  .btn[disabled] {
+    background: rgba(255,255,255,0.07);
+    color: rgba(200,216,228,0.5);
+    border: 1px solid rgba(255,255,255,0.10);
+    box-shadow: none;
+    opacity: 1;
+  }
+
+  /* 全部听完：高饱和金 + 呼吸 */
+  .btn.ready {
+    background: linear-gradient(135deg, #ffd166, #e6a52a 60%, #c9861a);
+    color: #241704;
+    animation: btnBreath 1.9s ease-in-out infinite;
+  }
+
+  @keyframes btnBreath {
+    0%, 100% { box-shadow: 0 8px 24px rgba(245,185,66,0.32), 0 0 0 0 rgba(255,209,102,0.45); }
+    50%      { box-shadow: 0 10px 32px rgba(245,185,66,0.55), 0 0 0 12px rgba(255,209,102,0); }
+  }
 
   .btn.ghost {
     background: rgba(255,255,255,0.07);
@@ -356,100 +376,127 @@
     min-height: 0;
   }
 
+  /* ---------------------------------------------------------- 关卡卡片（全宽沉浸式） */
   .level-card {
     position: relative;
-    display: flex;
-    align-items: stretch;
-    gap: 10px;
-    text-align: left;
+    display: block;
+    width: 100%;
+    height: 94px;
+    margin: 0 0 10px;
     padding: 0;
-    border-radius: var(--r-lg);
-    border: 1px solid var(--glass-line);
-    background: var(--glass);
-    backdrop-filter: var(--glass-blur);
-    -webkit-backdrop-filter: var(--glass-blur);
-    box-shadow: var(--glass-shadow);
+    border-radius: 14px;
+    border: 1px solid rgba(255,255,255,0.10);
+    overflow: hidden;
+    background: #0b1018;
     color: var(--text);
     cursor: pointer;
-    overflow: hidden;
+    text-align: left;
+    transition: transform .16s ease, border-color .2s;
   }
 
-  .level-card.locked { opacity: 0.5; border-color: rgba(255,255,255,0.07); }
+  .level-card:active { transform: scale(0.985); }
+  .level-card.locked { opacity: 0.62; }
 
-  /* 左侧文字区 */
-  .lc-main {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 15px 2px 15px 16px;
-    display: flex;
-    flex-direction: column;
-    position: relative;
-    z-index: 1;
-  }
-
-  /* 右侧战术小地图窗 */
-  .lc-map {
-    flex: 0 0 auto;
-    align-self: center;
-    width: 92px;
-    height: 92px;
-    margin: 0 11px 0 0;
-    border-radius: 12px;
-    border: 1px solid rgba(255,255,255,0.16);
-    overflow: hidden;
-    position: relative;
-    background: #0b161d;
-    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.4);
-  }
-
-  .lc-map img {
+  .lc-bg {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    object-position: center 42%;
     display: block;
   }
 
-  /* 左缘渐隐，让地图和文字区自然衔接 */
-  .lc-map::after {
-    content: '';
+  /* 左深右浅的渐变遮罩：左边文字极清晰，右边留出地图景深 */
+  .lc-veil {
     position: absolute;
     inset: 0;
-    background: linear-gradient(90deg, rgba(6,14,20,0.62) 0%, rgba(6,14,20,0.12) 34%, rgba(6,14,20,0) 60%);
+    background: linear-gradient(90deg,
+      rgba(11,16,24,0.94) 0%,
+      rgba(11,16,24,0.86) 34%,
+      rgba(11,16,24,0.55) 62%,
+      rgba(11,16,24,0.22) 100%);
     pointer-events: none;
   }
 
-  .lc-map-tag {
-    position: absolute;
-    left: 5px;
-    bottom: 4px;
-    z-index: 2;
-    font-size: 8px;
-    font-weight: 800;
-    letter-spacing: .9px;
-    color: rgba(255,255,255,0.78);
-    text-shadow: 0 1px 5px rgba(0,0,0,0.95);
+  .lc-body {
+    position: relative;
+    z-index: 1;
+    height: 100%;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
   }
 
-  .lc-badge { font-size: 11px; color: var(--gold); font-weight: 800; letter-spacing: 1px; }
-  .lc-name { font-size: 18px; font-weight: 900; margin-top: 2px; }
-  .lc-tag { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .lc-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 3px;
+  }
 
-  .lc-words { display: flex; gap: 6px; margin-top: 9px; flex-wrap: wrap; }
-
-  .lc-word {
-    background: #fdfaf3;
-    border-radius: 6px;
-    padding: 1px 6px;
-    font-family: "Trebuchet MS", sans-serif;
+  .lc-num {
+    font-size: 10px;
     font-weight: 900;
-    font-size: 13px;
+    letter-spacing: 1.4px;
+    color: rgba(245,185,66,0.9);
+  }
+
+  /* MAP 角标：绝对定位到右上，留足 8px 内边距，绝不被裁 */
+  .lc-map-tag {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 2;
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.9px;
+    color: rgba(233,244,251,0.68);
+    background: rgba(8,13,20,0.55);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 5px;
+    padding: 2px 6px;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+
+  .lc-name {
+    font-size: 17px;
+    font-weight: 900;
+    line-height: 1.2;
+    letter-spacing: .2px;
+  }
+
+  .lc-tag {
+    font-size: 10.5px;
+    color: rgba(200,216,228,0.62);
+    margin-top: 3px;
+    font-weight: 600;
   }
 
   .lc-go {
-    margin-top: 9px;
-    font-size: 13px;
+    position: absolute;
+    right: 13px;
+    bottom: 11px;
+    font-size: 15px;
     font-weight: 900;
-    color: var(--gold-2);
+    color: rgba(245,185,66,0.85);
+    letter-spacing: 1px;
+  }
+
+  .level-card.locked .lc-go {
+    font-size: 9.5px;
+    color: rgba(200,216,228,0.42);
+    letter-spacing: .4px;
+  }
+
+  /* 战利品胶囊：线性图标，去掉原生 Emoji */
+  .vault-pill svg.vp-ico {
+    width: 15px;
+    height: 15px;
+    stroke: rgba(245,185,66,0.9);
+    flex: 0 0 auto;
   }
 
   /* ---------------------------------------------------------- 战前装弹 */
@@ -468,30 +515,98 @@
   }
 
   .load-card {
-    background: var(--glass);
-    backdrop-filter: var(--glass-blur);
-    -webkit-backdrop-filter: var(--glass-blur);
-    border: 1px solid var(--glass-line);
-    border-radius: var(--r-lg);
-    box-shadow: var(--glass-shadow);
+    position: relative;
+    background: rgba(15,23,42,0.62);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 16px;
     padding: 12px 9px 10px;
     color: var(--text);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     cursor: pointer;
+    transition: border-color .25s, box-shadow .25s, transform .16s;
   }
 
+  .load-card:active { transform: scale(0.975); }
+
+  /* 已听：柔和翡翠绿描边 + 右上角细线勾 */
   .load-card.read {
-    border-color: rgba(34,197,94,0.55);
-    background: rgba(16, 48, 38, 0.62);
-    box-shadow: 0 10px 30px rgba(16, 48, 38, 0.4);
+    border-color: rgba(52,211,153,0.62);
+    box-shadow: 0 0 22px rgba(52,211,153,0.16), inset 0 0 18px rgba(52,211,153,0.06);
   }
-  .load-img { width: 74px; height: 74px; border-radius: 14px; }
-  .load-en { font-size: 26px; line-height: 1; }
-  .load-zh { font-size: 12px; color: #b8ccd8; font-weight: 700; }
-  .load-check { font-size: 11px; color: var(--muted); font-weight: 800; }
+
+  /* 点击瞬间：卡片自身发光脉冲，取代原来的顶部浮动气泡 */
+  .load-card.pulse { animation: loadPulse .7s ease-out; }
+
+  @keyframes loadPulse {
+    0%   { box-shadow: 0 0 0 0 rgba(245,185,66,0.55), inset 0 0 0 rgba(245,185,66,0); }
+    55%  { box-shadow: 0 0 26px 6px rgba(245,185,66,0.30), inset 0 0 26px rgba(245,185,66,0.12); }
+    100% { box-shadow: 0 0 0 0 rgba(245,185,66,0), inset 0 0 0 rgba(245,185,66,0); }
+  }
+
+  .load-tick {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 15px;
+    height: 15px;
+    color: #34d399;
+    opacity: 0;
+    transform: scale(0.6);
+    transition: opacity .25s, transform .25s cubic-bezier(.3,1.6,.5,1);
+    pointer-events: none;
+  }
+
+  .load-tick svg { width: 100%; height: 100%; }
+  .load-card.read .load-tick { opacity: 1; transform: none; }
+
+  /* 图标：放大 + 圆角，用柔和径向阴影融进卡片，去掉硬贴灰块的观感 */
+  .load-img-wrap {
+    width: 78px;
+    height: 78px;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 42%, rgba(255,255,255,0.10), rgba(255,255,255,0.02) 70%);
+    box-shadow: inset 0 0 18px rgba(0,0,0,0.38);
+    overflow: hidden;
+    position: relative;
+  }
+
+  .load-img-wrap img {
+    width: 88%;
+    height: 88%;
+    object-fit: contain;
+    border-radius: 12px;
+    filter: drop-shadow(0 3px 10px rgba(0,0,0,0.5));
+  }
+
+  /* 单词：深色内嵌胶囊，元音亮珊瑚红 / 辅音亮白 */
+  .load-en {
+    font-size: 22px;
+    line-height: 1;
+    font-family: "Trebuchet MS", sans-serif;
+    font-weight: 900;
+    letter-spacing: .5px;
+    padding: 4px 9px;
+    border-radius: 9px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.14);
+  }
+
+  /* 只在本页覆盖字母色：暗底上要亮色，别的页面保持原配色 */
+  .load-card .ch-v { color: #ff6b6b; background: transparent; padding: 0; margin: 0; }
+  .load-card .ch-c { color: #f8fafc; background: transparent; padding: 0; margin: 0; }
+
+  .load-zh { font-size: 11px; color: #b8ccd8; font-weight: 700; }
+  .load-hint { font-size: 9.5px; color: rgba(160,180,196,0.5); font-weight: 600; min-height: 12px; }
+
+
   .load-card.read .load-check { color: #86efac; }
 
   /* ---------------------------------------------------------- 跑酷 */
@@ -1317,6 +1432,83 @@
   }
 
   #screen-scope .scope-head,
+  /* BOSS 装甲护盾条 */
+  .scope-shield {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    top: calc(54px + env(safe-area-inset-top, 0px));
+    z-index: 4;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .scope-shield.show { display: flex; }
+
+  .sh-label {
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: .8px;
+    color: rgba(255,140,120,0.82);
+    flex: 0 0 auto;
+  }
+
+  .sh-track {
+    flex: 1 1 auto;
+    height: 5px;
+    border-radius: 3px;
+    background: rgba(255,255,255,0.10);
+    border: 1px solid rgba(255,120,90,0.28);
+    overflow: hidden;
+  }
+
+  .sh-track i {
+    display: block;
+    height: 100%;
+    width: 100%;
+    transform-origin: left center;
+    background: linear-gradient(90deg, #ff6a4d, #ffb057);
+    box-shadow: 0 0 12px rgba(255,110,70,0.85);
+    transition: transform .45s cubic-bezier(.2,.8,.3,1.1), background .3s;
+  }
+
+  .sh-track i.hit { animation: shieldFlash .34s ease-out; }
+
+  @keyframes shieldFlash {
+    0%   { filter: brightness(2.6); }
+    100% { filter: brightness(1); }
+  }
+
+  /* 底部战术再听胶囊 */
+  .scope-replay {
+    position: absolute;
+    left: 50%;
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 4;
+    display: none;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 17px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(10,16,24,0.60);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: rgba(233,244,251,0.92);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .3px;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+
+  .scope-replay.show { display: flex; }
+  .scope-replay:active { transform: translateX(-50%) scale(0.95); }
+  .scope-replay svg { width: 14px; height: 14px; stroke: rgba(245,185,66,0.9); }
+
   #screen-scope #scope-tip {
     position: absolute;
     left: 14px;
@@ -1922,12 +2114,13 @@
       <div class="lobby-head">
         <div class="lobby-kicker">METRO ESCAPE · ENGLISH</div>
         <h1 class="lobby-title">地铁逃生 · 英语版</h1>
-        <div class="lobby-stats">
-          <div class="stat"><b id="lobby-coins">0</b><span>总资产金币</span></div>
-          <div class="stat"><b id="lobby-equip">Lv.1</b><span>装备等级</span></div>
-        </div>
         <button id="btn-vault" class="vault-pill">
-          <span class="vp-ico">🎒</span>
+          <svg class="vp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 9V7a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v2"/>
+            <rect x="3.5" y="9" width="17" height="11" rx="2.5"/>
+            <path d="M9.5 13h5"/>
+          </svg>
           <span class="vp-label">战利品词库</span>
           <b id="vault-count">0/12</b>
         </button>
@@ -2015,6 +2208,18 @@
         <div class="scope-progress" id="scope-progress">1 / 4</div>
       </div>
       <div id="scope-tip">4x 倍镜已开启</div>
+      <div id="scope-shield" class="scope-shield">
+        <span class="sh-label">装甲护盾</span>
+        <div class="sh-track"><i id="sh-fill"></i></div>
+      </div>
+      <button id="scope-replay" class="scope-replay">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M11 5 6 9H3v6h3l5 4V5z"/>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+        </svg>
+        <span>再听目标词</span>
+      </button>
     </section>
 
     <!-- 密码箱 -->
@@ -2076,9 +2281,9 @@
   </main>
 </div>
 
-<script src="js/levels.js?v=39"></script>
-<script src="js/audio.js?v=39"></script>
-<script src="js/engine.js?v=39"></script>
+<script src="js/levels.js?v=43"></script>
+<script src="js/audio.js?v=43"></script>
+<script src="js/engine.js?v=43"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();
