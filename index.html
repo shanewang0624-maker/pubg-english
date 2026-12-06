@@ -6,7 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0a1218">
-<link rel="preload" as="image" href="assets/cover_splash.webp" fetchpriority="high">
+<link rel="preload" as="image" href="assets/splash_portrait.webp?v=pubg2" media="(max-aspect-ratio: 999/1000)" fetchpriority="high">
+<link rel="preload" as="image" href="assets/splash_landscape.webp?v=pubg2" media="(min-aspect-ratio: 1/1)" fetchpriority="high">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1218'/%3E%3Ctext x='32' y='45' font-size='34' text-anchor='middle'%3E%F0%9F%9A%87%3C/text%3E%3C/svg%3E">
 <title>和平精英 · 地铁逃生英语版 V2</title>
 <style>
@@ -1360,13 +1361,18 @@
 
   #screen-splash.out { opacity: 0; pointer-events: none; }
 
+  .splash-pic {
+    position: absolute;
+    inset: 0;
+    display: block;
+  }
   .splash-bg {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: center;
+    object-position: center center;   /* 人物面部与 PUBG 主标题都在正中，居中裁切最安全 */
   }
 
   /* 上下压暗，让按钮区域和标题读得清 */
@@ -1374,12 +1380,13 @@
     position: absolute;
     inset: 0;
     background: linear-gradient(180deg,
-      rgba(4,10,14,0.30) 0%,
-      rgba(4,10,14,0) 26%,
-      rgba(4,10,14,0.10) 54%,
-      rgba(4,10,14,0.52) 74%,
-      rgba(4,10,14,0.98) 88%,
-      rgba(4,10,14,1) 100%);
+      rgba(4,10,14,0.32) 0%,
+      rgba(4,10,14,0.06) 16%,
+      rgba(4,10,14,0) 42%,
+      rgba(4,10,14,0.10) 68%,
+      rgba(4,10,14,0.42) 82%,
+      rgba(4,10,14,0.82) 93%,
+      rgba(4,10,14,0.96) 100%);
     pointer-events: none;
   }
 
@@ -1387,13 +1394,23 @@
     position: absolute;
     left: 0;
     right: 0;
-    bottom: calc(20px + env(safe-area-inset-bottom, 0px));   /* 封面底部深色暗区（屏幕 y≈705 起） */
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 5px;
+    gap: 8px;
     padding: 0 24px;
     z-index: 2;
+  }
+
+  /* 海报底部的暗色安全区：副标题一行小字，压在按钮上方 */
+  .splash-sub {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 800;
+    letter-spacing: 2.4px;
+    color: #ffd479;
+    text-shadow: 0 2px 12px rgba(0,0,0,0.85), 0 0 18px rgba(255,190,90,0.35);
   }
 
   /* 金色科幻金属按钮：多层渐变 + 内高光 + 外脉冲 */
@@ -2425,6 +2442,35 @@
     padding: 4px calc(14px + env(safe-area-inset-right, 0px)) 8px calc(14px + env(safe-area-inset-left, 0px));
     overflow: hidden;
   }
+  /* 横屏海报：主标题几乎顶到画面下沿，居中贴底一定会压字，
+     所以改成「底边靠左」的一列（左下是车厢与铁轨，没有字也没有脸），
+     同时把图对齐到底边，保证金色标题的下缘不被裁掉。 */
+  body.is-landscape .splash-bg { object-position: center bottom; }
+  body.is-landscape .splash-cta {
+    left: calc(18px + env(safe-area-inset-left, 0px));
+    right: auto;
+    align-items: flex-start;
+    gap: 7px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 0;
+  }
+  body.is-landscape .splash-sub { font-size: 11px; letter-spacing: 1.6px; }
+  body.is-landscape #btn-enter { padding: 7px 22px; }
+  body.is-landscape .cta-main { font-size: 13.5px; }
+  body.is-landscape .splash-tip { display: none; }
+
+  /* 电脑宽屏：同一套布局，但按钮与副标题按屏幕宽度放大，别缩成角落小字 */
+  @media (min-width: 900px) {
+    body.is-landscape .splash-cta {
+      left: calc(42px + env(safe-area-inset-left, 0px));
+      bottom: calc(30px + env(safe-area-inset-bottom, 0px));
+      gap: 10px;
+    }
+    body.is-landscape .splash-sub { font-size: 14px; letter-spacing: 2px; }
+    body.is-landscape #btn-enter { padding: 11px 34px; }
+    body.is-landscape .cta-main { font-size: 16px; }
+  }
+
   body.is-landscape #screen-splash,
   body.is-landscape #screen-parkour,
   body.is-landscape #screen-scope { padding: 0; }
@@ -2712,14 +2758,18 @@
     <!-- 大厅 -->
     <!-- 开屏封面：全屏封面图 + 进入战场按钮 -->
     <section class="screen active" id="screen-splash">
-      <img id="splash-img" class="splash-bg" src="assets/cover_splash.webp" alt="">
+      <!-- 双版海报：横屏用 16:9，竖屏用 9:16，浏览器按宽高比自己挑，转屏不闪 -->
+      <picture class="splash-pic">
+        <source media="(min-aspect-ratio: 1/1)" srcset="assets/splash_landscape.webp?v=pubg2">
+        <img id="splash-img" class="splash-bg" src="assets/splash_portrait.webp?v=pubg2" alt="">
+      </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v68</span>
+      <span class="splash-ver" id="splash-ver">v69</span>
       <div class="splash-cta">
+        <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
-          <span class="cta-main">⚡ 点击进入战场</span>
-          <span class="cta-sub">ENTER BATTLEFIELD</span>
+          <span class="cta-main">⚡ 进入战场</span>
         </button>
         <p class="splash-tip">🔊 建议佩戴耳机，音效更佳</p>
       </div>
@@ -2969,10 +3019,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="js/levels.js?v=68"></script>
-<script src="js/audio.js?v=68"></script>
-<script src="js/engine.js?v=68"></script>
-<script src="js/cloud.js?v=68"></script>
+<script src="js/levels.js?v=69"></script>
+<script src="js/audio.js?v=69"></script>
+<script src="js/engine.js?v=69"></script>
+<script src="js/cloud.js?v=69"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

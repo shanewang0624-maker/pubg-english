@@ -5270,7 +5270,14 @@
       var img = $('splash-img');
       /* src 已在 HTML 里写好（配合 preload），覆盖图与 JS 并行下载；
          这里只负责 webp 失败时依次退到 png / jpg。 */
-      var tries = ['assets/cover_splash.webp', 'assets/cover_splash.png', 'assets/cover_splash.jpg'];
+      /* 双版海报：出错时按当前朝向退到 jpg/png，再不行就交给 CSS 底色 */
+      var suffix = isLandscape() ? 'landscape' : 'portrait';
+      var tries = [
+        'assets/splash_' + suffix + '.webp?v=pubg2',
+        'assets/splash_' + suffix + '.jpg',
+        'assets/splash_' + suffix + '.png',
+        'assets/splash_portrait.webp?v=pubg2'
+      ];
       var i = 0;
       img.onerror = function () {
         i++;
