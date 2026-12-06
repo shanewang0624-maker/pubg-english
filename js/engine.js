@@ -2039,10 +2039,23 @@
     c.fill();
   };
 
+  /* 物资箱：底边中点死死压在 project(lane, z) 的地面线上，全程零垂直偏移。
+     远端 1.0~0.82 做透明度淡入，像从隧道暗处自然显形，而不是凭空闪出来。 */
   Parkour.prototype.drawObject = function (c, o) {
     if (o.z < -0.05) return;
-    var p = this.project(o.z, o.lane);
-    var s = p.s;
+
+    // z=1.0 完全透明 -> z=0.82 全不透明
+    var fade = clamp((1 - o.z) / 0.18, 0, 1);
+    if (fade <= 0.02) return;
+
+    var pr = this.project(o.z, o.lane);
+    c.save();
+    c.globalAlpha = fade;
+    this.drawObjectInner(c, o, pr, pr.s);
+    c.restore();
+  };
+
+  Parkour.prototype.drawObjectInner = function (c, o, p, s) {
     var th = (this.level && this.level.theme) || {};
     var baseSize = this.W * 0.252;   // 放大一档：三道间距 0.30W，半宽 0.126 仍不重叠
 
@@ -2069,12 +2082,14 @@
     }
 
     /* ---------------- 木箱 / 大金箱 ---------------- */
-    // 保底可视尺寸：严格透视下远处箱子只有 30px 出头，铭牌上的单词根本看不清。
-    // 角色占了画面下方 28%，箱子靠近时必然从它身上掠过——所以关键是「提前可见」：
-    // 让远箱够大，玩家在箱子还远时就完成判断，靠近被挡也不影响。
-    var size = Math.max(baseSize * s, this.W * 0.135);
+    /* 纯透视尺寸：z=1 时 0.14 倍（约 14px），z=0 时满尺寸。
+       原来这里有个 0.135W（约 53px）的保底，等于把远端的箱子放大了近 4 倍，
+       挂在消失点上就成了「悬在半空的大卡片」——那正是「从天而降」的观感来源。
+       现在只留 0.045W 的下限，纯粹是防亚像素糊掉，不再扭曲透视。 */
+    var size = Math.max(baseSize * s, this.W * 0.045);
 
-    // 落地接触阴影：随纵深缩放 + 柔边渐变，箱子才像压在地上
+    /* 接触阴影：中心就在 p.y 上（箱底中点），随箱体同步缩放。
+       没有这一层，箱子看着就是悬空的。 */
     var shX = size * 0.44, shY = Math.max(2, size * 0.13);
     c.save();
     c.translate(p.x, p.y);
@@ -2118,6 +2133,7 @@
         c.shadowColor = th.rim;
         c.shadowBlur = Math.max(3, artW * 0.085);
       }
+      // 底边中点对齐 p.y：drawX = trackX - w/2，drawY = trackY - h
       c.drawImage(art.cv, p.x - artW / 2, p.y - artH, artW, artH);
       c.restore();
     } else {
