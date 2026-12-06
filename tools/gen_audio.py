@@ -161,6 +161,57 @@ def arp_note(f, dur):
     return _harm(f, dur, "square", 9, 1.5) * perc(dur, 0.002, 16.0)
 
 
+def formant(x, pairs):
+    """并联共振峰：每个 (中心, 带宽, 幅度) 一组，模拟人声的声道滤波。"""
+    n = len(x)
+    X = np.fft.rfft(x)
+    f = np.maximum(np.fft.rfftfreq(n, 1.0 / SR), 1.0)
+    g = np.zeros_like(f)
+    for fc, bw, amp in pairs:
+        g += amp / (1.0 + ((f - fc) / (bw * 0.5)) ** 2)
+    return np.fft.irfft(X * g, n=n)
+
+
+def vocal_hey(f0=146.83, dur=0.58, voices=5, seed=7):
+    """喊麦式「HEY」：声门脉冲 + 双元音共振峰滑移 + 起始气声，
+    一个主唱 + 几个跟喊的轻微失谐叠成一群人，不用任何真人采样。"""
+    n = ns(dur)
+    t = np.arange(n) / SR
+    r = np.random.default_rng(seed)
+    out = np.zeros(n)
+
+    for v in range(voices):
+        lead = (v == 0)
+        det = 1.0 if lead else 1.0 + r.normal(0.0, 0.006)
+        lag = 0 if lead else int(abs(r.normal(0.012, 0.006)) * SR)
+
+        # 音高：起音冲高一点再落回，喊出来的味道都在这 50ms 里
+        f = f0 * det * (1.0 + (0.13 if lead else 0.09) * np.exp(-t / 0.045))
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        glottal = (2.0 * ((ph / (2 * np.pi)) % 1.0) - 1.0)   # 锯齿 = 声带脉冲
+        src = glottal * 0.88 + r.normal(0.0, 1.0, n) * (0.05 if lead else 0.09)
+
+        # 元音滑移：前段 /e/ 的共振峰，后段并向 /i/
+        amp = 1.0 if lead else 0.55
+        e = formant(src, [(530.0, 120.0, 1.0), (1820.0, 220.0, 0.62), (2580.0, 300.0, 0.24)])
+        i2 = formant(src, [(400.0, 100.0, 1.0), (2150.0, 240.0, 0.58), (2900.0, 320.0, 0.22)])
+        w = np.clip(t / 0.20, 0.0, 1.0)
+        y = e * (1.0 - w) + i2 * w
+
+        # 开头的 /h/ 气声，让「h」这个辅音听得出来
+        y = y * 0.94 + bp(r.normal(0.0, 1.0, n), 900.0, 6500.0) * np.exp(-t * 55.0) * 0.30
+
+        # 包络：10ms 起音、元音撑住到 0.26s 再收口（撑住才听得出元音）
+        env = np.clip(t / 0.010, 0.0, 1.0) * np.exp(-np.maximum(t - 0.26, 0.0) * 5.2)
+        seg = np.tanh(y * env * 1.25) * 0.55 * amp
+
+        if lag:
+            seg = np.concatenate([np.zeros(lag), seg[: n - lag]])
+        out += seg
+
+    return out * 2.4
+
+
 # ---------------------------------------------------------------- 和声（D 大调，与前端合成器一致）
 PROG = [
     (73.42, (293.66, 369.99, 440.00)),   # D
@@ -232,7 +283,7 @@ def pump_env(total, kick_times, depth=0.62, rec=0.16):
 
 def music(kind):
     """v2「燃」编曲：提速 + 主旋律钩子 + 侧链泵感 + 段落镲/上扬音。"""
-    bpm, reps = {"lobby": (132, 3), "run": (146, 3), "boss": (156, 3)}[kind]
+    bpm, reps = {"lobby": (138, 3), "run": (152, 3), "boss": (162, 3)}[kind]
     use_pad = kind == "lobby"
     use_arp = kind in ("run", "boss")
     dark = kind == "boss"
@@ -244,6 +295,11 @@ def music(kind):
     m = Mix(total, stereo=True)
     mb = Mix(total, stereo=True)      # 贝斯 + 次低频单独走总线，方便上侧链
     kick_times = []
+
+    # 人声喊麦：预渲染好，别在 24 小节循环里反复做 FFT
+    HEY = [vocal_hey(146.83, 0.58, 5, seed=s) for s in (7, 13)]
+    HEY_HI = vocal_hey(220.0, 0.46, 4, seed=21)
+    HEY_DARK = [vocal_hey(196.0, 0.36, 4, seed=30 + k) for k in range(4)]
 
     # 主旋律动机（D 大调五声：D E F# A B D），按 16 分格落点
     LEAD = [  # (step, 音级, 时值步数)
@@ -339,6 +395,16 @@ def music(kind):
                 m.add(crash(), t0, 0.0, 0.30)
             if b % 4 == 3:
                 m.add(riser(bar * 0.98), t0, 0.0, 0.20)
+
+            # ---- 人声喊麦：段落起手一嗓子、段尾 pickup、BOSS 加密
+            if b == 0:
+                m.add(HEY[(r + b) % 2], t0, 0.0, 0.58)
+            elif b == 4:
+                m.add(HEY_HI, t0, 0.0, 0.42)
+            elif b in (3, 7):
+                m.add(HEY[(r + b) % 2], t0 + 12 * step, -0.12, 0.40)
+            if dark and b % 2 == 1:
+                m.add(HEY_DARK[(r + b) % 4], t0 + 14 * step, 0.16, 0.30)
 
     # 贝斯过侧链，再并回主总线
     env = pump_env(total, kick_times)

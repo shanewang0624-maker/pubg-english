@@ -7,10 +7,10 @@
 ================================================================
 
 BGM：assets/audio/bgm/<name>.mp3（或 .ogg，循环播放）
-  lobby.mp3    选关大厅 / 战前单词卡 / 战利品词库      默认音量 0.28   45.8s  536KB
-  run.mp3      跑酷 / 普通开镜 / 密码箱 / 军械库        0.25           41.8s  501KB
-  boss.mp3     第 6 关重装机甲 BOSS                    0.28           39.0s  456KB
-  victory.mp3  撤离结算（单次播放）                    0.35            5.9s   69KB
+  lobby.mp3    选关大厅 / 战前单词卡 / 战利品词库   0.28  138bpm  41.8s  490KB
+  run.mp3      跑酷 / 普通开镜 / 密码箱 / 军械库     0.25  152bpm  38.0s  445KB
+  boss.mp3     第 6 关重装机甲 BOSS                 0.28  162bpm  35.6s  417KB
+  victory.mp3  撤离结算（单次播放）                 0.35    —      5.9s   69KB
 
 SFX：assets/audio/sfx/<name>.mp3（或 .ogg）
   click.mp3   UI 点击 / 切关                0.18s
@@ -28,5 +28,7 @@ SFX：assets/audio/sfx/<name>.mp3（或 .ogg）
 - 场景切换 300ms 交叉淡化；同一首不会重头开始
 - 报单词时 BGM 压到 0.07，读完 0.28 秒内回升
 - 缺文件只会探一次，不会反复 404
+- 人声「HEY」是共振峰合成的群体喊声（声门脉冲 + /e/→/i/ 共振峰滑移），
+  不是真人采样；想更粗可以调 vocal_hey 的 voices / 饱和量
 - 重生成：python tools/gen_audio.py（需 numpy + ffmpeg 带 mp3 编码器）
 - 试听全部：浏览器直接打开 assets/audio/_audition.html
