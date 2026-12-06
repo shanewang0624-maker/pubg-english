@@ -6,8 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0a1218">
-<link rel="preload" as="image" href="assets/splash_portrait.webp?v=pubg2" media="(max-aspect-ratio: 999/1000)" fetchpriority="high">
-<link rel="preload" as="image" href="assets/splash_landscape.webp?v=pubg2" media="(min-aspect-ratio: 1/1)" fetchpriority="high">
+<link rel="preload" as="image" href="assets/splash_portrait.webp?v=pubg3" media="(max-aspect-ratio: 999/1000)" fetchpriority="high">
+<link rel="preload" as="image" href="assets/splash_landscape.webp?v=pubg3" media="(min-aspect-ratio: 1/1)" fetchpriority="high">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1218'/%3E%3Ctext x='32' y='45' font-size='34' text-anchor='middle'%3E%F0%9F%9A%87%3C/text%3E%3C/svg%3E">
 <title>和平精英 · 地铁逃生英语版 V2</title>
 <style>
@@ -2442,28 +2442,27 @@
     padding: 4px calc(14px + env(safe-area-inset-right, 0px)) 8px calc(14px + env(safe-area-inset-left, 0px));
     overflow: hidden;
   }
-  /* 横屏海报：主标题几乎顶到画面下沿，居中贴底一定会压字，
-     所以改成「底边靠左」的一列（左下是车厢与铁轨，没有字也没有脸），
-     同时把图对齐到底边，保证金色标题的下缘不被裁掉。 */
+  /* 横屏海报的标题到画面 84%，底部 15% 是预留暗区。
+     宽屏裁切会把这段暗区先裁掉（竖屏比例比海报更宽），所以把图对齐到底边，
+     让预留区完整露出来，CTA 才能居中放下而不压字。 */
   body.is-landscape .splash-bg { object-position: center bottom; }
   body.is-landscape .splash-cta {
-    left: calc(18px + env(safe-area-inset-left, 0px));
-    right: auto;
-    align-items: flex-start;
+    left: 0;
+    right: 0;
+    align-items: center;
     gap: 7px;
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    padding: 0;
+    padding: 0 18px;
   }
-  body.is-landscape .splash-sub { font-size: 11px; letter-spacing: 1.6px; }
-  body.is-landscape #btn-enter { padding: 7px 22px; }
+  body.is-landscape .splash-sub { font-size: 11.5px; letter-spacing: 1.8px; }
+  body.is-landscape #btn-enter { padding: 7px 24px; }
   body.is-landscape .cta-main { font-size: 13.5px; }
   body.is-landscape .splash-tip { display: none; }
 
-  /* 电脑宽屏：同一套布局，但按钮与副标题按屏幕宽度放大，别缩成角落小字 */
+  /* 电脑宽屏：同一套布局，按钮与副标题按屏幕宽度放大一档 */
   @media (min-width: 900px) {
     body.is-landscape .splash-cta {
-      left: calc(42px + env(safe-area-inset-left, 0px));
-      bottom: calc(30px + env(safe-area-inset-bottom, 0px));
+      bottom: calc(26px + env(safe-area-inset-bottom, 0px));
       gap: 10px;
     }
     body.is-landscape .splash-sub { font-size: 14px; letter-spacing: 2px; }
@@ -2760,12 +2759,12 @@
     <section class="screen active" id="screen-splash">
       <!-- 双版海报：横屏用 16:9，竖屏用 9:16，浏览器按宽高比自己挑，转屏不闪 -->
       <picture class="splash-pic">
-        <source media="(min-aspect-ratio: 1/1)" srcset="assets/splash_landscape.webp?v=pubg2">
-        <img id="splash-img" class="splash-bg" src="assets/splash_portrait.webp?v=pubg2" alt="">
+        <source media="(min-aspect-ratio: 1/1)" srcset="assets/splash_landscape.webp?v=pubg3">
+        <img id="splash-img" class="splash-bg" src="assets/splash_portrait.webp?v=pubg3" alt="">
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v69</span>
+      <span class="splash-ver" id="splash-ver">v70</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -3019,10 +3018,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="js/levels.js?v=69"></script>
-<script src="js/audio.js?v=69"></script>
-<script src="js/engine.js?v=69"></script>
-<script src="js/cloud.js?v=69"></script>
+<script src="js/levels.js?v=70"></script>
+<script src="js/audio.js?v=70"></script>
+<script src="js/engine.js?v=70"></script>
+<script src="js/cloud.js?v=70"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

@@ -5273,10 +5273,10 @@
       /* 双版海报：出错时按当前朝向退到 jpg/png，再不行就交给 CSS 底色 */
       var suffix = isLandscape() ? 'landscape' : 'portrait';
       var tries = [
-        'assets/splash_' + suffix + '.webp?v=pubg2',
+        'assets/splash_' + suffix + '.webp?v=pubg3',
         'assets/splash_' + suffix + '.jpg',
         'assets/splash_' + suffix + '.png',
-        'assets/splash_portrait.webp?v=pubg2'
+        'assets/splash_portrait.webp?v=pubg3'
       ];
       var i = 0;
       img.onerror = function () {
