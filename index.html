@@ -3615,14 +3615,28 @@
     background: radial-gradient(120% 82% at 50% 34%, #101a22 0%, #070c11 54%, #030608 100%);
   }
   #cutscene.show { display: flex; }
-  #cutscene video {
+  /* 背景层：同一段视频放大 + 重模糊，把 contain 留下的空档填成画面延伸 */
+  #cutscene .cut-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scale(1.2);
+    filter: blur(22px) brightness(0.62) saturate(1.05);
+    pointer-events: none;
+  }
+  /* 主画面：contain，按屏幕原尺寸显示，不再被拉伸放大 */
+  #cutscene #cut-video {
+    position: relative;
+    z-index: 1;
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
     object-position: center center;
-    background: #000;
   }
+  body.is-landscape #cutscene .cut-bg { display: none; }
   #cutscene video::-webkit-media-controls,
   #cutscene video::-webkit-media-controls-panel,
   #cutscene video::-webkit-media-controls-start-playback-button {
@@ -3631,13 +3645,13 @@
     opacity: 0 !important;
   }
   /* 竖屏：按宽度完整显示，上下留暗场，绝不把机甲/直升机切出画 */
-  body:not(.is-landscape) #cutscene video {
+  body:not(.is-landscape) #cutscene #cut-video {
     width: 100%;
     height: auto;
     max-height: 72dvh;
     object-fit: contain;
   }
-  body:not(.is-landscape) #cutscene[data-cut="airdrop"] video { object-position: 60% 45%; }
+  body:not(.is-landscape) #cutscene[data-cut="airdrop"] #cut-video { object-position: 60% 45%; }
   body:not(.is-landscape) #cutscene[data-cut="boss"] video    { object-position: 55% 50%; }
   body:not(.is-landscape) #cutscene[data-cut="evac"] video    { object-position: 55% 45%; }
 
@@ -3658,6 +3672,27 @@
     cursor: pointer;
   }
   #cut-skip:active { transform: scale(.94); }
+
+  #cut-sound {
+    position: absolute;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    z-index: 2;
+    padding: 8px 15px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,214,120,0.42);
+    background: rgba(10,14,18,0.62);
+    color: #ffe6ad;
+    font: 600 12.5px/1 "Trebuchet MS", system-ui, sans-serif;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    animation: cutSoundPulse 1.8s ease-in-out infinite;
+  }
+  #cut-sound:active { transform: scale(.94); }
+  @keyframes cutSoundPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255,206,110,0.0); }
+    50%      { box-shadow: 0 0 0 5px rgba(255,206,110,0.12); }
+  }
 
 </style>
 </head>
@@ -3712,7 +3747,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v79</span>
+      <span class="splash-ver" id="splash-ver">v81</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -4067,15 +4102,18 @@
 
 <!-- 过场视频：静音自动播放，右上角可跳过；任何失败都直接放行 -->
 <div id="cutscene" aria-hidden="true" data-cut="">
+  <video id="cut-bg" class="cut-bg" muted playsinline webkit-playsinline preload="auto"
+         aria-hidden="true" disablepictureinpicture></video>
   <video id="cut-video" muted playsinline webkit-playsinline x5-playsinline preload="auto"
          disablepictureinpicture x-webkit-airplay="deny"></video>
+  <button id="cut-sound" class="cut-sound" type="button" hidden>🔊 点一下开声音</button>
   <button id="cut-skip" type="button">跳过</button>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=75"></script>
-<script src="js/audio.js?v=79"></script>
-<script src="js/engine.js?v=79"></script>
+<script src="js/audio.js?v=81"></script>
+<script src="js/engine.js?v=81"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {

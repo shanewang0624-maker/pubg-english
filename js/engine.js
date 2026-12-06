@@ -64,19 +64,23 @@
    * 三段静音过场：每日空投 / 第 6 关 BOSS / 直升机撤离。
    * 自动播放被拦、1.2s 没起播、或时长 1.3 倍仍没 ended，都直接放行，
    * 绝不把流程卡在遮罩里；切屏/回大厅立刻 pause + 归零 + 收起。 */
-  var CUT_VER = 'cut1';
+  var CUT_VER = 'cut3';
   var CUT_SRC = {
     airdrop: 'assets/videos/cutscene_airdrop',
     boss: 'assets/videos/cutscene_boss',
     evac: 'assets/videos/cutscene_evac'
   };
-  var cutOverlay = null, cutVideoEl = null, cutActive = false;
+  var cutOverlay = null, cutVideoEl = null, cutBgEl = null, cutSoundEl = null, cutActive = false;
   var cutDone = null, cutStartWatch = null, cutHardStop = null;
 
   function cutNode() {
     if (!cutOverlay) {
       cutOverlay = $('cutscene');
       cutVideoEl = $('cut-video');
+      cutBgEl = $('cut-bg');
+      cutSoundEl = $('cut-sound');
+      if (cutSoundEl) cutSoundEl.addEventListener('click', function (e) { e.stopPropagation(); unmuteCut(true); });
+      if (cutVideoEl) cutVideoEl.addEventListener('pointerdown', function () { unmuteCut(false); });
       var sk = $('cut-skip');
       if (sk) sk.addEventListener('click', function () { cutStop(true); });
       if (cutVideoEl) {
@@ -93,6 +97,21 @@
     return !!(cutOverlay && cutVideoEl);
   }
 
+  /* 过场默认必须静音起播（微信/iOS 才允许自动播放），能开声就开；
+     被策略拦住时露出「点一下开声音」，用户一点就在手势里解除静音。 */
+  function unmuteCut(forcePlay) {
+    if (!cutVideoEl) return;
+    try {
+      cutVideoEl.muted = false;
+      cutVideoEl.volume = 1;
+      if (cutSoundEl) cutSoundEl.hidden = true;
+      if (forcePlay) {
+        var p = cutVideoEl.play();
+        if (p && p.catch) p.catch(function () {});
+      }
+    } catch (e) {}
+  }
+
   function cutClearTimers() {
     clearTimeout(cutStartWatch); cutStartWatch = null;
     clearTimeout(cutHardStop); cutHardStop = null;
@@ -104,6 +123,13 @@
       try { cutVideoEl.pause(); } catch (e) {}
       try { cutVideoEl.removeAttribute('src'); cutVideoEl.load(); } catch (e) {}
       try { cutVideoEl.currentTime = 0; } catch (e) {}
+      try { cutVideoEl.muted = true; cutVideoEl.volume = 1; } catch (e) {}
+    }
+    if (cutSoundEl) cutSoundEl.hidden = true;
+    if (S && S.exitLearn) S.exitLearn();
+    if (cutBgEl) {
+      try { cutBgEl.pause(); } catch (e) {}
+      try { cutBgEl.removeAttribute('src'); cutBgEl.load(); } catch (e) {}
     }
     if (cutOverlay) {
       cutOverlay.classList.remove('show');
@@ -140,10 +166,28 @@
     cutOverlay.classList.add('show');
     cutOverlay.setAttribute('aria-hidden', 'false');
 
+    if (S && S.enterLearn) S.enterLearn();     // 过场期间 BGM 压到 8%
+    if (cutSoundEl) cutSoundEl.hidden = true;
     cutVideoEl.src = src + '.mp4?v=' + CUT_VER;
-    try { cutVideoEl.currentTime = 0; } catch (e) {}
+    if (cutBgEl && !document.body.classList.contains('is-landscape')) {
+      /* 只有竖屏上下有留白，才需要这层模糊底；横屏满屏时不加载，省一次解码 */
+      cutBgEl.src = cutVideoEl.src;
+      var bp = cutBgEl.play();
+      if (bp && bp.catch) bp.catch(function () {});   // 背景层起不来也不影响主画面
+    }
+    try { cutVideoEl.currentTime = 0; cutVideoEl.muted = false; cutVideoEl.volume = 1; } catch (e) {}
     var p = cutVideoEl.play();
-    if (p && p.catch) p.catch(function () { cutStop(true); });
+    if (p && p.catch) {
+      p.catch(function () {
+        /* 带声起播被拦：退回静音，保证画面一定起来，再引导点一下开声音 */
+        try { cutVideoEl.muted = true; } catch (e) {}
+        var p2 = cutVideoEl.play();
+        if (p2 && p2.catch) p2.catch(function () { cutStop(true); });
+        setTimeout(function () {
+          if (cutActive && cutVideoEl.muted && cutSoundEl) cutSoundEl.hidden = false;
+        }, 700);
+      });
+    }
 
     /* 微信里最常见的是策略拦了或网慢：1.2s 还没真正起播就直接放行 */
     cutStartWatch = setTimeout(function () {
@@ -7280,9 +7324,10 @@
     }, { daily: true, waves: 5, noElite: true, words: words });
     gf.holdFirst = true;
     gf.start();
-    /* 中文引导与「空投降临」过场同时起：引导只有 3.5s，视频 10s，跳过后也不会重复播 */
-    if (S.playGuide) S.playGuide('daily_airdrop');
-    playCutscene('airdrop', function () { if (gf) gf.releaseFirst(); });
+    /* 先放「空投降临」（带原声），播完/跳过后再播中文引导，最后开第 1 波 —— 声音不打架 */
+    playCutscene('airdrop', function () {
+      startWithGuide('daily_airdrop', function () { if (gf) gf.releaseFirst(); });
+    });
   }
 
   function finishDaily(res) {
