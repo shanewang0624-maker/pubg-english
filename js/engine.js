@@ -41,6 +41,138 @@
 
   var VOWELS = 'aeiou';
 
+  /* ================================================================ 军火库（金币消费）
+   * 独立存档 pubg_armory_v1：只存装备/装扮/消耗品，金币仍走主存档，绝不清空老玩家的钱。 */
+
+  var ARMORY_KEY = 'pubg_armory_v1';
+
+  var SHOP_ITEMS = [
+    { id: 'gear_vest', cat: 'gear', name: '三级防弹衣', price: 3000, icon: 'vest',
+      desc: '跑酷开局 1 次撞错免伤；枪战护甲 3 → 4 格' },
+    { id: 'gear_magnet', cat: 'gear', name: '磁铁战术背包', price: 5000, icon: 'magnet',
+      desc: '左右相邻跑道的金币靠近自动吸过来' },
+    { id: 'gear_headset', cat: 'gear', name: '降噪战术耳机', price: 6000, icon: 'headset',
+      desc: '箱子推进慢 15%；枪战单波超时 +2 秒' },
+    { id: 'gun_gold', cat: 'style', name: '黄金 M416', price: 8000, icon: 'rifle',
+      desc: '暗金枪身 + 亮金曳光 + 金色枪口焰' },
+    { id: 'gun_frost', cat: 'style', name: '冰霜 98K', price: 12000, icon: 'rifle',
+      desc: '冰蓝枪身 + 冰蓝激光 + 命中冰晶碎裂' },
+    { id: 'trail_aurora', cat: 'style', name: '极光划屏光轨', price: 5000, icon: 'trail',
+      desc: '青紫极光双层流光' },
+    { id: 'trail_flame', cat: 'style', name: '烈焰划屏光轨', price: 9000, icon: 'trail',
+      desc: '炽橙金焰拖尾，切道带火星' },
+    { id: 'flare', cat: 'supply', name: '双倍空投信号枪', price: 400, icon: 'flare',
+      desc: '本局撤离金币 ×2，开局消耗 1 支' },
+    { id: 'thermal', cat: 'supply', name: '战术透视卡', price: 300, icon: 'thermal',
+      desc: '局内高亮当前正确目标，用一次扣 1 张' }
+  ];
+
+  var armory = {
+    owned: [],
+    equipped: { gear: [], gunSkin: '', trailSkin: '' },
+    consumables: { flare: 0, thermal: 0 }
+  };
+
+  function itemById(id) {
+    for (var i = 0; i < SHOP_ITEMS.length; i++) if (SHOP_ITEMS[i].id === id) return SHOP_ITEMS[i];
+    return null;
+  }
+
+  function loadArmory() {
+    try {
+      var raw = localStorage.getItem(ARMORY_KEY);
+      if (!raw) return;
+      var d = JSON.parse(raw) || {};
+      armory.owned = Array.isArray(d.owned) ? d.owned.filter(function (x) { return !!itemById(x); }) : [];
+      var eq = d.equipped || {};
+      armory.equipped.gear = Array.isArray(eq.gear) ? eq.gear.filter(function (x) { return armory.owned.indexOf(x) >= 0; }) : [];
+      armory.equipped.gunSkin = itemById(eq.gunSkin) ? eq.gunSkin : '';
+      armory.equipped.trailSkin = itemById(eq.trailSkin) ? eq.trailSkin : '';
+      var cs = d.consumables || {};
+      armory.consumables.flare = Math.max(0, cs.flare | 0);
+      armory.consumables.thermal = Math.max(0, cs.thermal | 0);
+    } catch (e) {}
+  }
+
+  function saveArmory() {
+    try {
+      localStorage.setItem(ARMORY_KEY, JSON.stringify({
+        owned: armory.owned,
+        equipped: armory.equipped,
+        consumables: armory.consumables
+      }));
+    } catch (e) {}
+    updateShopDot();
+  }
+
+  function ownsItem(id) { return armory.owned.indexOf(id) >= 0; }
+  function gearOn(id) { return armory.equipped.gear.indexOf(id) >= 0; }
+  function trailSkin() { return armory.equipped.trailSkin || ''; }
+  function gunSkin() { return armory.equipped.gunSkin || ''; }
+
+  function equipItem(id) {
+    var it = itemById(id);
+    if (!it || !ownsItem(id)) return;
+    if (it.cat === 'gear') {
+      var k = armory.equipped.gear.indexOf(id);
+      if (k >= 0) armory.equipped.gear.splice(k, 1);
+      else armory.equipped.gear.push(id);
+    } else if (id === 'gun_gold' || id === 'gun_frost') {
+      armory.equipped.gunSkin = armory.equipped.gunSkin === id ? '' : id;
+    } else if (id === 'trail_aurora' || id === 'trail_flame') {
+      armory.equipped.trailSkin = armory.equipped.trailSkin === id ? '' : id;
+    }
+    saveArmory();
+  }
+
+  /* 返回 'bought' | 'no-money' | 'owned' */
+  function buyItem(id) {
+    var it = itemById(id);
+    if (!it) return 'owned';
+    if (state.coins < it.price) return 'no-money';
+    if (it.cat === 'supply') {
+      state.coins -= it.price;
+      armory.consumables[id] = (armory.consumables[id] || 0) + 1;
+    } else {
+      if (ownsItem(id)) return 'owned';
+      state.coins -= it.price;
+      armory.owned.push(id);
+      // 买完直接穿上：枪/光轨替换同类，装备默认开启
+      if (it.cat === 'gear') { if (armory.equipped.gear.indexOf(id) < 0) armory.equipped.gear.push(id); }
+      else if (id === 'gun_gold' || id === 'gun_frost') armory.equipped.gunSkin = id;
+      else if (id === 'trail_aurora' || id === 'trail_flame') armory.equipped.trailSkin = id;
+    }
+    persist();
+    saveArmory();
+    return 'bought';
+  }
+
+  function affordableItem() {
+    for (var i = 0; i < SHOP_ITEMS.length; i++) {
+      var it = SHOP_ITEMS[i];
+      if (it.cat === 'supply') {
+        if (state.coins >= it.price) return it;
+      } else if (!ownsItem(it.id) && state.coins >= it.price) {
+        return it;
+      }
+    }
+    return null;
+  }
+
+  function updateShopDot() {
+    var dot = $('shop-dot');
+    if (!dot) return;
+    var has = !!affordableItem();
+    dot.classList.toggle('on', has);
+  }
+
+  function consume(id) {
+    if (!armory.consumables[id] || armory.consumables[id] <= 0) return false;
+    armory.consumables[id]--;
+    saveArmory();
+    return true;
+  }
+
   /* ================================================================ 横屏判定
    * 只用宽高比，不依赖 matchMedia 的方向查询：部分安卓 WebView 在
    * 旋转后 matchMedia 会滞后一拍，宽高是当场就能读到的真值。 */
@@ -76,7 +208,9 @@
     trophies: {},     // id -> { got, right, wrong }
     vaultNew: 0,      // 本次新缴获数量，用于大厅呼吸提醒
     mode: 'parkour',  // parkour | gun
-    flow: null        // 本次闯关的流程（枪战模式会替换掉跑酷链）
+    flow: null,       // 本次闯关的流程（枪战模式会替换掉跑酷链）
+    flareOn: false,   // 装弹页勾选的双倍空投
+    flareUsed: false  // 本局是否真的吃了空投
   };
 
   function loadSave() {
@@ -156,6 +290,147 @@
       if (lb && lb.classList.contains('active')) renderLobby();
     }
   };
+
+  /* ------------------------------------------------ 局内补给道具 */
+
+  function updateThermalButtons() {
+    var n = armory.consumables.thermal || 0;
+    var inRun = $('screen-parkour').classList.contains('active');
+    var inGun = $('screen-gunfight').classList.contains('active');
+    var pkBtn = $('pk-thermal');
+    var gfBtn = $('gf-thermal');
+    if (pkBtn) {
+      pkBtn.classList.toggle('show', n > 0 && inRun);
+      pkBtn.classList.toggle('used', !!(pk && pk.thermalOn));
+    }
+    if (gfBtn) {
+      gfBtn.classList.toggle('show', n > 0 && inGun);
+      gfBtn.classList.toggle('used', !!(gf && gf.thermalOn));
+    }
+  }
+
+  function useThermal() {
+    var stage = $('screen-gunfight').classList.contains('active') ? gf : pk;
+    if (!stage) return;
+    if (stage.thermalOn) { toast('透视已经开着，先打中这个目标'); return; }
+    if (!consume('thermal')) { toast('透视卡用完了，去军火库补货'); updateThermalButtons(); return; }
+    stage.thermalOn = true;
+    S.sfx.upgrade();
+    toast('透视开启：金色锁定框就是正确答案');
+    updateThermalButtons();
+  }
+
+  function updateFlareChip() {
+    var chip = $('flare-chip');
+    if (!chip) return;
+    var n = armory.consumables.flare || 0;
+    chip.classList.toggle('show', n > 0);
+    chip.classList.toggle('on', !!state.flareOn && n > 0);
+    var txt = $('flare-chip-text');
+    if (txt) txt.textContent = state.flareOn ? '已装填 · 本局撤离金币翻倍' : '双倍空投 · 本局撤离金币翻倍';
+    var cnt = $('flare-count');
+    if (cnt) cnt.textContent = '持有 ×' + n;
+    if (state.flareOn && n <= 0) state.flareOn = false;
+  }
+
+  /* ------------------------------------------------ 军火库界面 */
+
+  var shopCat = 'gear';
+
+  var SHOP_SVG = {
+    vest: '<path d="M12 3l7 3v6.2c0 4.3-3 7.6-7 8.8-4-1.2-7-4.5-7-8.8V6z"/><path d="M9.5 11.5l1.8 1.9 3.2-3.6"/>',
+    magnet: '<path d="M6 4v9a6 6 0 0 0 12 0V4"/><path d="M6 8h4M14 8h4"/>',
+    headset: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="13" width="4" height="7" rx="2"/><rect x="17" y="13" width="4" height="7" rx="2"/>',
+    rifle: '<path d="M2 15l13-4 4 1.4-2.5 2.2-7.5 2.6z"/><path d="M14 13l3 5"/><path d="M6 15l1.4 3"/>',
+    trail: '<path d="M2 16c3-7 6 3 9-3s6 3 9-4"/><path d="M2 20c3-5 6 2 9-2s6 2 9-3" opacity=".55"/>',
+    flare: '<path d="M12 2.5l3.2 6.4L12 21l-3.2-12.1z"/><path d="M6 8.9l3.4 1.6M18 8.9l-3.4 1.6"/>',
+    thermal: '<circle cx="12" cy="12" r="7.4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="2.2"/>'
+  };
+
+  function shopIcon(kind) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (SHOP_SVG[kind] || SHOP_SVG.vest) + '</svg>';
+  }
+
+  function shopCardState(it) {
+    var owned = ownsItem(it.id);
+    var afford = state.coins >= it.price;
+    if (it.cat === 'supply') {
+      var n = armory.consumables[it.id] || 0;
+      return { owned: false, equipped: false, label: n > 0 ? '持有 ×' + n + ' · 购买' : '购买', disabled: !afford, tone: afford ? 'buy' : 'poor' };
+    }
+    if (!owned) return { owned: false, equipped: false, label: afford ? '购买' : '金币不足', disabled: !afford, tone: afford ? 'buy' : 'poor' };
+    var eq = it.cat === 'gear' ? gearOn(it.id)
+      : (it.cat === 'style' && (armory.equipped.gunSkin === it.id || armory.equipped.trailSkin === it.id));
+    return { owned: true, equipped: !!eq, label: eq ? (it.cat === 'gear' ? '已装备' : '使用中') : '点击穿戴', disabled: false, tone: eq ? 'on' : 'wear' };
+  }
+
+  function renderShop() {
+    var grid = $('shop-grid');
+    if (!grid) return;
+    var coinsEl = $('shop-coins');
+    if (coinsEl) coinsEl.textContent = fmtNum(state.coins);
+
+    var list = SHOP_ITEMS.filter(function (it) {
+      return shopCat === 'gear' ? it.cat === 'gear'
+        : shopCat === 'style' ? it.cat === 'style'
+        : it.cat === 'supply';
+    });
+
+    grid.innerHTML = '';
+    list.forEach(function (it) {
+      var st = shopCardState(it);
+      var card = document.createElement('button');
+      card.className = 'shop-card' + (st.equipped ? ' equipped' : '') + (st.disabled ? ' poor' : '') +
+        (it.cat === 'supply' ? ' supply' : '');
+      card.setAttribute('data-id', it.id);
+      card.innerHTML =
+        '<div class="sc-head"><span class="sc-ico ' + it.icon + '">' + shopIcon(it.icon) + '</span>' +
+          '<span class="sc-name">' + it.name + '</span></div>' +
+        '<p class="sc-desc">' + it.desc + '</p>' +
+        '<div class="sc-foot">' +
+          '<span class="sc-price">' + (it.cat === 'supply' ? '🪙 ' : '🪙 ') + fmtNum(it.price) + '</span>' +
+          '<span class="sc-btn ' + st.tone + '">' + st.label + '</span>' +
+        '</div>';
+      card.addEventListener('click', function () { shopTap(it); });
+      grid.appendChild(card);
+    });
+
+    var tabs = document.querySelectorAll('.shop-tab');
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].classList.toggle('on', tabs[i].getAttribute('data-cat') === shopCat);
+    }
+  }
+
+  function shopTap(it) {
+    var card = document.querySelector('.shop-card[data-id="' + it.id + '"]');
+
+    if (it.cat === 'supply' || !ownsItem(it.id)) {
+      var res = buyItem(it.id);
+      if (res === 'no-money') {
+        S.sfx.error();
+        toast('金币不够，再去突围赚点');
+        return;
+      }
+      S.sfx.upgrade();
+      if (card) { card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash'); }
+      toast(it.cat === 'supply' ? '已入库：' + it.name : '已购买并装备：' + it.name);
+      setHud('军火库');
+      renderShop();
+      return;
+    }
+
+    equipItem(it.id);
+    S.sfx.click();
+    renderShop();
+  }
+
+  function renderArmoryScreen() {
+    showScreen('screen-shop');
+    setHud('军火库');
+    renderShop();
+  }
 
   /* ================================================================ 战利品词库 */
 
@@ -621,6 +896,7 @@
     if (!state.pick) state.pick = state.unlocked;
     renderPick();
     renderModeSeg();
+    updateShopDot();
   }
 
   /* 横屏左栏：当前选中战区的详情。竖屏下这栏是 display:none，渲染也无副作用 */
@@ -689,6 +965,7 @@
     $('btn-loadout-go').disabled = true;
     $('btn-loadout-go').textContent = '请先听完单词 (0/' + lv.words.length + ')';
     $('btn-loadout-go').classList.remove('ready');
+    updateFlareChip();
 
     var read = {};
     var grid = $('loadout-cards');
@@ -738,6 +1015,14 @@
 
     $('btn-loadout-go').onclick = function () {
       S.sfx.bolt();
+      /* 双倍空投：这里才是真正开局，勾了就扣一支 */
+      if (state.flareOn && (armory.consumables.flare || 0) > 0) {
+        consume('flare');
+        state.flareUsed = true;
+        toast('空投信号弹已发射：本局金币 ×2');
+      } else {
+        state.flareUsed = false;
+      }
       nextStage();
     };
   }
@@ -794,6 +1079,14 @@
     this.comboMax = 0;
     this.coins = 0;
     this.backpack = [];
+
+    /* 军火库装备：一局内生效，开局快照，中途改装备不影响本局 */
+    this.vest = gearOn('gear_vest');
+    this.vestUsed = false;
+    this.magnet = gearOn('gear_magnet');
+    this.headset = gearOn('gear_headset');
+    this.thermalOn = false;
+    this.trail = trailSkin();
     this.particles = [];
     this.flyers = [];
     this.pickups = [];   // 沿途金币：{lane(-1..1), z, h(高度档), spin}
@@ -928,6 +1221,7 @@
   /* ------------------------------------------------ 生成与判定 */
 
   Parkour.prototype.spawnWave = function () {
+    this.thermalOn = false;
     if (this.waveIndex >= this.plan.length) return;
     var step = this.plan[this.waveIndex];
     this.waveIndex++;
@@ -993,6 +1287,7 @@
 
   Parkour.prototype.hit = function (obj) {
     if (!obj.word) { this.breakBarricade(obj); return; }
+    this.thermalOn = false;          // 透视卡只管到本波命中为止
     obj.resolved = true;
     obj.z = -0.4;
     this.combo++;
@@ -1056,6 +1351,21 @@
   };
 
   Parkour.prototype.shieldBounce = function (obj) {
+    /* 三级防弹衣：每局第一次撞错直接免伤——箱子被打碎，连击不清零、不扣分 */
+    if (this.vest && !this.vestUsed && obj.kind !== 'barricade') {
+      this.vestUsed = true;
+      obj.resolved = true;
+      obj.z = -0.4;
+      var vp = this.project(0.05, obj.lane);
+      this.burst(vp.x, vp.y - 40, 30, '#60a5fa', 'shield');
+      this.burst(vp.x, vp.y - 40, 12, '#93c5fd', 'gold');
+      this.shake = Math.max(this.shake, 6);
+      this.freeze = Math.max(this.freeze, 0.03);
+      S.sfx.shield();
+      toast('三级防弹衣挡下了，连击保住');
+      return;
+    }
+
     if (obj.word) markWord(obj.word, false);
     buzz([20, 30, 20]);
     obj.fails = (obj.fails || 0) + 1;
@@ -1243,7 +1553,8 @@
     }
 
     var iceK = 1 + Math.min(1, this.iceBoostT / 0.5) * 0.42;   // 冰面提速最高 +42%
-    var dz = (this.cfg.baseSpeed * dt * this.slow + this.cfg.baseSpeed * 0.28 * dt) * iceK;
+    var speedMul = this.headset ? 0.85 : 1;
+    var dz = (this.cfg.baseSpeed * dt * this.slow + this.cfg.baseSpeed * 0.28 * dt) * iceK * speedMul;
     this.bgScroll += dz;      // 背景与障碍物共用这个推进量，速度天然一致
     this.lastDz = dz;
     for (var k = 0; k < this.objects.length; k++) {
@@ -1508,10 +1819,29 @@
     for (var i = 0; i < this.pickups.length; i++) {
       var p = this.pickups[i];
       if (p.got) { p.gotT += dt; continue; }
-      if (p.z > 0.07 || p.z < -0.25) continue;
-      if (p.lane !== this.heroLane - 1) continue;
-      if (p.h > 0.35 && !airborne) continue;
-      if (p.h < -0.5 && !sliding) continue;
+      if (p.z > 0.28 || p.z < -0.25) continue;
+
+      var hl = this.heroLane - 1;
+
+      /* 磁铁背包：左右相邻道的金币，进到 z<0.28 就贴着主角飞过来 */
+      if (this.magnet && !p.homing && Math.abs(p.lane - hl) <= 1 && p.z < 0.28 && p.z > 0.07) {
+        p.homing = true;
+      }
+
+      if (p.homing) {
+        p.lane += (hl - p.lane) * Math.min(1, dt * 9);
+        p.h = 0;
+        if (Math.random() < 0.5) {
+          var mp0 = this.project(p.z, p.lane);
+          this.particles.push({ x: mp0.x, y: mp0.y - mp0.s * 28, vx: 0, vy: -40, life: 0.22, max: 0.22, gold: true });
+        }
+        if (p.z > 0.04) continue;      // 还在飞，等贴脸再收
+      } else {
+        if (p.z > 0.07) continue;
+        if (p.lane !== hl) continue;
+        if (p.h > 0.35 && !airborne) continue;
+        if (p.h < -0.5 && !sliding) continue;
+      }
 
       p.got = true;
       p.gotT = 0;
@@ -1795,10 +2125,18 @@
     while (this.trailPts.length && now - this.trailPts[0].t > 150) this.trailPts.shift();
   };
 
+  /* 光轨配色：默认金色，极光=青紫双层，烈焰=橙金 */
+  var TRAIL_PALETTES = {
+    trail_aurora: { a: 'rgba(56,189,248,1)', b: 'rgba(167,139,250,1)', c: 'rgba(236,254,255,1)', extra: true },
+    trail_flame: { a: 'rgba(255,110,30,1)', b: 'rgba(255,190,80,1)', c: 'rgba(255,250,220,1)', extra: false },
+    '': { a: 'rgba(255,196,90,1)', b: 'rgba(255,226,150,1)', c: 'rgba(255,252,235,1)', extra: false }
+  };
+
   Parkour.prototype.drawTrail = function (c) {
     var n = this.trailPts.length;
     if (n < 2) return;
 
+    var pal = TRAIL_PALETTES[this.trail] || TRAIL_PALETTES[''];
     var now = performance.now();
     c.save();
     c.lineCap = 'round';
@@ -1812,7 +2150,7 @@
       // 外层柔光：给划痕一点体积，不然只剩一根细线
       c.globalAlpha = age * 0.30 * k;
       c.lineWidth = 3 + k * 12;
-      c.strokeStyle = 'rgba(255,196,90,1)';
+      c.strokeStyle = pal.a;
       c.beginPath();
       c.moveTo(a.x, a.y);
       c.lineTo(b.x, b.y);
@@ -1821,7 +2159,7 @@
       // 主体
       c.globalAlpha = age * 0.85 * k;
       c.lineWidth = 1.6 + k * 6.5;
-      c.strokeStyle = 'rgba(255,226,150,1)';
+      c.strokeStyle = pal.b;
       c.beginPath();
       c.moveTo(a.x, a.y);
       c.lineTo(b.x, b.y);
@@ -1830,7 +2168,7 @@
       // 内芯：更细更白，出金属划痕感
       c.globalAlpha = age * 0.9 * k;
       c.lineWidth = 0.9 + k * 2.2;
-      c.strokeStyle = 'rgba(255,252,235,1)';
+      c.strokeStyle = pal.c;
       c.beginPath();
       c.moveTo(a.x, a.y);
       c.lineTo(b.x, b.y);
@@ -2235,6 +2573,31 @@
     c.save();
     c.globalAlpha = fade;
     this.drawObjectInner(c, o, pr, pr.s);
+    if (this.thermalOn && o.isAsk) this.drawThermalMark(c, pr);
+    c.restore();
+  };
+
+  /* 战术透视卡：正确箱外的金色雷达锁定圈 */
+  Parkour.prototype.drawThermalMark = function (c, pr) {
+    var r = this.laneW * 0.84 * pr.s * 0.82;
+    var t = performance.now() / 1000;
+    c.save();
+    c.globalAlpha = 0.72 + 0.28 * Math.abs(Math.sin(t * 5.2));
+    c.strokeStyle = 'rgba(255,214,120,0.95)';
+    c.lineWidth = 3;
+    c.shadowColor = 'rgba(255,196,90,0.95)';
+    c.shadowBlur = 16;
+    c.beginPath();
+    c.arc(pr.x, pr.y - r * 0.62, r * 1.05, 0, Math.PI * 2);
+    c.stroke();
+    // 四角短线，读起来像瞄准框
+    c.lineWidth = 4;
+    for (var k = 0; k < 4; k++) {
+      var a0 = k * Math.PI / 2 + Math.PI / 4;
+      c.beginPath();
+      c.arc(pr.x, pr.y - r * 0.62, r * 1.18, a0 - 0.18, a0 + 0.18);
+      c.stroke();
+    }
     c.restore();
   };
 
@@ -2937,6 +3300,22 @@
     pk.camTilt = -dir * 0.026;   // 镜头向反侧倾 1.5°，220ms 阻尼回正
     S.sfx.whoosh();
     buzz(8);
+
+    // 烈焰光轨：切道瞬间在脚下炸出一撮火星
+    if (pk.trail === 'trail_flame') {
+      var hp = pk.project(0.06, pk.heroLane - 1);
+      for (var k = 0; k < 9; k++) {
+        pk.particles.push({
+          x: hp.x + (Math.random() - 0.5) * 40,
+          y: hp.y - 10,
+          vx: (Math.random() - 0.5) * 180,
+          vy: -90 - Math.random() * 150,
+          life: 0.35 + Math.random() * 0.25,
+          max: 0.6,
+          gold: true
+        });
+      }
+    }
   }
 
   function pkJump() {
@@ -2975,6 +3354,7 @@
       clearTimeout(startParkour._ht);
       startParkour._ht = setTimeout(function () { hint.classList.add('fade'); }, 2200);
     }
+    updateThermalButtons();
     pk = new Parkour(lv, function (res) {
       state.runCoins = res.coins;
       state.learned = lv.words.slice();
@@ -3010,6 +3390,7 @@
       startGunfight._ht = setTimeout(function () { hint.classList.add('fade'); }, 3400);
     }
 
+    updateThermalButtons();
     gf = new Gunfight(lv, function (res) {
       state.runCoins = res.coins;
       state.learned = lv.words.slice();
@@ -3036,7 +3417,14 @@
     this.totalWaves = GF_WAVES;
     this.coins = 0;
     this.combo = 0;
-    this.armor = 3;
+
+    /* 军火库装备：护甲上限、超时宽限、枪械涂装、透视卡 */
+    this.maxArmor = gearOn('gear_vest') ? 4 : 3;
+    this.armor = this.maxArmor;
+    this.timeBonus = gearOn('gear_headset') ? 2 : 0;
+    this.skin = gunSkin();
+    this.thermalOn = false;
+
     this.magSize = 6;
     this.ammo = 6;
     this.reloadT = -1;
@@ -3046,6 +3434,7 @@
     this.shells = [];
     this.marks = [];
     this.floats = [];
+    this.shards = [];
 
     this.shake = 0;
     this.freeze = 0;
@@ -3181,10 +3570,11 @@
   };
 
   Gunfight.prototype.spawnWave = function () {
+    this.thermalOn = false;
     var self = this;
     var ask = this.pickAsk();
     this.ask = ask;
-    this.timeLeft = 7;
+    this.timeLeft = 7 + this.timeBonus;
     this.waveActive = true;
 
     var others = this.pickDistractors(ask, 2);
@@ -3277,7 +3667,8 @@
       x1: mx, y1: my,
       x2: best ? best.x : x,
       y2: best ? best.y : y,
-      t: 0
+      t: 0,
+      col: this.palette().tracer
     });
     // 弹壳：抛向右后方
     this.shells.push({
@@ -3297,6 +3688,7 @@
   };
 
   Gunfight.prototype.hitCorrect = function (target, x, y) {
+    this.thermalOn = false;
     markWord(this.ask, true);
     target.dead = 1;
     target.fall = 0;
@@ -3310,6 +3702,18 @@
 
     this.marks.push({ x: x, y: y, t: 0, good: true });
     this.floats.push({ x: x, y: y - 12, t: 0, text: '+150' });
+
+    if (this.skin === 'gun_frost') {
+      for (var si = 0; si < 14; si++) {
+        var sa = Math.random() * Math.PI * 2, sp = 70 + Math.random() * 150;
+        this.shards.push({
+          x: x, y: y,
+          vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp - 60,
+          rot: Math.random() * 6, vt: (Math.random() - 0.5) * 12,
+          t: 0
+        });
+      }
+    }
 
     var self = this;
     if (this.elite && this.hp > 1) {
@@ -3338,7 +3742,7 @@
     this.shake = Math.max(this.shake, 4);
     S.sfx.error();
     this.loseArmor();
-    this.timeLeft = 7;
+    this.timeLeft = 7 + this.timeBonus;
     var self = this;
     setTimeout(function () {
       if (self.dead || !self.waveActive) return;
@@ -3350,7 +3754,7 @@
   Gunfight.prototype.loseArmor = function () {
     this.armor--;
     if (this.armor <= 0) {
-      this.armor = 3;
+      this.armor = this.maxArmor;
       toast('紧急补给护甲，接着打！');
       S.sfx.upgrade();
     }
@@ -3400,7 +3804,7 @@
     if (this.waveActive && this.reloadT < 0) {
       this.timeLeft -= dt;
       if (this.timeLeft <= 0) {
-        this.timeLeft = 7;
+        this.timeLeft = 7 + this.timeBonus;
         this.wrongFlash = 0.45;
         this.loseArmor();
         toast('没打中，护甲 -1');
@@ -3416,7 +3820,7 @@
       }
     }
 
-    [this.tracers, this.shells, this.marks, this.floats].forEach(function (arr) {
+    [this.tracers, this.shells, this.marks, this.floats, this.shards].forEach(function (arr) {
       for (var k = arr.length - 1; k >= 0; k--) {
         var o = arr[k];
         o.t += dt;
@@ -3597,6 +4001,24 @@
     c.lineWidth = 6;
     c.beginPath(); c.arc(x, y, r * 1.1, 0, Math.PI * 2); c.stroke();
 
+    // 战术透视卡：正确目标外面套一圈金色雷达锁定框
+    if (this.thermalOn && this.ask && t.word.id === this.ask.id && !t.dead) {
+      var tt = performance.now() / 1000;
+      c.save();
+      c.globalAlpha = 0.7 + 0.3 * Math.abs(Math.sin(tt * 5.4));
+      c.strokeStyle = 'rgba(255,214,120,0.95)';
+      c.lineWidth = 3;
+      c.shadowColor = 'rgba(255,196,90,0.95)';
+      c.shadowBlur = 16;
+      c.beginPath(); c.arc(x, y, r * 1.42, 0, Math.PI * 2); c.stroke();
+      c.lineWidth = 5;
+      for (var q = 0; q < 4; q++) {
+        var qa = q * Math.PI / 2 + Math.PI / 4;
+        c.beginPath(); c.arc(x, y, r * 1.55, qa - 0.2, qa + 0.2); c.stroke();
+      }
+      c.restore();
+    }
+
     // 精英护盾：两段弧
     if (this.elite && this.hp > 1) {
       c.strokeStyle = 'rgba(96,190,255,0.85)';
@@ -3617,7 +4039,7 @@
       if (k <= 0) continue;
       c.save();
       c.globalAlpha = Math.max(0, k);
-      c.strokeStyle = 'rgba(255,206,120,0.95)';
+      c.strokeStyle = o.col || 'rgba(255,206,120,0.95)';
       c.lineWidth = 3;
       c.shadowColor = 'rgba(255,180,80,0.9)';
       c.shadowBlur = 12;
@@ -3656,6 +4078,27 @@
       c.restore();
     }
 
+    for (i = 0; i < this.shards.length; i++) {
+      o = this.shards[i];
+      var sk = 1 - o.t / 0.7;
+      if (sk <= 0) continue;
+      c.save();
+      c.globalAlpha = Math.max(0, sk);
+      c.translate(o.x, o.y);
+      c.rotate(o.rot);
+      c.fillStyle = 'rgba(186,240,255,0.92)';
+      c.shadowColor = 'rgba(120,220,255,0.9)';
+      c.shadowBlur = 8;
+      c.beginPath();
+      c.moveTo(0, -6);
+      c.lineTo(4, 2);
+      c.lineTo(0, 7);
+      c.lineTo(-4, 2);
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+
     for (i = 0; i < this.floats.length; i++) {
       o = this.floats[i];
       var q = o.t / 0.9;
@@ -3672,7 +4115,28 @@
     }
   };
 
+  /* 枪械涂装：影响枪身、枪口焰与曳光弹颜色 */
+  var GUN_PALETTES = {
+    gun_gold: {
+      hi: 'rgba(255,214,120,0.98)', mid: 'rgba(150,102,32,0.98)', lo: 'rgba(58,38,12,0.99)',
+      edge: 'rgba(255,226,150,0.5)', flash: [255, 198, 90], tracer: 'rgba(255,206,110,0.95)'
+    },
+    gun_frost: {
+      hi: 'rgba(196,242,255,0.98)', mid: 'rgba(44,94,128,0.98)', lo: 'rgba(10,32,48,0.99)',
+      edge: 'rgba(150,232,255,0.55)', flash: [140, 224, 255], tracer: 'rgba(120,220,255,0.95)'
+    },
+    '': {
+      hi: 'rgba(70,84,96,0.98)', mid: 'rgba(26,34,42,0.98)', lo: 'rgba(10,15,20,0.98)',
+      edge: 'rgba(190,220,240,0.3)', flash: [255, 180, 70], tracer: 'rgba(255,206,120,0.95)'
+    }
+  };
+
+  Gunfight.prototype.palette = function () {
+    return GUN_PALETTES[this.skin] || GUN_PALETTES[''];
+  };
+
   Gunfight.prototype.drawGun = function (c, W, H) {
+    var pal = this.palette();
     var L = Math.min(W, H) * 0.72;            // 枪身长度跟着短边走，横竖屏都不会顶出画面
     var rec = this.recoil;
     var tilt = 0.52 + (0.5 - this.gunX) * 0.16 + rec * 0.03;
@@ -3683,9 +4147,9 @@
 
     // 枪管
     var bar = c.createLinearGradient(0, -8, 0, 8);
-    bar.addColorStop(0, 'rgba(70,84,96,0.98)');
-    bar.addColorStop(0.5, 'rgba(26,34,42,0.98)');
-    bar.addColorStop(1, 'rgba(10,15,20,0.98)');
+    bar.addColorStop(0, pal.hi);
+    bar.addColorStop(0.5, pal.mid);
+    bar.addColorStop(1, pal.lo);
     c.fillStyle = bar;
     c.fillRect(-L, -6, L * 0.58, 12);
 
@@ -3735,7 +4199,7 @@
     c.fillRect(-L * 0.02, -12, L * 0.14, 30);
 
     // 顶边高光：一条细亮线沿着枪管走
-    c.strokeStyle = 'rgba(190,220,240,0.3)';
+    c.strokeStyle = pal.edge;
     c.lineWidth = 1.6;
     c.beginPath();
     c.moveTo(-L - 6, -6);
@@ -3750,9 +4214,9 @@
       c.rotate(-tilt);                       // 星芒保持正向
       c.globalAlpha = Math.max(0, f);
       var gg = c.createRadialGradient(0, 0, 0, 0, 0, 52 * f + 10);
-      gg.addColorStop(0, 'rgba(255,248,210,0.98)');
-      gg.addColorStop(0.32, 'rgba(255,170,60,0.9)');
-      gg.addColorStop(1, 'rgba(255,120,20,0)');
+      gg.addColorStop(0, 'rgba(255,255,255,0.98)');
+      gg.addColorStop(0.32, 'rgba(' + pal.flash.join(',') + ',0.92)');
+      gg.addColorStop(1, 'rgba(' + pal.flash.join(',') + ',0)');
       c.fillStyle = gg;
       c.beginPath(); c.arc(0, 0, 52 * f + 10, 0, Math.PI * 2); c.fill();
 
@@ -3791,6 +4255,10 @@
     if (cb) cb.textContent = Math.max(1, this.combo);
     var ar = $('gf-armor');
     if (ar) {
+      if (ar.children.length !== this.maxArmor) {
+        ar.innerHTML = '';
+        for (var n = 0; n < this.maxArmor; n++) ar.appendChild(document.createElement('i'));
+      }
       var dots = ar.getElementsByTagName('i');
       for (var i = 0; i < dots.length; i++) {
         dots[i].className = i < this.armor ? '' : 'off';
@@ -5000,6 +5468,8 @@
     S.setEnergy(false);
 
     var total = state.runCoins + (lv.reward ? lv.reward.clear : 0);
+    var doubled = !!state.flareUsed;
+    if (doubled) total *= 2;
     state.coins += total;
     state.runCoins = 0;
 
@@ -5008,7 +5478,12 @@
     persist();
     setHud('撤离成功');
 
-    $('evac-title').textContent = '撤离成功 · ' + lv.name;
+    $('evac-title').textContent = '撤离成功 · ' + lv.name + (doubled ? ' · 空投 ×2' : '');
+    var ec = $('evac-coins');
+    if (ec) {
+      ec.classList.remove('doubled');
+      if (doubled) { void ec.offsetWidth; ec.classList.add('doubled'); }
+    }
     $('evac-coins').textContent = total;
     $('evac-total').textContent = state.coins;
     $('evac-equip').textContent = 'Lv.' + state.equip;
@@ -5042,6 +5517,7 @@
     state.stage = 0;
     state.runCoins = 0;
     state.learned = [];
+    state.flareUsed = false;   // 真正扣信号枪放到「出发突围」那一刻（装弹页才勾选）
     S.preload(state.level.words);
     // 预生成单词贴图，避免跑酷第一波箱子图案还没解码出来
     state.level.words.forEach(function (w) { wordTile(w); });
@@ -5075,6 +5551,8 @@
 
   function init() {
     loadSave();
+    loadArmory();
+    updateShopDot();
     setupOrientation();
     bindParkourInput();
     bindThumbPads();
@@ -5125,6 +5603,40 @@
         renderModeSeg();
         renderPick();
         toast(m === 'gun' ? '枪战模式：8 波掩体点射' : '跑酷突围：听音切道');
+      });
+    }
+
+    /* ---- 局内补给：透视卡 / 双倍空投 ---- */
+    var ptBtn = $('pk-thermal');
+    if (ptBtn) ptBtn.addEventListener('click', function () { S.sfx.click(); useThermal(); });
+    var gtBtn = $('gf-thermal');
+    if (gtBtn) gtBtn.addEventListener('click', function () { S.sfx.click(); useThermal(); });
+    var flareChip = $('flare-chip');
+    if (flareChip) flareChip.addEventListener('click', function () {
+      if ((armory.consumables.flare || 0) <= 0) return;
+      state.flareOn = !state.flareOn;
+      S.sfx.tick();
+      updateFlareChip();
+    });
+
+    /* ---- 军火库 ---- */
+    $('btn-shop').addEventListener('click', function () {
+      S.sfx.click();
+      renderArmoryScreen();
+    });
+    $('shop-back').addEventListener('click', function () {
+      S.sfx.click();
+      renderLobby();
+    });
+    var shopTabs = $('shop-tabs');
+    if (shopTabs) {
+      shopTabs.addEventListener('click', function (e) {
+        var b = e.target;
+        while (b && b !== shopTabs && !(b.getAttribute && b.getAttribute('data-cat'))) b = b.parentNode;
+        if (!b || b === shopTabs) return;
+        shopCat = b.getAttribute('data-cat');
+        S.sfx.tick();
+        renderShop();
       });
     }
 

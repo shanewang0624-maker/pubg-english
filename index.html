@@ -2219,6 +2219,220 @@
   body.fs .pkh-pill,
   body.fs .gf-pill { background: rgba(10,16,24,0.38); }
 
+  /* ---------------------------------------------------------- 局内补给道具 */
+  .thermal-btn {
+    display: none;
+    position: absolute;
+    z-index: 16;
+    top: calc(54px + env(safe-area-inset-top, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255,214,120,0.55);
+    background: rgba(10,16,24,0.52);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #ffd479;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.4), 0 0 18px rgba(245,185,66,0.18);
+    cursor: pointer;
+  }
+  .thermal-btn.show { display: flex; }
+  .thermal-btn:active { transform: scale(0.92); }
+  .thermal-btn svg { width: 21px; height: 21px; }
+  .thermal-btn.used { opacity: 0.42; }
+
+  .flare-chip {
+    display: none;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 7px;
+    margin: 0 auto 8px;
+    padding: 7px 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(12,20,28,0.6);
+    color: rgba(200,216,228,0.78);
+    font-size: 11.5px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .flare-chip.show { display: inline-flex; }
+  .flare-chip svg { width: 15px; height: 15px; stroke: rgba(253,186,116,0.9); flex: 0 0 auto; }
+  .flare-chip i { font-style: normal; color: #ffd479; font-size: 10.5px; }
+  .flare-chip.on {
+    border-color: rgba(255,214,120,0.7);
+    background: linear-gradient(180deg, rgba(245,185,66,0.22), rgba(245,185,66,0.10));
+    color: #ffe6b0;
+    box-shadow: 0 0 18px rgba(245,185,66,0.25);
+  }
+  body.is-landscape .flare-chip { margin: 4px auto 6px; padding: 6px 12px; font-size: 11px; }
+  body.is-landscape #btn-loadout-go { margin-top: 4px; }
+
+  /* ---------------------------------------------------------- 军火库 */
+  .shop-pill { position: relative; }
+  .shop-dot {
+    position: absolute;
+    top: 5px;
+    right: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #ffd479;
+    box-shadow: 0 0 8px rgba(255,200,90,0.95);
+    opacity: 0;
+    transform: scale(0.4);
+    transition: opacity .25s, transform .25s;
+  }
+  .shop-dot.on { opacity: 1; transform: none; }
+
+  /* 空投翻倍：结算金币数字弹一下 */
+  #evac-coins.doubled { animation: coinDoubled .95s cubic-bezier(.3,1.4,.5,1); }
+  @keyframes coinDoubled {
+    0%   { transform: scale(1); }
+    32%  { transform: scale(1.32); text-shadow: 0 0 26px rgba(255,204,90,0.95); }
+    100% { transform: scale(1); }
+  }
+
+  .shop-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 8px;
+  }
+  .shop-coins {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 800;
+    color: #ffd479;
+    background: rgba(245,185,66,0.12);
+    border: 1px solid rgba(245,185,66,0.35);
+    border-radius: 999px;
+    padding: 5px 10px;
+  }
+
+  .shop-tabs {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 7px;
+    padding-bottom: 10px;
+  }
+  .shop-tab {
+    flex: 1 1 0;
+    padding: 8px 6px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.10);
+    background: rgba(255,255,255,0.04);
+    color: rgba(200,216,228,0.72);
+    font-size: 11.5px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: color .2s, border-color .2s, background .2s;
+  }
+  .shop-tab.on {
+    color: #221403;
+    border-color: rgba(255,214,120,0.75);
+    background: linear-gradient(180deg, #ffeab0, #e6a52a 58%, #c98a1e);
+  }
+
+  #shop-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    align-content: start;
+    padding-bottom: 10px;
+  }
+
+  .shop-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 10px 10px 9px;
+    border-radius: 14px;
+    border: 1px solid rgba(255,255,255,0.10);
+    background: linear-gradient(160deg, rgba(20,32,43,0.82), rgba(10,17,24,0.86));
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    transition: border-color .2s, transform .12s;
+  }
+  .shop-card:active { transform: scale(0.985); }
+  .shop-card.equipped { border-color: rgba(255,214,120,0.55); box-shadow: inset 0 0 22px rgba(245,185,66,0.10); }
+  .shop-card.poor { opacity: 0.62; }
+  .shop-card.supply { background: linear-gradient(160deg, rgba(20,32,43,0.8), rgba(14,20,27,0.9)); }
+
+  .shop-card.flash { animation: shopFlash .7s ease-out; }
+  @keyframes shopFlash {
+    0%   { box-shadow: 0 0 0 0 rgba(255,214,120,0.55); }
+    45%  { box-shadow: 0 0 26px 6px rgba(255,214,120,0.45), inset 0 0 30px rgba(255,214,120,0.18); }
+    100% { box-shadow: 0 0 0 0 rgba(255,214,120,0); }
+  }
+
+  .sc-head { display: flex; align-items: center; gap: 8px; }
+  .sc-ico {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.10);
+    flex: 0 0 auto;
+  }
+  .sc-ico svg { width: 18px; height: 18px; stroke: #ffd479; }
+  .sc-ico.magnet svg { stroke: #7dd3fc; }
+  .sc-ico.headset svg { stroke: #a7f3d0; }
+  .sc-ico.rifle svg { stroke: #fca5a5; }
+  .sc-ico.trail svg { stroke: #c4b5fd; }
+  .sc-ico.flare svg { stroke: #fdba74; }
+  .sc-ico.thermal svg { stroke: #86efac; }
+
+  .sc-name { font-size: 13px; font-weight: 900; line-height: 1.2; }
+  .sc-desc {
+    margin: 0;
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: rgba(190,210,224,0.72);
+    flex: 1 1 auto;
+  }
+  .sc-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .sc-price { font-size: 11px; font-weight: 800; color: #ffd479; }
+  .sc-btn {
+    font-size: 10.5px;
+    font-weight: 900;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(255,255,255,0.06);
+    color: #dbeafe;
+    white-space: nowrap;
+  }
+  .sc-btn.buy { background: linear-gradient(180deg, #ffeab0, #e6a52a 58%, #c98a1e); color: #221403; border-color: rgba(255,226,158,0.8); }
+  .sc-btn.on { background: rgba(52,211,153,0.18); border-color: rgba(52,211,153,0.55); color: #a7f3d0; }
+  .sc-btn.poor { color: rgba(255,255,255,0.45); border-color: rgba(255,255,255,0.10); }
+  .sc-btn.wear { color: #ffd479; border-color: rgba(255,214,120,0.4); }
+
+  /* 横屏：3~4 列一屏浏览 */
+  body.is-landscape #shop-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  body.is-landscape .shop-tabs { padding-bottom: 8px; }
+  body.is-landscape .shop-tab { padding: 6px 4px; font-size: 11px; }
+  body.is-landscape .shop-head { padding-bottom: 6px; }
+
   /* ---------------------------------------------------------- 玩法切换器 */
   .mode-seg {
     position: relative;
@@ -2494,10 +2708,17 @@
   }
   body.is-landscape .lobby-kicker { grid-area: 1 / 1; font-size: 9px; letter-spacing: 2px; }
   body.is-landscape .lobby-title { grid-area: 1 / 2; font-size: 19px; margin: 0; align-self: center; }
-  body.is-landscape .vault-pill { grid-area: 2 / 1; margin: 0; padding: 5px 10px; font-size: 11px; }
-  body.is-landscape .cloud-pill { grid-area: 2 / 2; margin: 0; padding: 5px 10px; font-size: 11px; justify-self: start; }
+  body.is-landscape .vault-pill,
+  body.is-landscape .shop-pill,
+  body.is-landscape .cloud-pill { margin: 0; padding: 4px 8px; font-size: 10px; white-space: nowrap; }
+  body.is-landscape .vault-pill { grid-area: 2 / 1; }
+  body.is-landscape .shop-pill { grid-area: 2 / 2; }
+  body.is-landscape .cloud-pill { grid-area: 2 / 3; justify-self: start; }
+  body.is-landscape .vault-pill .vp-label,
+  body.is-landscape .cloud-pill span { white-space: nowrap; }
+  body.is-landscape .lobby-head { grid-template-columns: repeat(3, auto) 1fr; }
   body.is-landscape .mode-seg {
-    grid-area: 3 / 1 / 4 / 3;
+    grid-area: 3 / 1 / 4 / 5;
     margin: 2px 0 0;
     width: 100%;
     max-width: 260px;
@@ -2764,7 +2985,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v70</span>
+      <span class="splash-ver" id="splash-ver">v71</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -2787,6 +3008,15 @@
           </svg>
           <span class="vp-label">战利品词库</span>
           <b id="vault-count">0/12</b>
+        </button>
+        <button id="btn-shop" class="vault-pill shop-pill">
+          <svg class="vp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l7 3v6.2c0 4.3-3 7.6-7 8.8-4-1.2-7-4.5-7-8.8V6z"/>
+            <path d="M9.4 11.6l1.9 1.9 3.3-3.7"/>
+          </svg>
+          <span class="vp-label">军火库</span>
+          <i id="shop-dot" class="shop-dot" aria-hidden="true"></i>
         </button>
         <button id="btn-cloud" class="cloud-pill" data-state="boot">
           <svg class="cp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -2832,6 +3062,21 @@
       <div id="vault-list"></div>
     </section>
 
+    <!-- 军火库：金币消费 -->
+    <section class="screen" id="screen-shop">
+      <div class="shop-head">
+        <button id="shop-back" class="vault-back">←</button>
+        <div class="vault-title">军火库</div>
+        <div class="shop-coins">🪙 <b id="shop-coins">0</b></div>
+      </div>
+      <div class="shop-tabs" id="shop-tabs">
+        <button class="shop-tab on" data-cat="gear">战术装备</button>
+        <button class="shop-tab" data-cat="style">枪械与光轨</button>
+        <button class="shop-tab" data-cat="supply">局内补给</button>
+      </div>
+      <div id="shop-grid"></div>
+    </section>
+
     <!-- 战利品详情 -->
     <div id="cloud-modal" class="cloud-modal">
       <div class="cm-card">
@@ -2862,6 +3107,14 @@
       <div class="sec-title" id="loadout-title">战前装弹</div>
       <div class="sec-sub" id="loadout-sub">点开每张卡听真人发音</div>
       <div id="loadout-cards"></div>
+      <button id="flare-chip" class="flare-chip">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2.5l3.2 6.4L12 21l-3.2-12.1z"/><path d="M6 8.9l3.4 1.6M18 8.9l-3.4 1.6"/>
+        </svg>
+        <span id="flare-chip-text">双倍空投 · 本局撤离金币翻倍</span>
+        <i id="flare-count">持有 ×1</i>
+      </button>
       <button class="btn" id="btn-loadout-go" disabled>装弹完毕，出发</button>
     </section>
 
@@ -2886,6 +3139,13 @@
         <div id="pk-bullet">⚡ 子弹时间</div>
         <div id="pk-arrow">⬆️</div>
         <button id="pk-replay">🔊 再听</button>
+        <button id="pk-thermal" class="thermal-btn" aria-label="战术透视卡">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+            <circle cx="12" cy="12" r="2.2"/>
+          </svg>
+        </button>
 
         <!-- 横屏双手拇指区：左切道 / 右跳跃 + 再听（竖屏隐藏，手势照旧） -->
         <div class="thumb-pad thumb-left" id="thumb-left">
@@ -2924,6 +3184,14 @@
         </div>
 
         <div id="gf-hint" class="gf-hint">听发音，点中举着那个词的敌人</div>
+
+        <button id="gf-thermal" class="thermal-btn" aria-label="战术透视卡">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+            <circle cx="12" cy="12" r="2.2"/>
+          </svg>
+        </button>
 
         <div class="gf-bottom">
           <button id="gf-replay" class="gf-round" aria-label="再听目标词">🔊</button>
@@ -3018,10 +3286,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="js/levels.js?v=70"></script>
-<script src="js/audio.js?v=70"></script>
-<script src="js/engine.js?v=70"></script>
-<script src="js/cloud.js?v=70"></script>
+<script src="js/levels.js?v=71"></script>
+<script src="js/audio.js?v=71"></script>
+<script src="js/engine.js?v=71"></script>
+<script src="js/cloud.js?v=71"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();
