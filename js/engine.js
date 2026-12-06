@@ -2961,7 +2961,8 @@
     this.cx = this.W / 2;
     this.cy = this.H / 2;
     // 横屏按「短边 84%」定直径（镜片不会被上下裁掉），竖屏保持原来的比例
-    this.radius = isLandscape()
+    this.landscape = isLandscape();
+    this.radius = this.landscape
       ? Math.min(this.W, this.H) * 0.42
       : Math.min(this.W * 0.45, this.H * 0.40);
     if (!this.aim.x) {
@@ -3056,7 +3057,9 @@
 
     // 机器人只占镜片中间一段，别贴到圆边上被镜筒裁掉
     var W = this.W;
-    var span = W * 0.40;
+    /* 竖屏镜片几乎占满屏宽，靶标按屏宽排没问题；横屏镜片只有短边的 84%，
+       按屏宽排会把左右两块靶标甩到镜框外，只剩半个 —— 这里收进镜片内。 */
+    var span = this.landscape ? Math.min(W * 0.40, this.radius * 1.18) : W * 0.40;
     var startX = this.cx - span / 2;
     this.bots = pool.map(function (w, i) {
       var n = pool.length;
@@ -3064,8 +3067,8 @@
       return {
         word: w,
         x: startX + span * fx + (Math.random() - 0.5) * W * 0.02,
-        y: this.cy + this.H * 0.055 + (Math.random() - 0.5) * this.H * 0.04,
-        r: Math.min(this.W, this.H) * 0.098,
+        y: this.cy + this.H * (this.landscape ? 0.03 : 0.055) + (Math.random() - 0.5) * this.H * 0.04,
+        r: Math.min(this.W, this.H) * (this.landscape ? 0.072 : 0.098),
         alive: true,
         gold: isGold && w.id === this.roundWords[this.idx].id,
         hit: 0, miss: 0, born: 0
@@ -3075,12 +3078,14 @@
     if (this.cfg.boss) {
       // 极坐标布局：距镜心不超过半径的 52%，保证整块靶标都落在镜片内不被边缘切掉
       var angs = [-2.15, 0.42, 1.62];
-      var dist = this.radius * 0.52;
+      // 横屏镜片小、但靶标要留出下方单词牌的空间，所以半径和靶标尺寸都收一档
+      var landBoss = this.landscape;
+      var dist = this.radius * (landBoss ? 0.42 : 0.52);
       for (var bi = 0; bi < this.bots.length; bi++) {
         var a2 = angs[bi % angs.length];
         this.bots[bi].x = this.cx + Math.cos(a2) * dist;
         this.bots[bi].y = this.cy + Math.sin(a2) * dist;
-        this.bots[bi].r = Math.min(this.W, this.H) * 0.062;
+        this.bots[bi].r = Math.min(this.W, this.H) * (landBoss ? 0.048 : 0.062);
         this.bots[bi].weak = bi % 3;
       }
     }
@@ -3090,12 +3095,56 @@
   };
 
   /* 第 6 关 BOSS 立绘 + 三处弱点护盾 */
+  /* 机甲素材是不带透明通道的 RGB（512x512，自带暗色背板），直接贴上去
+     会看到一块矩形边缘——横屏镜片小的时候尤其像“溢出画框”。
+     这里在离屏画布上给四条边做透明羽化，边缘自然渐隐，人形本身不动。
+     只在第一次用到时算一次，之后走缓存。 */
+  var _bossSprite = null, _bossSpriteSrc = '';
+
+  function bossSprite() {
+    var im = img('prop_boss_mech');
+    if (!im || !im.complete || !im.naturalWidth) return null;
+    if (_bossSprite && _bossSpriteSrc === im.src) return _bossSprite;
+
+    var w = im.naturalWidth, h = im.naturalHeight;
+    var cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    var g = cv.getContext('2d');
+    g.drawImage(im, 0, 0);
+
+    function fade(x0, y0, x1, y1, from, to) {
+      var grd = g.createLinearGradient(x0 * w, y0 * h, x1 * w, y1 * h);
+      grd.addColorStop(0, 'rgba(0,0,0,' + from + ')');
+      grd.addColorStop(1, 'rgba(0,0,0,' + to + ')');
+      g.globalCompositeOperation = 'destination-in';
+      g.fillStyle = grd;
+      g.fillRect(0, 0, w, h);
+    }
+    fade(0, 0, 0.06, 0, 0, 1);      // 左边 6%
+    fade(1, 0, 0.94, 0, 0, 1);      // 右边 6%
+    fade(0, 0, 0, 0.08, 0, 1);      // 顶边 8%
+    fade(0, 1, 0, 0.96, 0, 1);      // 底边 4%
+
+    _bossSprite = cv;
+    _bossSpriteSrc = im.src;
+    return cv;
+  }
+
   ScopeStage.prototype.drawBossMech = function (c) {
     var mech = img('prop_boss_mech');
-    var mh = this.H * 0.60;
+    /* 横屏镜片是按短边算的，直接用 H*0.6 会让机甲比镜片还大、整块矩形透出镜框外。
+       横屏改成按半径定尺寸（约 1.5 倍直径的 0.78），保证整个人形落在镜片内。 */
+    var mh = this.landscape ? this.radius * 1.52 : this.H * 0.60;
     var mw = mech && mech.naturalWidth ? mh * (mech.naturalWidth / mech.naturalHeight) : mh * 0.92;
 
-    if (mech && mech.complete) {
+    var sprite = bossSprite();
+    if (sprite) {
+      c.save();
+      c.globalAlpha = 0.95;
+      c.drawImage(sprite, this.cx - mw / 2, this.cy - mh * 0.44, mw, mh);
+      c.restore();
+    } else if (mech && mech.complete) {
       c.save();
       c.globalAlpha = 0.95;
       c.drawImage(mech, this.cx - mw / 2, this.cy - mh * 0.44, mw, mh);
@@ -3334,11 +3383,23 @@
     c.fillStyle = vg;
     c.fillRect(0, 0, W, H);
 
+    /* 目标层统一裁进镜片：横屏下镜片相对更小，不裁会有暗色矩形透到框外，
+       看着就是“溢出框”。竖屏保持原样（镜片大，本来就基本包住）。 */
+    var clipTargets = this.landscape;
+    if (clipTargets) {
+      c.save();
+      c.beginPath();
+      c.arc(this.cx, this.cy, this.radius * 0.985, 0, Math.PI * 2);
+      c.clip();
+    }
+
     if (this.cfg.boss) this.drawBossMech(c);
 
     // 机器人 + 举牌，按 y 排序（远的先画）
     var arr = this.bots.slice().sort(function (a, b) { return a.y - b.y; });
     for (var i = 0; i < arr.length; i++) this.drawBot(c, arr[i]);
+
+    if (clipTargets) c.restore();
 
     if (this.cfg.night) this.drawNightVision(c, W, H);
   };
