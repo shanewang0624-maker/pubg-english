@@ -34,7 +34,7 @@ window.Sound = (function () {
   var step = 0;
   var nextNoteTime = 0;
   var bpm = 126;   // 大厅/跑酷行军节奏；决赛圈升到 138
-  var MUSIC_VOL = 0.42, MUSIC_DUCK = 0.07;   // BGM 提到 42%：25% 在手机外放上太轻，实测峰值仅满幅 14%
+  var MUSIC_VOL = 0.42, MUSIC_DUCK = 0.03;   // 报词时压到 3%：单词要绝对听得清，节拍只留一点底
   var running = false;
 
   var unlocked = false;
@@ -660,7 +660,7 @@ window.Sound = (function () {
       fadeTo(curEl, MUSIC_DUCK, 120);
       if (duckTimer) clearTimeout(duckTimer);
       duckTimer = setTimeout(function () {
-        if (musicOn && curEl) fadeTo(curEl, learnHold ? LEARN_BGM : bgmVolume(), 280);
+        if (musicOn && curEl) fadeTo(curEl, learnHold ? LEARN_BGM : bgmVolume(), 420);
       }, hold);
       return;
     }
@@ -676,7 +676,7 @@ window.Sound = (function () {
       var t2 = ctx.currentTime;
       musicGain.gain.cancelScheduledValues(t2);
       musicGain.gain.setValueAtTime(musicGain.gain.value, t2);
-      musicGain.gain.linearRampToValueAtTime(learnHold ? LEARN_BGM : MUSIC_VOL, t2 + 0.28);
+      musicGain.gain.linearRampToValueAtTime(learnHold ? LEARN_BGM : MUSIC_VOL, t2 + 0.42);
     }, hold);
   }
 
@@ -685,7 +685,7 @@ window.Sound = (function () {
      有就用，没有再走在线/合成音。结果缓存在 localCache，避免反复 404。 */
   var localCache = {};
 
-  function playLocal(word, rate, onFail) {
+  function playLocal(word, rate, onFail, onPlay) {
     var cached = localCache[word];
     if (cached === false) { onFail(); return; }
 
@@ -695,6 +695,7 @@ window.Sound = (function () {
         cached.playbackRate = rate;
         var pr = cached.play();
         if (pr && pr.catch) pr.catch(onFail);
+        if (onPlay) onPlay(cached);
       } catch (e) { onFail(); }
       return;
     }
@@ -714,6 +715,7 @@ window.Sound = (function () {
           a.playbackRate = rate;
           var p = a.play();
           if (p && p.catch) p.catch(onFail);
+          if (onPlay) onPlay(a);
         } catch (e) { onFail(); }
       };
 
@@ -740,7 +742,16 @@ window.Sound = (function () {
     var audioRate = mode === 'slow' ? 0.72 : 1.0;
 
     lastWord = key;
-    duckMusic(520 + key.length * 115);
+
+    /* 压多久不能按字母数估：本地发音包是 1.5~1.8 秒（末尾带自然收音），
+       估短了 BGM 会在单词念到一半时爬回来 —— 那正是「听不清」的主因。
+       这里等拿到元素后用它的真实时长来定时，拿不到再退回保守值。 */
+    function holdDuckFor(el, rate) {
+      var d = 0;
+      if (el && isFinite(el.duration) && el.duration > 0) d = el.duration / (rate || 1);
+      duckMusic(d > 0 ? d * 1000 + 300 : 1700);
+    }
+    duckMusic((580 + key.length * 120) * (mode === 'slow' ? 1.6 : 1));
 
     // 防重叠：先掐掉上一条
     stopVoices();
@@ -762,9 +773,12 @@ window.Sound = (function () {
         a.playbackRate = audioRate;
         var p = a.play();
         if (p && p.catch) p.catch(function () { ttsSpeak(key, ttsRate); });
+        holdDuckFor(a, audioRate);
       } catch (e) {
         ttsSpeak(key, ttsRate);
       }
+    }, function (el) {
+      holdDuckFor(el, audioRate);          // 本地发音包：按真实时长压
     });
   }
 
