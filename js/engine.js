@@ -3639,7 +3639,6 @@
   var gf = null;
 
   var GF_WAVES = 8;
-  var GF_LANES = [0.22, 0.5, 0.78];
 
   function startGunfight() {
     var lv = state.level;
@@ -3690,6 +3689,17 @@
     this.wrongs = 0;                                 // 本局失误次数
     this.askAt = 0;                                  // 本波报词时刻
     this.lastAsk = null;
+
+    /* FPS 氛围：追踪准星、罗盘航向、闪光与受击强度 */
+    this.aim = { x: 0, y: 0 };
+    this.aimT = { x: 0, y: 0 };
+    this.lockT = 0;
+    this.heading = 0;
+    this.screenFlash = 0;
+    this.bloodFlash = 0;
+    this.sparks = [];
+    this.smoke = [];
+    this.blasts = [];
 
     /* 军火库装备：护甲上限、超时宽限、枪械涂装、透视卡 */
     this.maxArmor = gearOn('gear_vest') ? 4 : 3;
@@ -3746,17 +3756,25 @@
     this.tR = Math.min(this.W * 0.123, this.H * 0.115);
     this._bg = null;
 
+    if (!this.aim.x) {
+      this.aim.x = this.W / 2;
+      this.aim.y = this.H * 0.46;
+      this.aimT.x = this.aim.x;
+      this.aimT.y = this.aim.y;
+    }
+
     // 转屏时把已经冒头的目标重新摆位，不然它们会停在旧坐标上跑出画面
     if (this.targets && this.targets.length) this.layoutTargets();
   };
 
   Gunfight.prototype.layoutTargets = function () {
-    var W = this.W, r = this.tR;
-    var restY = this.baseY - this.coverH - r * 0.55;
+    var W = this.W, H = this.H;
     for (var i = 0; i < this.targets.length; i++) {
-      this.targets[i].x = W * GF_LANES[i % GF_LANES.length];
-      this.targets[i].y = restY;
-      this.targets[i].r = r;
+      var slot = GF_SLOTS[i % GF_SLOTS.length];
+      this.targets[i].x = W * slot.x;
+      this.targets[i].y = H * slot.y;
+      this.targets[i].r = this.tR * slot.sc;
+      this.targets[i].sc = slot.sc;
     }
   };
 
@@ -3883,20 +3901,20 @@
     var others = this.pickDistractors(ask, 2);
     var words = shuffle([ask].concat(others));
 
-    var r = this.tR;
-    var restY = this.baseY - this.coverH - r * 0.55;
-
     this.targets = words.map(function (w, i) {
+      var slot = GF_SLOTS[i % GF_SLOTS.length];
       return {
         word: w,
-        x: self.W * GF_LANES[i % GF_LANES.length],
-        y: restY,
-        r: r,
+        x: self.W * slot.x,
+        y: self.H * slot.y,
+        r: self.tR * slot.sc,
+        sc: slot.sc,
+        phase: Math.random() * Math.PI * 2,
+        spinDir: Math.random() < 0.5 ? -1 : 1,
         rise: 0,
         dead: 0,
         fall: 0,
-        miss: 0,
-        born: 0
+        miss: 0
       };
     });
 
@@ -3954,8 +3972,10 @@
 
     this.recoil = 1;
     this.flash = 1;
+    this.screenFlash = 1;
+    this.lockT = 0.34;
     this.gunX = clamp(x / this.W, 0.1, 0.95);
-    this.shake = Math.max(this.shake, 3.2);
+    this.shake = Math.max(this.shake, 4.2);
     S.sfx.laser();
 
     var best = null, bestD = Infinity;
@@ -3963,22 +3983,28 @@
       var t = this.targets[i];
       if (t.dead || t.rise < 0.55) continue;
       var d = Math.hypot(t.x - x, t.y - y);
-      if (d < t.r * 1.35 && d < bestD) { bestD = d; best = t; }
+      if (d < t.r * 1.45 && d < bestD) { bestD = d; best = t; }
     }
 
-    var mx = this.W * 0.86, my = this.H * 0.86;
+    // 准星 70ms 滑到目标中心（没打中就跟到点击点）
+    this.aimT.x = best ? best.x : x;
+    this.aimT.y = best ? best.y : y;
+
+    var mz = this.muzzlePos();
     this.tracers.push({
-      x1: mx, y1: my,
+      x1: mz.x, y1: mz.y,
       x2: best ? best.x : x,
       y2: best ? best.y : y,
       t: 0,
       col: this.palette().tracer
     });
-    // 弹壳：抛向右后方
+
+    // 抛壳：从抛壳窗向右上方飞出，受重力落出屏幕
     this.shells.push({
-      x: mx - 10, y: my - 18,
-      vx: -40 + Math.random() * 30, vy: -150 - Math.random() * 60,
-      rot: Math.random() * 6, vt: 8 + Math.random() * 6, t: 0
+      x: mz.x + 6, y: mz.y - 2,
+      vx: 90 + Math.random() * 70,
+      vy: -210 - Math.random() * 70,
+      rot: Math.random() * 6, vt: 12 + Math.random() * 8, t: 0, life: 1.1
     });
 
     if (best && best.word.id === this.ask.id) {
@@ -4000,13 +4026,36 @@
 
     this.combo++;
     this.coins += 150;
-    this.shake = Math.max(this.shake, 6);
-    this.freeze = Math.max(this.freeze, 0.04);
+    this.shake = Math.max(this.shake, 7.2);
+    this.freeze = Math.max(this.freeze, 0.045);
+    this.lockT = 0.34;
+    S.sfx.metal();
     S.sfx.gold();
     S.speak(this.ask.en, 1.0);
 
     this.marks.push({ x: x, y: y, t: 0, good: true });
     this.floats.push({ x: x, y: y - 12, t: 0, text: '+150' });
+    this.blasts.push({ x: x, y: y, t: 0, r: Math.max(26, (target.r || 40) * 1.1) });
+
+    // 击毁：金属火花 + 黑烟（无人机解体坠落由 fall 动画负责）
+    for (var sk2 = 0; sk2 < 20; sk2++) {
+      var sa2 = Math.random() * Math.PI * 2, sv2 = 60 + Math.random() * 190;
+      this.sparks.push({
+        x: x, y: y,
+        vx: Math.cos(sa2) * sv2, vy: Math.sin(sa2) * sv2 - 70,
+        t: 0, life: 0.36 + Math.random() * 0.34
+      });
+    }
+    for (var sm2 = 0; sm2 < 9; sm2++) {
+      this.smoke.push({
+        x: x + (Math.random() - 0.5) * 24,
+        y: y + (Math.random() - 0.5) * 20,
+        vx: (Math.random() - 0.5) * 26,
+        vy: -30 - Math.random() * 26,
+        r0: 5 + Math.random() * 6,
+        t: 0, life: 0.9 + Math.random() * 0.5
+      });
+    }
 
     if (this.skin === 'gun_frost') {
       for (var si = 0; si < 14; si++) {
@@ -4045,7 +4094,8 @@
     this.wrongs++;
     this.combo = 0;
     this.wrongFlash = 0.5;
-    this.shake = Math.max(this.shake, 4);
+    this.bloodFlash = 1;
+    this.shake = Math.max(this.shake, 9);
     S.sfx.error();
     this.loseArmor();
     this.timeLeft = 7 + this.timeBonus;
@@ -4085,15 +4135,32 @@
 
     for (var i = 0; i < this.targets.length; i++) {
       var t = this.targets[i];
-      if (t.rise < 1) t.rise = Math.min(1, t.rise + dt / 0.22);   // 220ms 缓出
-      if (t.dead) t.fall = Math.min(1, t.fall + dt / 0.42);
+      if (t.rise < 1) t.rise = Math.min(1, t.rise + dt / 0.26);   // 260ms 缓出
+      if (t.dead) t.fall = Math.min(1, t.fall + dt / 0.78);        // 冒烟解体坠落
       if (t.miss > 0) t.miss = Math.max(0, t.miss - dt * 1.6);
     }
 
-    this.shake = Math.max(0, this.shake - dt * 22);
-    this.flash = Math.max(0, this.flash - dt / 0.06);
+    // 准星：70ms 滑到目标，然后缓慢回中
+    var ak = Math.min(1, dt / 0.07);
+    this.aim.x += (this.aimT.x - this.aim.x) * ak;
+    this.aim.y += (this.aimT.y - this.aim.y) * ak;
+    if (this.lockT <= 0) {
+      this.aimT.x += (this.W / 2 - this.aimT.x) * Math.min(1, dt * 1.4);
+      this.aimT.y += (this.H * 0.46 - this.aimT.y) * Math.min(1, dt * 1.4);
+    }
+
+    // 罗盘航向：准星偏左/偏右，刻度条平滑跟移
+    var want = ((this.aim.x / this.W) - 0.5) * 64;
+    var diff = ((want - this.heading + 540) % 360) - 180;
+    this.heading = (this.heading + diff * Math.min(1, dt * 5) + 360) % 360;
+
+    this.shake = Math.max(0, this.shake - dt * 46);
+    this.flash = Math.max(0, this.flash - dt / 0.065);
     this.wrongFlash = Math.max(0, this.wrongFlash - dt / 0.55);
-    this.recoil = Math.max(0, this.recoil - dt / 0.12);
+    this.recoil = Math.max(0, this.recoil - dt / 0.16);
+    this.lockT = Math.max(0, this.lockT - dt);
+    this.screenFlash = Math.max(0, this.screenFlash - dt / 0.09);
+    this.bloodFlash = Math.max(0, this.bloodFlash - dt / 0.26);
 
     if (this.reloadT >= 0) {
       this.reloadT -= dt;
@@ -4112,6 +4179,8 @@
       if (this.timeLeft <= 0) {
         this.timeLeft = 7 + this.timeBonus;
         this.wrongFlash = 0.45;
+        this.bloodFlash = 1;
+        this.shake = Math.max(this.shake, 9);
         this.wrongs++;
         markWord(this.ask, false);
         this.loseArmor();
@@ -4136,29 +4205,75 @@
         if (o.t > (o.life || 1)) arr.splice(k, 1);
       }
     });
+
+    // 火花：重力 + 空气阻力
+    for (var sp = this.sparks.length - 1; sp >= 0; sp--) {
+      var p2 = this.sparks[sp];
+      p2.t += dt;
+      p2.vy += 760 * dt;
+      p2.vx *= 0.985;
+      p2.x += p2.vx * dt;
+      p2.y += p2.vy * dt;
+      if (p2.t > (p2.life || 0.5)) this.sparks.splice(sp, 1);
+    }
+
+    // 爆闪环
+    for (var bl = this.blasts.length - 1; bl >= 0; bl--) {
+      var b3 = this.blasts[bl];
+      b3.t += dt;
+      if (b3.t > 0.28) this.blasts.splice(bl, 1);
+    }
+
+    // 黑烟：向上飘、缓慢扩散，不受重力
+    for (var sm = this.smoke.length - 1; sm >= 0; sm--) {
+      var q2 = this.smoke[sm];
+      q2.t += dt;
+      q2.x += q2.vx * dt;
+      q2.y += q2.vy * dt;
+      q2.vx *= 0.99;
+      if (q2.t > (q2.life || 0.9)) this.smoke.splice(sm, 1);
+    }
   };
 
   /* ------------------------------------------------ 绘制 */
 
+  /* ------------------------------------------------ 绘制 */
+
+  /* 三点错落站位：左中景 / 中远景 / 右中近景，打破一字排开 */
+  var GF_SLOTS = [
+    { x: 0.215, y: 0.500, sc: 0.94 },
+    { x: 0.500, y: 0.400, sc: 0.86 },
+    { x: 0.795, y: 0.545, sc: 1.00 }
+  ];
+
   Gunfight.prototype.draw = function () {
     var c = this.ctx, W = this.W, H = this.H;
+    var now = performance.now() / 1000;
     c.clearRect(0, 0, W, H);
 
     var shx = 0, shy = 0;
     if (this.shake > 0) {
-      shx = (Math.random() - 0.5) * 10 * this.shake;
-      shy = (Math.random() - 0.5) * 7 * this.shake;
+      var sk = Math.min(1, this.shake / 7);
+      shx = (Math.random() - 0.5) * 16 * sk;
+      shy = (Math.random() - 0.5) * 10 * sk;
     }
     c.save();
     c.translate(shx, shy);
 
     this.drawBg(c, W, H);
-    this.drawCovers(c, W, H);
-    this.drawTargets(c);
+    this.drawGround(c, W, H);
+    this.drawTargets(c, now);
     this.drawFx(c);
-    this.drawGun(c, W, H);
+    this.drawCompass(c, W, now);
+    this.drawCrosshair(c, W, H, now);
+    this.drawGun(c, W, H, now);
 
     c.restore();
+
+    if (this.screenFlash > 0) {
+      c.fillStyle = 'rgba(255,246,220,' + (this.screenFlash * 0.07) + ')';
+      c.fillRect(0, 0, W, H);
+    }
     this.drawVignette(c, W, H);
   };
 
@@ -4173,149 +4288,282 @@
       c.fillStyle = '#0a1319';
       c.fillRect(0, 0, W, H);
     }
-    // 压暗：目标与枪口要跳出来
+    // 只压上方与四角：中景要留给无人机，别整块糊灰
     var g = c.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, 'rgba(4,10,14,0.55)');
-    g.addColorStop(0.42, 'rgba(4,10,14,0.22)');
-    g.addColorStop(1, 'rgba(4,10,14,0.72)');
+    g.addColorStop(0, 'rgba(4,10,14,0.62)');
+    g.addColorStop(0.34, 'rgba(4,10,14,0.16)');
+    g.addColorStop(0.62, 'rgba(4,10,14,0.10)');
+    g.addColorStop(1, 'rgba(4,10,14,0.56)');
     c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+
+    var v = c.createRadialGradient(W / 2, H * 0.46, Math.min(W, H) * 0.22, W / 2, H * 0.46, Math.max(W, H) * 0.78);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'rgba(2,6,10,0.62)');
+    c.fillStyle = v;
     c.fillRect(0, 0, W, H);
   };
 
-  Gunfight.prototype.drawCovers = function (c, W, H) {
-    var top = this.baseY - this.coverH;
-    var cw = Math.min(W * 0.245, H * 0.46);
+  /* 地面纵深：只用薄雾与铁轨反光，不再画任何梯形掩体 */
+  Gunfight.prototype.drawGround = function (c, W, H) {
+    var hy = H * 0.47;
+    var g = c.createLinearGradient(0, hy, 0, H);
+    g.addColorStop(0, 'rgba(10,18,26,0)');
+    g.addColorStop(0.45, 'rgba(6,12,18,0.22)');
+    g.addColorStop(1, 'rgba(3,7,11,0.62)');
+    c.fillStyle = g;
+    c.fillRect(0, hy, W, H - hy);
 
-    for (var i = 0; i < GF_LANES.length; i++) {
-      var cx = W * GF_LANES[i];
-
-      // 接地阴影
-      c.save();
-      c.translate(cx, this.baseY + 4);
-      c.scale(1, 0.22);
-      var sg = c.createRadialGradient(0, 0, 0, 0, 0, cw * 0.62);
-      sg.addColorStop(0, 'rgba(0,0,0,0.55)');
-      sg.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = sg;
+    // 湿地反光：两道很淡的纵向光带，暗示铁轨延伸
+    var lanes = [0.30, 0.70];
+    for (var i = 0; i < lanes.length; i++) {
+      var lx = W * lanes[i];
+      var lg = c.createLinearGradient(lx - W * 0.05, hy, lx + W * 0.05, H);
+      lg.addColorStop(0, 'rgba(150,200,230,0.05)');
+      lg.addColorStop(1, 'rgba(150,200,230,0)');
+      c.fillStyle = lg;
       c.beginPath();
-      c.arc(0, 0, cw * 0.62, 0, Math.PI * 2);
-      c.fill();
-      c.restore();
-
-      // 掩体主体（上窄下宽的梯形，像贴着地面的战术墙）
-      var topW = cw * 0.86, botW = cw;
-      c.beginPath();
-      c.moveTo(cx - topW / 2, top);
-      c.lineTo(cx + topW / 2, top);
-      c.lineTo(cx + botW / 2, this.baseY);
-      c.lineTo(cx - botW / 2, this.baseY);
+      c.moveTo(lx - W * 0.012, hy);
+      c.lineTo(lx + W * 0.012, hy);
+      c.lineTo(lx + W * 0.055, H);
+      c.lineTo(lx - W * 0.055, H);
       c.closePath();
-      var gd = c.createLinearGradient(0, top, 0, this.baseY);
-      gd.addColorStop(0, 'rgba(46,58,68,0.98)');
-      gd.addColorStop(0.55, 'rgba(24,33,42,0.98)');
-      gd.addColorStop(1, 'rgba(14,20,26,0.98)');
-      c.fillStyle = gd;
       c.fill();
-
-      // 顶面：一条略亮的窄带，做出墙体厚度
-      c.fillStyle = 'rgba(96,116,132,0.55)';
-      c.fillRect(cx - topW / 2, top - 5, topW, 5);
-
-      // 顶边高光 + 侧面暗边
-      c.strokeStyle = 'rgba(190,220,235,0.24)';
-      c.lineWidth = 2;
-      c.beginPath();
-      c.moveTo(cx - topW / 2, top);
-      c.lineTo(cx + topW / 2, top);
-      c.stroke();
-      c.strokeStyle = 'rgba(0,0,0,0.45)';
-      c.lineWidth = 1.5;
-      c.beginPath();
-      c.moveTo(cx + topW / 2, top);
-      c.lineTo(cx + botW / 2, this.baseY);
-      c.stroke();
-
-      // 沙袋纹路：几条横向分层线
-      c.strokeStyle = 'rgba(255,255,255,0.06)';
-      c.lineWidth = 1;
-      for (var k = 1; k <= 3; k++) {
-        var yy = top + (this.baseY - top) * (k / 4);
-        c.beginPath();
-        c.moveTo(cx - (topW + (botW - topW) * (k / 4)) / 2, yy);
-        c.lineTo(cx + (topW + (botW - topW) * (k / 4)) / 2, yy);
-        c.stroke();
-      }
     }
+
+    // 地平线薄雾
+    var hz = c.createLinearGradient(0, hy - H * 0.06, 0, hy + H * 0.05);
+    hz.addColorStop(0, 'rgba(180,205,225,0)');
+    hz.addColorStop(0.5, 'rgba(170,198,220,0.10)');
+    hz.addColorStop(1, 'rgba(170,198,220,0)');
+    c.fillStyle = hz;
+    c.fillRect(0, hy - H * 0.06, W, H * 0.11);
   };
 
-  Gunfight.prototype.drawTargets = function (c) {
+  Gunfight.prototype.drawTargets = function (c, now) {
     var arr = this.targets.slice().sort(function (a, b) { return a.rise - b.rise; });
-    for (var i = 0; i < arr.length; i++) this.drawTarget(c, arr[i]);
+    for (var i = 0; i < arr.length; i++) this.drawTarget(c, arr[i], now);
   };
 
-  Gunfight.prototype.drawTarget = function (c, t) {
-    var e = easeOutCubic(t.rise);
-    var drop = (1 - e) * (t.r * 1.15);
-    var fall = t.fall ? t.fall : 0;
+  /* 一架武装战术无人机：双旋翼 + 金属机身 + 中央全息单词靶心 */
+  Gunfight.prototype.drawTarget = function (c, t, now) {
+    var rise = easeOutCubic(t.rise);
+    var drop = (1 - rise) * t.r * 1.3;
+    var bob = Math.sin(now * 2.0 + t.phase) * 6;
+    var fall = t.fall || 0;
     var x = t.x;
-    var y = t.y + drop + fall * t.r * 1.5;
-    var r = t.r * (1 - fall * 0.25);
-    var a = 1 - fall;
+    var y = t.y + drop + bob + fall * fall * t.r * 4.4;
+    var r = t.r * (1 - fall * 0.18);
+    var rot = fall * 1.9 * (t.spinDir || 1);
+    var alpha = 1 - fall * 0.92;
+    var fly = 1 + 0.06 * Math.sin(now * 2.0 + t.phase + 1.2);
+
+    if (alpha <= 0.02) return;
 
     c.save();
-    c.globalAlpha = a;
+    c.globalAlpha = alpha;
+    c.translate(x, y);
+    c.rotate(rot);
 
-    // 背后底光
-    var glow = c.createRadialGradient(x, y, r * 0.2, x, y, r * 1.5);
-    glow.addColorStop(0, 'rgba(255,196,110,0.16)');
-    glow.addColorStop(1, 'rgba(255,196,110,0)');
+    // 尾喷口在身后晕开的一点底光
+    var glow = c.createRadialGradient(0, r * 0.1, r * 0.2, 0, r * 0.1, r * 1.85);
+    glow.addColorStop(0, 'rgba(120,190,230,0.16)');
+    glow.addColorStop(0.55, 'rgba(80,140,180,0.06)');
+    glow.addColorStop(1, 'rgba(60,120,160,0)');
     c.fillStyle = glow;
     c.beginPath();
-    c.arc(x, y, r * 1.5, 0, Math.PI * 2);
+    c.arc(0, r * 0.1, r * 1.85, 0, Math.PI * 2);
     c.fill();
 
-    // 命中/受击：红闪
-    var miss = t.miss || 0;
-    if (miss > 0) {
+    /* ---- 双旋翼支臂 ---- */
+    var armX = r * 1.30;
+    var armY = -r * 1.10;
+    c.strokeStyle = 'rgba(126,146,162,0.55)';
+    c.lineWidth = Math.max(2, r * 0.085);
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(-r * 0.72, -r * 0.55);
+    c.lineTo(-armX, armY + r * 0.10);
+    c.moveTo(r * 0.72, -r * 0.55);
+    c.lineTo(armX, armY + r * 0.10);
+    c.stroke();
+
+    for (var s = -1; s <= 1; s += 2) {
+      var px = s * armX;
+      var py = armY;
+      var tint = s < 0 ? [110, 225, 255] : [255, 170, 90];
+
+      // 喷口光晕
+      var pg = c.createRadialGradient(px, py + r * 0.10, 0, px, py + r * 0.10, r * 0.46);
+      pg.addColorStop(0, 'rgba(' + tint.join(',') + ',0.42)');
+      pg.addColorStop(1, 'rgba(' + tint.join(',') + ',0)');
+      c.fillStyle = pg;
+      c.beginPath();
+      c.arc(px, py + r * 0.10, r * 0.46, 0, Math.PI * 2);
+      c.fill();
+
+      // 旋翼座
+      c.fillStyle = 'rgba(26,34,42,0.98)';
+      c.beginPath();
+      c.ellipse(px, py, r * 0.24, r * 0.17, 0, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = 'rgba(170,196,214,0.35)';
+      c.lineWidth = 1.2;
+      c.stroke();
+
+      // 旋翼：两条细叶，用纵向压扁模拟旋转
+      var spin = now * 26 + t.phase + (s > 0 ? 1.1 : 0);
       c.save();
-      c.globalAlpha = a * miss * 0.6;
-      c.fillStyle = 'rgba(255,70,50,0.55)';
-      c.beginPath(); c.arc(x, y, r * 1.18, 0, Math.PI * 2); c.fill();
+      c.translate(px, py - r * 0.06);
+      c.rotate(spin);
+      c.scale(1, 0.16);
+      c.fillStyle = 'rgba(180,210,232,0.07)';
+      c.beginPath();
+      c.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = 'rgba(214,234,248,0.62)';
+      c.lineWidth = Math.max(1.6, r * 0.06);
+      c.beginPath();
+      c.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+      c.stroke();
       c.restore();
     }
 
-    // 圆形全息底盘
+    /* ---- 顶部横梁：把两只旋翼连成一架机，而不是四个孤立的圈 ---- */
+    var beamY = -r * 1.12;
+    var beam = c.createLinearGradient(0, beamY - r * 0.10, 0, beamY + r * 0.14);
+    beam.addColorStop(0, 'rgba(96,112,126,0.98)');
+    beam.addColorStop(0.5, 'rgba(40,50,60,0.98)');
+    beam.addColorStop(1, 'rgba(16,22,28,0.99)');
+    c.fillStyle = beam;
     c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
-    c.fillStyle = 'rgba(6,12,18,0.82)';
+    c.moveTo(-r * 1.26, beamY - r * 0.02);
+    c.lineTo(-r * 0.92, beamY - r * 0.13);
+    c.lineTo(r * 0.92, beamY - r * 0.13);
+    c.lineTo(r * 1.26, beamY - r * 0.02);
+    c.lineTo(r * 1.26, beamY + r * 0.12);
+    c.lineTo(-r * 1.26, beamY + r * 0.12);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = 'rgba(190,214,232,0.28)';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(-r * 1.26, beamY - r * 0.02);
+    c.lineTo(r * 1.26, beamY - r * 0.02);
+    c.stroke();
+
+    /* ---- 金属机身 ---- */
+    c.beginPath();
+    c.moveTo(-r * 1.06, -r * 0.60);
+    c.lineTo(-r * 0.70, -r * 0.86);
+    c.lineTo(r * 0.70, -r * 0.86);
+    c.lineTo(r * 1.06, -r * 0.60);
+    c.lineTo(r * 1.22, r * 0.16);
+    c.lineTo(r * 0.76, r * 0.86);
+    c.lineTo(-r * 0.76, r * 0.86);
+    c.lineTo(-r * 1.22, r * 0.16);
+    c.closePath();
+
+    var body = c.createLinearGradient(-r, -r * 0.9, r * 0.5, r);
+    body.addColorStop(0, 'rgba(104,120,136,' + (0.97 * fly) + ')');
+    body.addColorStop(0.36, 'rgba(44,55,66,0.98)');
+    body.addColorStop(0.72, 'rgba(18,25,32,0.99)');
+    body.addColorStop(1, 'rgba(9,13,18,0.99)');
+    c.fillStyle = body;
     c.fill();
 
-    // 单词贴图（圆形裁剪）
+    // 机身高光与分缝
+    c.strokeStyle = 'rgba(178,206,226,0.30)';
+    c.lineWidth = Math.max(1.2, r * 0.035);
+    c.beginPath();
+    c.moveTo(-r * 0.72, -r * 0.80);
+    c.lineTo(r * 0.72, -r * 0.80);
+    c.stroke();
+    c.strokeStyle = 'rgba(0,0,0,0.45)';
+    c.lineWidth = Math.max(1, r * 0.03);
+    c.beginPath();
+    c.moveTo(-r * 0.94, r * 0.12);
+    c.lineTo(r * 1.04, r * 0.12);
+    c.stroke();
+
+    // 侧板铆钉
+    c.fillStyle = 'rgba(150,176,196,0.30)';
+    for (var bi = -1; bi <= 1; bi += 2) {
+      for (var bj = 0; bj < 2; bj++) {
+        c.beginPath();
+        c.arc(bi * r * 0.86, -r * 0.42 + bj * r * 0.34, Math.max(1, r * 0.045), 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+
+    /* ---- 顶部红色传感灯 + 天线 ---- */
+    var blink = 0.45 + 0.55 * Math.abs(Math.sin(now * 4.2 + t.phase));
+    c.strokeStyle = 'rgba(150,170,186,0.55)';
+    c.lineWidth = Math.max(1, r * 0.035);
+    c.beginPath();
+    c.moveTo(0, -r * 1.16);
+    c.lineTo(0, -r * 1.34);
+    c.stroke();
+
+    c.save();
+    c.shadowColor = 'rgba(255,70,60,0.95)';
+    c.shadowBlur = 12 * blink;
+    c.fillStyle = 'rgba(255,' + Math.round(90 + 60 * (1 - blink)) + ',80,' + (0.55 + 0.45 * blink) + ')';
+    c.beginPath();
+    c.arc(0, -r * 1.38, Math.max(2, r * 0.075), 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    /* ---- 中央全息单词靶心 ---- */
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(5,11,16,0.86)';
+    c.fill();
+
     c.save();
     c.beginPath();
-    c.arc(x, y, r * 0.86, 0, Math.PI * 2);
+    c.arc(0, 0, r * 0.92, 0, Math.PI * 2);
     c.clip();
     var tile = wordTile(t.word);
     if (tile && tile.complete) {
-      c.drawImage(tile, x - r * 0.86, y - r * 0.86, r * 1.72, r * 1.72);
+      c.drawImage(tile, -r * 0.92, -r * 0.92, r * 1.84, r * 1.84);
     }
     c.restore();
 
-    // 描边 + 金色外圈（统一配色，不透露答案）
-    c.strokeStyle = 'rgba(255,214,120,0.85)';
-    c.lineWidth = 2.4;
-    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke();
-    c.strokeStyle = 'rgba(255,214,120,0.18)';
-    c.lineWidth = 6;
-    c.beginPath(); c.arc(x, y, r * 1.1, 0, Math.PI * 2); c.stroke();
+    // 内发光环 + 金色描边
+    var ring = c.createRadialGradient(0, 0, r * 0.74, 0, 0, r * 1.02);
+    ring.addColorStop(0, 'rgba(255,214,120,0)');
+    ring.addColorStop(1, 'rgba(255,206,110,0.22)');
+    c.fillStyle = ring;
+    c.beginPath();
+    c.arc(0, 0, r * 1.02, 0, Math.PI * 2);
+    c.fill();
 
-    // 悬赏角标：红色脉冲准星
-    if (t.word && isBounty(t.word.id) && !t.dead) {
-      var bt = performance.now() / 1000;
-      var bp2 = 0.66 + 0.34 * Math.abs(Math.sin(bt * 5.8));
-      var bx = x + r * 0.82, by = y - r * 0.86;
+    c.strokeStyle = 'rgba(255,214,120,0.92)';
+    c.lineWidth = Math.max(2, r * 0.065);
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.stroke();
+
+    c.strokeStyle = 'rgba(255,214,120,0.22)';
+    c.lineWidth = Math.max(3, r * 0.12);
+    c.beginPath();
+    c.arc(0, 0, r * 1.10, 0, Math.PI * 2);
+    c.stroke();
+
+    c.restore();
+
+    /* ---- 世界坐标叠加：悬赏 / 透视 / 蓄力 / 护盾 ---- */
+    if (!t.dead) this.drawTargetOverlays(c, t, x, y, r, now);
+  };
+
+  Gunfight.prototype.drawTargetOverlays = function (c, t, x, y, r, now) {
+    // 悬赏：红色脉冲准星
+    if (t.word && isBounty(t.word.id)) {
+      var bp = 0.66 + 0.34 * Math.abs(Math.sin(now * 5.8));
+      var bx = x, by = y + r * 1.40;
       c.save();
-      c.globalAlpha = bp2;
+      c.globalAlpha = bp;
       c.shadowColor = 'rgba(248,80,80,0.95)';
       c.shadowBlur = 12;
       c.strokeStyle = 'rgba(255,110,110,0.95)';
@@ -4334,53 +4582,191 @@
       c.fillStyle = 'rgba(255,228,228,0.98)';
       c.strokeStyle = 'rgba(90,10,10,0.8)';
       c.lineWidth = 3;
-      c.strokeText('悬赏', bx, by - r * 0.56);
-      c.fillText('悬赏', bx, by - r * 0.56);
+      c.strokeText('悬赏', bx, by + r * 0.56);
+      c.fillText('悬赏', bx, by + r * 0.56);
       c.restore();
     }
 
-    // 战术透视卡：正确目标外面套一圈金色雷达锁定框
-    if (this.thermalOn && this.ask && t.word.id === this.ask.id && !t.dead) {
-      var tt = performance.now() / 1000;
+    // 透视卡：旋转金色雷达锁定框
+    if (this.thermalOn && this.ask && t.word.id === this.ask.id) {
       c.save();
-      c.globalAlpha = 0.7 + 0.3 * Math.abs(Math.sin(tt * 5.4));
+      c.globalAlpha = 0.72 + 0.28 * Math.abs(Math.sin(now * 5.4));
       c.strokeStyle = 'rgba(255,214,120,0.95)';
-      c.lineWidth = 3;
+      c.lineWidth = 2.6;
       c.shadowColor = 'rgba(255,196,90,0.95)';
-      c.shadowBlur = 16;
-      c.beginPath(); c.arc(x, y, r * 1.42, 0, Math.PI * 2); c.stroke();
-      c.lineWidth = 5;
+      c.shadowBlur = 14;
+      c.setLineDash([r * 0.46, r * 0.30]);
+      c.lineDashOffset = -now * r * 2.4;
+      c.beginPath(); c.arc(x, y, r * 1.46, 0, Math.PI * 2); c.stroke();
+      c.setLineDash([]);
+      c.lineWidth = 4;
       for (var q = 0; q < 4; q++) {
-        var qa = q * Math.PI / 2 + Math.PI / 4;
-        c.beginPath(); c.arc(x, y, r * 1.55, qa - 0.2, qa + 0.2); c.stroke();
+        var qa = q * Math.PI / 2 + Math.PI / 4 + now * 0.6;
+        c.beginPath(); c.arc(x, y, r * 1.62, qa - 0.22, qa + 0.22); c.stroke();
       }
       c.restore();
     }
 
-    // 精英护盾：两段弧
-    if (this.elite && this.hp > 1) {
-      c.strokeStyle = 'rgba(96,190,255,0.85)';
-      c.lineWidth = 3;
-      c.beginPath(); c.arc(x, y, r * 1.22, -0.9, 0.9); c.stroke();
-      c.beginPath(); c.arc(x, y, r * 1.22, Math.PI - 0.9, Math.PI + 0.9); c.stroke();
+    // 后半段倒计时：红色蓄力弧收缩 + 红点闪烁
+    var total = 7 + this.timeBonus;
+    var frac = this.timeLeft / total;
+    if (this.waveActive && frac < 0.45) {
+      var charge = clamp(1 - frac / 0.45, 0, 1);
+      var rad = r * (1.62 - 0.40 * charge);
+      var pulse = 0.35 + 0.55 * Math.abs(Math.sin(now * (6 + 10 * charge)));
+
+      c.save();
+      c.globalAlpha = pulse;
+      c.strokeStyle = 'rgba(255,68,58,0.92)';
+      c.lineWidth = Math.max(1.6, r * 0.045);
+      c.shadowColor = 'rgba(255,60,50,0.9)';
+      c.shadowBlur = 10;
+      c.beginPath();
+      c.arc(x, y, rad, -Math.PI * 0.72, -Math.PI * 0.10);
+      c.stroke();
+      c.beginPath();
+      c.arc(x, y, rad, Math.PI * 0.28, Math.PI * 0.90);
+      c.stroke();
+
+      c.fillStyle = 'rgba(255,90,80,0.95)';
+      c.beginPath();
+      c.arc(x + Math.cos(-Math.PI * 0.10) * rad, y + Math.sin(-Math.PI * 0.10) * rad, Math.max(1.6, r * 0.06), 0, Math.PI * 2);
+      c.fill();
+      c.beginPath();
+      c.arc(x + Math.cos(Math.PI * 0.90) * rad, y + Math.sin(Math.PI * 0.90) * rad, Math.max(1.6, r * 0.06), 0, Math.PI * 2);
+      c.fill();
+      c.restore();
     }
 
+    // 精英护盾：两段蓝弧
+    if (this.elite && this.hp > 1) {
+      c.save();
+      c.strokeStyle = 'rgba(96,190,255,0.85)';
+      c.lineWidth = Math.max(2, r * 0.055);
+      c.beginPath(); c.arc(x, y, r * 1.26, -0.9, 0.9); c.stroke();
+      c.beginPath(); c.arc(x, y, r * 1.26, Math.PI - 0.9, Math.PI + 0.9); c.stroke();
+      c.restore();
+    }
+  };
+
+  /* 吃鸡方向罗盘：极克制的刻度条，随准星左右偏移微移 */
+  Gunfight.prototype.drawCompass = function (c, W, now) {
+    var w = Math.min(W * 0.56, 430);
+    var h = 18;
+    var x0 = (W - w) / 2;
+    var y0 = 40;
+
+    c.save();
+    var bg = c.createLinearGradient(x0, y0, x0 + w, y0);
+    bg.addColorStop(0, 'rgba(6,12,18,0)');
+    bg.addColorStop(0.18, 'rgba(6,12,18,0.34)');
+    bg.addColorStop(0.82, 'rgba(6,12,18,0.34)');
+    bg.addColorStop(1, 'rgba(6,12,18,0)');
+    c.fillStyle = bg;
+    c.fillRect(x0, y0, w, h);
+
+    c.strokeStyle = 'rgba(255,255,255,0.10)';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(x0 + w * 0.06, y0 + h);
+    c.lineTo(x0 + w * 0.94, y0 + h);
+    c.stroke();
+
+    var heading = ((this.heading % 360) + 360) % 360;
+    var pxPerDeg = w / 120;
+    var cx = W / 2;
+    var base = Math.round(heading / 15) * 15;      // 刻度取整，避免浮点数字糊成一串
+
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+
+    for (var d = -60; d <= 60; d += 15) {
+      var deg = ((base + d) % 360 + 360) % 360;
+      var tx = cx + ((base + d) - heading) * pxPerDeg;
+      if (tx < x0 + w * 0.05 || tx > x0 + w * 0.95) continue;
+
+      var major = (Math.abs(deg - 0) < 1 || Math.abs(deg - 90) < 1 || Math.abs(deg - 180) < 1 || Math.abs(deg - 270) < 1);
+      c.strokeStyle = major ? 'rgba(255,214,120,0.55)' : 'rgba(220,235,245,0.28)';
+      c.lineWidth = major ? 1.6 : 1;
+      c.beginPath();
+      c.moveTo(tx, y0 + h - (major ? 8 : 5));
+      c.lineTo(tx, y0 + h - 1);
+      c.stroke();
+
+      var label = deg === 0 ? 'N' : (deg === 90 ? 'E' : (deg === 180 ? 'S' : (deg === 270 ? 'W' : String(deg))));
+      c.font = (major ? '800 9.5px' : '700 8.5px') + ' "Trebuchet MS", sans-serif';
+      c.fillStyle = major ? 'rgba(255,214,120,0.92)' : 'rgba(214,232,244,0.66)';
+      c.fillText(label, tx, y0 + h - 12);
+    }
+
+    // 中央倒三角
+    c.beginPath();
+    c.moveTo(cx - 5, y0 + 1);
+    c.lineTo(cx + 5, y0 + 1);
+    c.lineTo(cx, y0 + 7);
+    c.closePath();
+    c.fillStyle = 'rgba(255,214,120,0.92)';
+    c.fill();
+
     c.restore();
+  };
+
+  /* 动态追踪准星：点击瞬间滑到目标，收缩变红 */
+  Gunfight.prototype.drawCrosshair = function (c, W, H, now) {
+    var a = this.aim;
+    var lock = this.lockT > 0;
+    var gap = 6 + this.recoil * 7 - (lock ? 2 : 0);
+    var len = 9;
+    var col = lock ? 'rgba(255,86,72,0.95)' : 'rgba(228,244,252,0.52)';
+
+    c.save();
+    c.translate(a.x, a.y);
+    c.strokeStyle = col;
+    c.lineWidth = lock ? 1.8 : 1.2;
+    c.shadowColor = lock ? 'rgba(255,70,60,0.8)' : 'rgba(0,0,0,0.6)';
+    c.shadowBlur = lock ? 8 : 3;
+
+    c.beginPath();
+    c.moveTo(-gap - len, 0); c.lineTo(-gap, 0);
+    c.moveTo(gap, 0); c.lineTo(gap + len, 0);
+    c.moveTo(0, -gap - len); c.lineTo(0, -gap);
+    c.moveTo(0, gap); c.lineTo(0, gap + len);
+    c.stroke();
+
+    c.fillStyle = col;
+    c.beginPath();
+    c.arc(0, 0, 1.2, 0, Math.PI * 2);
+    c.fill();
+
+    if (lock) {
+      c.globalAlpha = 0.55;
+      c.lineWidth = 1;
+      c.beginPath();
+      c.arc(0, 0, gap + len * 0.9, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.restore();
+    void now;
   };
 
   Gunfight.prototype.drawFx = function (c) {
     var i, o;
 
+    // 曳光弹：起点淡、终点亮的渐变
     for (i = 0; i < this.tracers.length; i++) {
       o = this.tracers[i];
       var k = 1 - o.t / 0.09;
       if (k <= 0) continue;
+      var tg = c.createLinearGradient(o.x1, o.y1, o.x2, o.y2);
+      tg.addColorStop(0, 'rgba(255,255,255,0.10)');
+      tg.addColorStop(0.45, o.col || 'rgba(255,206,120,0.55)');
+      tg.addColorStop(1, 'rgba(255,255,255,0.95)');
       c.save();
       c.globalAlpha = Math.max(0, k);
-      c.strokeStyle = o.col || 'rgba(255,206,120,0.95)';
-      c.lineWidth = 3;
-      c.shadowColor = 'rgba(255,180,80,0.9)';
-      c.shadowBlur = 12;
+      c.strokeStyle = tg;
+      c.lineWidth = 2.4;
+      c.shadowColor = o.col || 'rgba(255,180,80,0.9)';
+      c.shadowBlur = 14;
       c.beginPath();
       c.moveTo(o.x1, o.y1);
       c.lineTo(o.x2, o.y2);
@@ -4388,34 +4774,113 @@
       c.restore();
     }
 
+    // 击毁爆闪：一圈快速扩张的橙白光环
+    for (i = 0; i < this.blasts.length; i++) {
+      o = this.blasts[i];
+      var bp = o.t / 0.28;
+      var ba = 1 - bp;
+      var br = o.r * (0.5 + bp * 1.6);
+      c.save();
+      c.globalAlpha = ba * 0.9;
+      var bg2 = c.createRadialGradient(o.x, o.y, 0, o.x, o.y, br);
+      bg2.addColorStop(0, 'rgba(255,240,190,0.85)');
+      bg2.addColorStop(0.55, 'rgba(255,170,70,0.35)');
+      bg2.addColorStop(1, 'rgba(255,120,30,0)');
+      c.fillStyle = bg2;
+      c.beginPath();
+      c.arc(o.x, o.y, br, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = 'rgba(255,226,150,' + (ba * 0.8) + ')';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(o.x, o.y, br * 0.92, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    // 抛壳：亮铜色弹壳，受重力抛物线
     for (i = 0; i < this.shells.length; i++) {
       o = this.shells[i];
       c.save();
       c.translate(o.x, o.y);
       c.rotate(o.rot);
-      c.fillStyle = 'rgba(226,178,86,0.9)';
-      c.fillRect(-3, -1.5, 6, 3);
+      var sh = c.createLinearGradient(-4, -2, 4, 2);
+      sh.addColorStop(0, 'rgba(255,226,150,0.95)');
+      sh.addColorStop(0.5, 'rgba(206,150,66,0.95)');
+      sh.addColorStop(1, 'rgba(120,80,30,0.95)');
+      c.fillStyle = sh;
+      c.fillRect(-4, -2, 8, 4);
+      c.fillStyle = 'rgba(255,244,200,0.8)';
+      c.fillRect(-4, -2, 8, 1);
       c.restore();
     }
 
+    // 命中标记：暗底 + 金色外 ✕ + 红色内 ✕ + 外扩环
     for (i = 0; i < this.marks.length; i++) {
       o = this.marks[i];
-      var p = o.t / 0.22;
+      var p = o.t / 0.24;
+      var al = Math.max(0, 1 - p);
       c.save();
-      c.globalAlpha = Math.max(0, 1 - p);
+      c.globalAlpha = al;
       c.translate(o.x, o.y);
-      var s = 9 + p * 6;
-      c.strokeStyle = o.good ? 'rgba(255,232,150,0.98)' : 'rgba(255,80,60,0.95)';
-      c.lineWidth = 2.4;
-      c.shadowColor = o.good ? 'rgba(255,200,90,0.9)' : 'rgba(255,60,40,0.9)';
-      c.shadowBlur = 10;
+      var s2 = 12 + p * 10;
+
+      // 暗底：压住高亮贴图，✕ 才看得见
+      var dg = c.createRadialGradient(0, 0, 0, 0, 0, s2 * 1.9);
+      dg.addColorStop(0, 'rgba(0,0,0,0.55)');
+      dg.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = dg;
       c.beginPath();
-      c.moveTo(-s, -s); c.lineTo(s, s);
-      c.moveTo(s, -s); c.lineTo(-s, s);
+      c.arc(0, 0, s2 * 1.9, 0, Math.PI * 2);
+      c.fill();
+
+      if (o.good) {
+        c.strokeStyle = 'rgba(255,214,120,0.98)';
+        c.shadowColor = 'rgba(255,190,70,0.95)';
+      } else {
+        c.strokeStyle = 'rgba(255,90,70,0.98)';
+        c.shadowColor = 'rgba(255,60,40,0.95)';
+      }
+      c.shadowBlur = 0;
+      c.strokeStyle = 'rgba(0,0,0,0.72)';
+      c.lineWidth = 8;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-s2, -s2); c.lineTo(s2, s2);
+      c.moveTo(s2, -s2); c.lineTo(-s2, s2);
       c.stroke();
+
+      if (o.good) {
+        c.strokeStyle = 'rgba(255,214,120,0.98)';
+        c.shadowColor = 'rgba(255,190,70,0.95)';
+      }
+      c.shadowBlur = 14;
+      c.lineWidth = 4.6;
+      c.beginPath();
+      c.moveTo(-s2, -s2); c.lineTo(s2, s2);
+      c.moveTo(s2, -s2); c.lineTo(-s2, s2);
+      c.stroke();
+
+      c.shadowBlur = 0;
+      c.strokeStyle = o.good ? 'rgba(255,86,64,0.98)' : 'rgba(255,240,230,0.95)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(-s2 * 0.64, -s2 * 0.64); c.lineTo(s2 * 0.64, s2 * 0.64);
+      c.moveTo(s2 * 0.64, -s2 * 0.64); c.lineTo(-s2 * 0.64, s2 * 0.64);
+      c.stroke();
+
+      if (o.good) {
+        c.globalAlpha = al * 0.6;
+        c.strokeStyle = 'rgba(255,220,140,0.9)';
+        c.lineWidth = 1.8;
+        c.beginPath();
+        c.arc(0, 0, 14 + p * 26, 0, Math.PI * 2);
+        c.stroke();
+      }
       c.restore();
     }
 
+    // 冰晶碎片
     for (i = 0; i < this.shards.length; i++) {
       o = this.shards[i];
       var sk = 1 - o.t / 0.7;
@@ -4428,13 +4893,41 @@
       c.shadowColor = 'rgba(120,220,255,0.9)';
       c.shadowBlur = 8;
       c.beginPath();
-      c.moveTo(0, -6);
-      c.lineTo(4, 2);
-      c.lineTo(0, 7);
-      c.lineTo(-4, 2);
+      c.moveTo(0, -6); c.lineTo(4, 2); c.lineTo(0, 7); c.lineTo(-4, 2);
       c.closePath();
       c.fill();
       c.restore();
+    }
+
+    // 金属火花
+    for (i = 0; i < this.sparks.length; i++) {
+      o = this.sparks[i];
+      var kk = 1 - o.t / (o.life || 0.5);
+      if (kk <= 0) continue;
+      c.save();
+      c.globalAlpha = Math.max(0, kk);
+      c.fillStyle = 'rgba(255,' + Math.round(200 + 50 * kk) + ',120,0.95)';
+      c.shadowColor = 'rgba(255,170,60,0.9)';
+      c.shadowBlur = 8;
+      c.beginPath();
+      c.arc(o.x, o.y, Math.max(1, 2.4 * kk + 1), 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+
+    // 黑烟
+    for (i = 0; i < this.smoke.length; i++) {
+      o = this.smoke[i];
+      var sm = 1 - o.t / (o.life || 0.9);
+      if (sm <= 0) continue;
+      var rr = (o.r0 || 6) + (1 - sm) * 26;
+      var sg = c.createRadialGradient(o.x, o.y, 0, o.x, o.y, rr);
+      sg.addColorStop(0, 'rgba(78,86,94,' + (0.52 * sm) + ')');
+      sg.addColorStop(1, 'rgba(40,46,52,0)');
+      c.fillStyle = sg;
+      c.beginPath();
+      c.arc(o.x, o.y, rr, 0, Math.PI * 2);
+      c.fill();
     }
 
     for (i = 0; i < this.floats.length; i++) {
@@ -4447,8 +4940,8 @@
       c.fillStyle = '#ffd479';
       c.strokeStyle = 'rgba(0,0,0,0.65)';
       c.lineWidth = 3;
-      c.strokeText(o.text, o.x, o.y - q * 34);
-      c.fillText(o.text, o.x, o.y - q * 34);
+      c.strokeText(o.text, o.x, o.y - 26 - q * 34);
+      c.fillText(o.text, o.x, o.y - 26 - q * 34);
       c.restore();
     }
   };
@@ -4456,16 +4949,19 @@
   /* 枪械涂装：影响枪身、枪口焰与曳光弹颜色 */
   var GUN_PALETTES = {
     gun_gold: {
-      hi: 'rgba(255,214,120,0.98)', mid: 'rgba(150,102,32,0.98)', lo: 'rgba(58,38,12,0.99)',
-      edge: 'rgba(255,226,150,0.5)', flash: [255, 198, 90], tracer: 'rgba(255,206,110,0.95)'
+      hi: 'rgba(214,172,92,0.98)', mid: 'rgba(112,78,30,0.98)', lo: 'rgba(42,28,10,0.99)',
+      edge: 'rgba(255,226,158,0.55)', flash: [255, 198, 90], tracer: 'rgba(255,206,110,0.95)',
+      accent: 'rgba(240,182,72,0.50)'
     },
     gun_frost: {
-      hi: 'rgba(196,242,255,0.98)', mid: 'rgba(44,94,128,0.98)', lo: 'rgba(10,32,48,0.99)',
-      edge: 'rgba(150,232,255,0.55)', flash: [140, 224, 255], tracer: 'rgba(120,220,255,0.95)'
+      hi: 'rgba(208,246,255,0.98)', mid: 'rgba(46,96,130,0.98)', lo: 'rgba(9,30,46,0.99)',
+      edge: 'rgba(158,234,255,0.66)', flash: [140, 224, 255], tracer: 'rgba(120,220,255,0.95)',
+      accent: 'rgba(120,220,255,0.55)'
     },
     '': {
-      hi: 'rgba(70,84,96,0.98)', mid: 'rgba(26,34,42,0.98)', lo: 'rgba(10,15,20,0.98)',
-      edge: 'rgba(190,220,240,0.3)', flash: [255, 180, 70], tracer: 'rgba(255,206,120,0.95)'
+      hi: 'rgba(74,86,98,0.98)', mid: 'rgba(28,36,44,0.98)', lo: 'rgba(9,13,18,0.99)',
+      edge: 'rgba(186,214,234,0.34)', flash: [255, 180, 70], tracer: 'rgba(255,206,120,0.95)',
+      accent: 'rgba(150,190,215,0.30)'
     }
   };
 
@@ -4473,113 +4969,311 @@
     return GUN_PALETTES[this.skin] || GUN_PALETTES[''];
   };
 
-  Gunfight.prototype.drawGun = function (c, W, H) {
-    var pal = this.palette();
-    var L = Math.min(W, H) * 0.72;            // 枪身长度跟着短边走，横竖屏都不会顶出画面
+  /* 枪口与抛壳口的世界坐标：开火特效要从严丝合缝的枪口出发 */
+  Gunfight.prototype.gunFrame = function (W, H, now) {
+    var land = W > H;
+    var L = Math.min(W * (land ? 0.55 : 0.54), H * 0.62);
+    var swayX = Math.sin(now * 1.15) * 2.4;
+    var swayY = Math.cos(now * 0.92) * 1.8;
     var rec = this.recoil;
-    var tilt = 0.52 + (0.5 - this.gunX) * 0.16 + rec * 0.03;
+    var ax = W * (land ? 0.80 : 0.72) + swayX + rec * 8;
+    var ay = H * 0.94 + swayY + rec * 12;
+    var rot = 0.36 + (0.5 - this.gunX) * 0.10 + rec * 0.105;    // 正角 = 枪口指向左上；开火再抬 6°
+    return { ax: ax, ay: ay, rot: rot, L: L, rec: rec };
+  };
+
+  Gunfight.prototype.muzzlePos = function () {
+    var f = this.gunFrame(this.W, this.H, performance.now() / 1000);
+    var lx = -f.L * 0.94, ly = -4;
+    return {
+      x: f.ax + Math.cos(f.rot) * lx - Math.sin(f.rot) * ly,
+      y: f.ay + Math.sin(f.rot) * lx + Math.cos(f.rot) * ly,
+      rot: f.rot, L: f.L
+    };
+  };
+
+  Gunfight.prototype.drawGun = function (c, W, H, now) {
+    var pal = this.palette();
+    var f = this.gunFrame(W, H, now);
+    var L = f.L;
 
     c.save();
-    c.translate(W * 0.99 - rec * 14, H * 1.01 + rec * 10);
-    c.rotate(tilt);
+    c.translate(f.ax, f.ay);
+    c.rotate(f.rot);
+
+    // 枪身投影
+    c.save();
+    c.translate(6, 10);
+    c.globalAlpha = 0.4;
+    c.fillStyle = 'rgba(0,0,0,0.75)';
+    c.fillRect(-L * 0.62, -10, L * 0.62, 26);
+    c.restore();
 
     // 枪管
-    var bar = c.createLinearGradient(0, -8, 0, 8);
+    var bar = c.createLinearGradient(0, -9, 0, 9);
     bar.addColorStop(0, pal.hi);
-    bar.addColorStop(0.5, pal.mid);
+    bar.addColorStop(0.42, pal.mid);
     bar.addColorStop(1, pal.lo);
     c.fillStyle = bar;
-    c.fillRect(-L, -6, L * 0.58, 12);
+    c.beginPath();
+    c.moveTo(-L, -7);
+    c.lineTo(-L * 0.50, -10);
+    c.lineTo(-L * 0.50, 10);
+    c.lineTo(-L, 7);
+    c.closePath();
+    c.fill();
 
-    // 消焰器
-    c.fillStyle = 'rgba(14,19,25,0.98)';
-    c.fillRect(-L - 9, -9, 12, 18);
-    c.fillStyle = 'rgba(90,105,118,0.7)';
-    c.fillRect(-L - 7, -7, 4, 14);
-
-    // 护木 + 导轨
-    c.fillStyle = 'rgba(18,24,31,0.98)';
-    c.fillRect(-L * 0.66, -15, L * 0.30, 30);
-    c.fillStyle = 'rgba(56,68,80,0.85)';
-    for (var i = 0; i < 5; i++) {
-      c.fillRect(-L * 0.64 + i * (L * 0.058), -17, L * 0.034, 4);
+    // 消焰器：三道泄气槽
+    c.fillStyle = 'rgba(10,14,19,0.99)';
+    c.beginPath();
+    c.moveTo(-L * 1.06, -8);
+    c.lineTo(-L * 0.99, -9);
+    c.lineTo(-L * 0.99, 9);
+    c.lineTo(-L * 1.06, 8);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = 'rgba(150,176,196,0.35)';
+    c.lineWidth = 1;
+    for (var mz = 0; mz < 3; mz++) {
+      c.beginPath();
+      c.moveTo(-L * 1.045, -6 + mz * 5);
+      c.lineTo(-L * 0.995, -6 + mz * 5);
+      c.stroke();
     }
 
-    // 机匣
-    c.fillStyle = 'rgba(12,17,23,0.99)';
-    c.fillRect(-L * 0.40, -21, L * 0.32, 44);
-    c.strokeStyle = 'rgba(150,185,205,0.18)';
-    c.lineWidth = 1.4;
-    c.strokeRect(-L * 0.40, -21, L * 0.32, 44);
-
-    // 弹匣（带一点弧度）
+    // 护木 + 皮卡汀尼导轨刻度
+    c.fillStyle = 'rgba(16,22,29,0.99)';
     c.beginPath();
-    c.moveTo(-L * 0.30, 20);
-    c.lineTo(-L * 0.19, 20);
-    c.lineTo(-L * 0.15, 58);
-    c.lineTo(-L * 0.28, 56);
+    c.moveTo(-L * 0.72, -13);
+    c.lineTo(-L * 0.46, -13);
+    c.lineTo(-L * 0.46, 15);
+    c.lineTo(-L * 0.72, 15);
     c.closePath();
-    c.fillStyle = 'rgba(16,22,29,0.98)';
     c.fill();
+
+    c.strokeStyle = pal.accent;
+    c.lineWidth = 1.1;
+    for (var ri = 0; ri < 7; ri++) {
+      var rx = -L * 0.70 + ri * (L * 0.033);
+      c.beginPath();
+      c.moveTo(rx, -16);
+      c.lineTo(rx, -13);
+      c.stroke();
+    }
+
+    // 机匣：上沿略斜，做出受光面
+    c.fillStyle = 'rgba(11,16,22,0.99)';
+    c.beginPath();
+    c.moveTo(-L * 0.50, -19);
+    c.lineTo(-L * 0.10, -23);
+    c.lineTo(-L * 0.04, 20);
+    c.lineTo(-L * 0.47, 23);
+    c.closePath();
+    c.fill();
+
+    // 顶部导轨
+    c.fillStyle = 'rgba(38,48,58,0.98)';
+    c.beginPath();
+    c.moveTo(-L * 0.52, -24);
+    c.lineTo(-L * 0.08, -28);
+    c.lineTo(-L * 0.08, -23);
+    c.lineTo(-L * 0.52, -19);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = pal.edge;
+    c.lineWidth = 1;
+    for (var tz = 0; tz < 8; tz++) {
+      var tx2 = -L * 0.50 + tz * (L * 0.052);
+      c.beginPath();
+      c.moveTo(tx2, -23.4 + tz * 0.6);
+      c.lineTo(tx2, -19.6 + tz * 0.6);
+      c.stroke();
+    }
+
+    // 机匣高光与内阴影
+    c.strokeStyle = pal.edge;
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.moveTo(-L * 0.46, -17);
+    c.lineTo(-L * 0.12, -20);
+    c.stroke();
+    c.strokeStyle = 'rgba(0,0,0,0.55)';
+    c.beginPath();
+    c.moveTo(-L * 0.44, 19);
+    c.lineTo(-L * 0.06, 16);
+    c.stroke();
+
+    // 抛壳窗
+    c.fillStyle = 'rgba(4,7,10,0.98)';
+    c.beginPath();
+    c.moveTo(-L * 0.36, -8);
+    c.lineTo(-L * 0.22, -9);
+    c.lineTo(-L * 0.20, 0);
+    c.lineTo(-L * 0.34, 1);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = 'rgba(120,145,165,0.35)';
+    c.lineWidth = 1;
+    c.stroke();
+
+    // 红点瞄具：外框 + 镜片
+    c.fillStyle = 'rgba(14,20,27,0.99)';
+    c.fillRect(-L * 0.42, -40, L * 0.22, 7);
+    c.fillRect(-L * 0.42, -40, 6, 18);
+    c.fillRect(-L * 0.26, -40, 6, 18);
+    c.fillStyle = 'rgba(60,120,150,0.18)';
+    c.fillRect(-L * 0.40, -34, L * 0.19, 12);
+    c.fillStyle = 'rgba(255,80,70,0.9)';
+    c.beginPath();
+    c.arc(-L * 0.31, -28, 2.2, 0, Math.PI * 2);
+    c.fill();
+
+    // 弹匣
+    c.beginPath();
+    c.moveTo(-L * 0.30, 21);
+    c.lineTo(-L * 0.16, 23);
+    c.lineTo(-L * 0.12, 58);
+    c.lineTo(-L * 0.29, 56);
+    c.closePath();
+    c.fillStyle = 'rgba(14,20,27,0.99)';
+    c.fill();
+    c.strokeStyle = pal.accent;
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(-L * 0.265, 24);
+    c.lineTo(-L * 0.135, 26);
+    c.stroke();
 
     // 握把
     c.beginPath();
-    c.moveTo(-L * 0.11, 16);
-    c.lineTo(-L * 0.02, 18);
-    c.lineTo(-L * 0.06, 52);
-    c.lineTo(-L * 0.15, 48);
+    c.moveTo(-L * 0.09, 19);
+    c.lineTo(0, 22);
+    c.lineTo(-L * 0.04, 56);
+    c.lineTo(-L * 0.15, 52);
     c.closePath();
-    c.fillStyle = 'rgba(20,27,34,0.98)';
+    c.fillStyle = 'rgba(18,25,33,0.99)';
     c.fill();
+    c.strokeStyle = 'rgba(120,145,165,0.22)';
+    c.lineWidth = 1;
+    for (var gi = 0; gi < 3; gi++) {
+      c.beginPath();
+      c.moveTo(-L * 0.115, 26 + gi * 5);
+      c.lineTo(-L * 0.025, 28 + gi * 5);
+      c.stroke();
+    }
 
     // 枪托
-    c.fillStyle = 'rgba(17,23,30,0.98)';
-    c.fillRect(-L * 0.02, -12, L * 0.14, 30);
-
-    // 顶边高光：一条细亮线沿着枪管走
-    c.strokeStyle = pal.edge;
-    c.lineWidth = 1.6;
+    c.fillStyle = 'rgba(15,21,28,0.99)';
     c.beginPath();
-    c.moveTo(-L - 6, -6);
-    c.lineTo(-L * 0.40, -19);
+    c.moveTo(0, -10);
+    c.lineTo(L * 0.16, -6);
+    c.lineTo(L * 0.16, 20);
+    c.lineTo(0, 20);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = pal.edge;
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.moveTo(0, -10);
+    c.lineTo(L * 0.16, -6);
     c.stroke();
 
-    // 枪口火光（60ms）
+    // 寒霜：导轨与机匣上挂一层冷光；黄金：拉丝高光
+    if (this.skin === 'gun_frost') {
+      c.globalAlpha = 0.5;
+      c.strokeStyle = 'rgba(150,232,255,0.55)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(-L * 0.70, -18);
+      c.lineTo(-L * 0.12, -22);
+      c.stroke();
+      c.globalAlpha = 0.30;
+      c.fillStyle = 'rgba(120,210,255,0.35)';
+      c.beginPath();
+      c.arc(-L * 0.30, 34, 18, 0, Math.PI * 2);
+      c.fill();
+      c.globalAlpha = 1;
+    } else if (this.skin === 'gun_gold') {
+      c.globalAlpha = 0.35;
+      c.strokeStyle = 'rgba(255,236,180,0.75)';
+      c.lineWidth = 1;
+      for (var brush = 0; brush < 4; brush++) {
+        c.beginPath();
+        c.moveTo(-L * 0.44, -14 + brush * 8);
+        c.lineTo(-L * 0.12, -16 + brush * 8);
+        c.stroke();
+      }
+      c.globalAlpha = 1;
+    }
+
+    // 寒霜/黄金：枪管下沿补一条冷/暖光，暗背景下也读得出枪形
+    c.globalAlpha = 0.55;
+    c.strokeStyle = this.skin === 'gun_frost'
+      ? 'rgba(150,232,255,0.75)'
+      : (this.skin === 'gun_gold' ? 'rgba(255,206,120,0.6)' : 'rgba(170,200,220,0.22)');
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.moveTo(-L * 0.96, 7);
+    c.lineTo(-L * 0.52, 10);
+    c.stroke();
+    c.globalAlpha = 1;
+
+    // 枪口火光：多瓣星芒
     if (this.flash > 0) {
-      var f = this.flash;
+      var fv = this.flash;
       c.save();
-      c.translate(-L - 10, 0);
-      c.rotate(-tilt);                       // 星芒保持正向
-      c.globalAlpha = Math.max(0, f);
-      var gg = c.createRadialGradient(0, 0, 0, 0, 0, 52 * f + 10);
+      c.translate(-L * 1.06, -4);
+      c.globalAlpha = Math.max(0, fv);
+      var gg = c.createRadialGradient(0, 0, 0, 0, 0, 76 * fv + 14);
       gg.addColorStop(0, 'rgba(255,255,255,0.98)');
-      gg.addColorStop(0.32, 'rgba(' + pal.flash.join(',') + ',0.92)');
+      gg.addColorStop(0.28, 'rgba(' + pal.flash.join(',') + ',0.92)');
       gg.addColorStop(1, 'rgba(' + pal.flash.join(',') + ',0)');
       c.fillStyle = gg;
-      c.beginPath(); c.arc(0, 0, 52 * f + 10, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(0, 0, 76 * fv + 14, 0, Math.PI * 2); c.fill();
 
-      c.strokeStyle = 'rgba(255,238,190,' + (0.9 * f) + ')';
-      c.lineWidth = 2;
-      for (var k = 0; k < 6; k++) {
-        var ang = k * Math.PI / 3 + f * 0.6;
-        var len = (14 + 26 * (1 - f)) * f + 10;
+      c.strokeStyle = 'rgba(255,244,206,' + (0.92 * fv) + ')';
+      c.lineCap = 'round';
+      for (var pk = 0; pk < 7; pk++) {
+        var ang = pk * Math.PI * 2 / 7 + fv * 0.5;
+        var len = (18 + 34 * (1 - fv)) * fv + 8;
+        c.lineWidth = pk % 2 ? 1.6 : 3.2;
         c.beginPath();
         c.moveTo(0, 0);
-        c.lineTo(Math.cos(ang) * len, Math.sin(ang) * len);
+        c.lineTo(Math.cos(ang) * len, Math.sin(ang) * len * 0.72);
         c.stroke();
       }
       c.restore();
     }
+
     c.restore();
   };
 
   Gunfight.prototype.drawVignette = function (c, W, H) {
-    if (this.wrongFlash > 0) {
-      var g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.30, W / 2, H / 2, Math.max(W, H) * 0.72);
-      g.addColorStop(0, 'rgba(255,40,30,0)');
-      g.addColorStop(1, 'rgba(255,40,30,' + (this.wrongFlash * 0.55) + ')');
+    // 常驻四角压暗，把注意力收在画面中央
+    var base = c.createRadialGradient(W / 2, H * 0.48, Math.min(W, H) * 0.34, W / 2, H * 0.48, Math.max(W, H) * 0.80);
+    base.addColorStop(0, 'rgba(0,0,0,0)');
+    base.addColorStop(1, 'rgba(0,0,0,0.42)');
+    c.fillStyle = base;
+    c.fillRect(0, 0, W, H);
+
+    // 打错/超时：暗红战术血雾
+    if (this.bloodFlash > 0) {
+      var b = this.bloodFlash;
+      var g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.24, W / 2, H / 2, Math.max(W, H) * 0.74);
+      g.addColorStop(0, 'rgba(150,20,16,0)');
+      g.addColorStop(0.62, 'rgba(150,20,16,' + (0.34 * b) + ')');
+      g.addColorStop(1, 'rgba(210,32,24,' + (0.62 * b) + ')');
       c.fillStyle = g;
       c.fillRect(0, 0, W, H);
+    }
+
+    // 受击横纹，模拟镜头被打偏
+    if (this.bloodFlash > 0.4) {
+      c.save();
+      c.globalAlpha = (this.bloodFlash - 0.4) * 0.5;
+      c.fillStyle = 'rgba(255,60,50,0.35)';
+      for (var y = 0; y < H; y += 6) c.fillRect(0, y, W, 1);
+      c.restore();
     }
   };
 

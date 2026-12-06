@@ -2498,7 +2498,7 @@
     background: #08121a;
     touch-action: manipulation;
   }
-  #gf-canvas { display: block; width: 100%; height: 100%; }
+  #gf-canvas { display: block; width: 100%; height: 100%; position: relative; z-index: 0; }
 
   .gf-hud {
     position: absolute;
@@ -2542,7 +2542,7 @@
   .gf-hint {
     position: absolute;
     left: 50%;
-    top: calc(52px + env(safe-area-inset-top, 0px));
+    top: calc(66px + env(safe-area-inset-top, 0px));   /* 让开 18px 罗盘刻度条 */
     transform: translateX(-50%);
     z-index: 11;
     max-width: 74%;
@@ -2807,7 +2807,7 @@
   }
   body.is-landscape .ms-btn { font-size: 10.5px; padding: 5px 4px; }
 
-  body.is-landscape #gf-hint { top: calc(46px + env(safe-area-inset-top, 0px)); }
+  body.is-landscape #gf-hint { top: calc(62px + env(safe-area-inset-top, 0px)); }
   body.is-landscape .gf-bottom { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
   body.is-landscape .gf-round { width: 42px; height: 42px; font-size: 16px; }
 
@@ -3406,7 +3406,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v73</span>
+      <span class="splash-ver" id="splash-ver">v74</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -3751,10 +3751,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="js/levels.js?v=73"></script>
-<script src="js/audio.js?v=73"></script>
-<script src="js/engine.js?v=73"></script>
-<script src="js/cloud.js?v=73"></script>
+<script src="js/levels.js?v=74"></script>
+<script src="js/audio.js?v=74"></script>
+<script src="js/engine.js?v=74"></script>
+<script src="js/cloud.js?v=74"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();
