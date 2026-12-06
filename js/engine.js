@@ -60,6 +60,100 @@
     if (holdMs) agentTimer = setTimeout(agentHide, holdMs);
   }
 
+  /* ================================================================ 过场视频
+   * 三段静音过场：每日空投 / 第 6 关 BOSS / 直升机撤离。
+   * 自动播放被拦、1.2s 没起播、或时长 1.3 倍仍没 ended，都直接放行，
+   * 绝不把流程卡在遮罩里；切屏/回大厅立刻 pause + 归零 + 收起。 */
+  var CUT_VER = 'cut1';
+  var CUT_SRC = {
+    airdrop: 'assets/videos/cutscene_airdrop',
+    boss: 'assets/videos/cutscene_boss',
+    evac: 'assets/videos/cutscene_evac'
+  };
+  var cutOverlay = null, cutVideoEl = null, cutActive = false;
+  var cutDone = null, cutStartWatch = null, cutHardStop = null;
+
+  function cutNode() {
+    if (!cutOverlay) {
+      cutOverlay = $('cutscene');
+      cutVideoEl = $('cut-video');
+      var sk = $('cut-skip');
+      if (sk) sk.addEventListener('click', function () { cutStop(true); });
+      if (cutVideoEl) {
+        cutVideoEl.addEventListener('ended', function () { cutStop(false); });
+        cutVideoEl.addEventListener('error', function () { cutStop(true); });
+        cutVideoEl.addEventListener('loadedmetadata', function () {
+          clearTimeout(cutHardStop);
+          var d = cutVideoEl.duration;
+          if (!isFinite(d) || d <= 0) d = 12;
+          cutHardStop = setTimeout(function () { cutStop(true); }, (d * 1.3 + 2) * 1000);
+        });
+      }
+    }
+    return !!(cutOverlay && cutVideoEl);
+  }
+
+  function cutClearTimers() {
+    clearTimeout(cutStartWatch); cutStartWatch = null;
+    clearTimeout(cutHardStop); cutHardStop = null;
+  }
+
+  function cutHide() {
+    cutClearTimers();
+    if (cutVideoEl) {
+      try { cutVideoEl.pause(); } catch (e) {}
+      try { cutVideoEl.removeAttribute('src'); cutVideoEl.load(); } catch (e) {}
+      try { cutVideoEl.currentTime = 0; } catch (e) {}
+    }
+    if (cutOverlay) {
+      cutOverlay.classList.remove('show');
+      cutOverlay.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  /* 切屏清理：只收摊，不回调、不推进流程 */
+  function cutsceneClose() {
+    cutDone = null;
+    if (cutActive || (cutOverlay && cutOverlay.classList.contains('show'))) {
+      cutActive = false;
+      cutHide();
+    }
+  }
+
+  /* 收场并继续：skipped=true 表示跳过/超时/出错 */
+  function cutStop(skipped) {
+    if (!cutActive) return;
+    cutActive = false;
+    var cb = cutDone;
+    cutDone = null;
+    cutHide();
+    if (cb) cb(!!skipped);
+  }
+
+  function playCutscene(name, onDone) {
+    var src = CUT_SRC[name];
+    if (!src || !cutNode()) { if (onDone) onDone(true); return; }
+    cutsceneClose();                       // 先把上一段收干净
+    cutActive = true;
+    cutDone = onDone || null;
+    cutOverlay.setAttribute('data-cut', name);
+    cutOverlay.classList.add('show');
+    cutOverlay.setAttribute('aria-hidden', 'false');
+
+    cutVideoEl.src = src + '.mp4?v=' + CUT_VER;
+    try { cutVideoEl.currentTime = 0; } catch (e) {}
+    var p = cutVideoEl.play();
+    if (p && p.catch) p.catch(function () { cutStop(true); });
+
+    /* 微信里最常见的是策略拦了或网慢：1.2s 还没真正起播就直接放行 */
+    cutStartWatch = setTimeout(function () {
+      if (!cutActive) return;
+      if (cutVideoEl.currentTime < 0.04 && cutVideoEl.readyState < 3) cutStop(true);
+    }, 1200);
+    /* 连 metadata 都没来的兜底 */
+    cutHardStop = setTimeout(function () { cutStop(true); }, 16000);
+  }
+
   /* 等当前语音讲完再插播中文（最多等 2.5s），避免开场引导被残句顶掉 */
   function whenVoiceIdle(fn, maxMs) {
     var t0 = Date.now();
@@ -994,6 +1088,7 @@
 
   function showScreen(id) {
     agentHide();                      // 换页先收起，具体页面再按需亮起
+    cutsceneClose();                  // 切页立刻停掉过场，绝不留后台播放
     var list = document.querySelectorAll('.screen');
     for (var i = 0; i < list.length; i++) list[i].classList.remove('active');
     var el = $(id);
@@ -6536,6 +6631,12 @@
     showScreen('screen-scope');
     if (lv && lv.scope && lv.scope.boss && S.playBgm) S.playBgm('boss');
     setHud('开镜');
+    /* 第 6 关 BOSS 登场过场：播完/跳过才真正进弱点开镜；普通开镜关不插 */
+    if (lv && lv.scope && lv.scope.boss) playCutscene('boss', function () { beginScope(); });
+    else beginScope();
+  }
+
+  function beginScope() {
     scopeStage = new ScopeStage(state.level, function () {
       scopeStage = null;
       nextStage();
@@ -7179,7 +7280,9 @@
     }, { daily: true, waves: 5, noElite: true, words: words });
     gf.holdFirst = true;
     gf.start();
-    startWithGuide('daily_airdrop', function () { if (gf) gf.releaseFirst(); });
+    /* 中文引导与「空投降临」过场同时起：引导只有 3.5s，视频 10s，跳过后也不会重复播 */
+    if (S.playGuide) S.playGuide('daily_airdrop');
+    playCutscene('airdrop', function () { if (gf) gf.releaseFirst(); });
   }
 
   function finishDaily(res) {
@@ -7319,6 +7422,12 @@
   }
 
   function startEvac() {
+    stopRepeat();
+    /* 直升机接应过场：播完/跳过才进撤离结算 */
+    playCutscene('evac', function () { beginEvac(); });
+  }
+
+  function beginEvac() {
     var lv = state.level;
     var bub = $('word-bubble');
     if (bub) bub.classList.remove('show');
@@ -7447,6 +7556,7 @@
       if (document.hidden) {
         stopRepeat();
         if (S.stopVoices) S.stopVoices();
+        if (cutActive) cutStop(true);      // 切到后台：停视频并放行，回来不残留
       }
     });
 
