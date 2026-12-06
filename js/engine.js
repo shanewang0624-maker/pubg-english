@@ -2850,6 +2850,28 @@
     var idx = 0;
     var gained = 0;
 
+    // 第 5 关：激光破冰门的充能槽与冰层
+    var isLaser = !!cfg.laser;
+    var iceDoor = $('ice-door');
+    var chargeBox = $('laser-charge');
+
+    if (isLaser) {
+      iceDoor.classList.remove('shatter');
+      iceDoor.classList.add('show');
+      chargeBox.innerHTML = '';
+      cfg.clues.forEach(function () {
+        var slot = document.createElement('div');
+        slot.className = 'lc-slot';
+        slot.innerHTML = '<i></i>';
+        chargeBox.appendChild(slot);
+      });
+      chargeBox.classList.add('show');
+    } else {
+      iceDoor.classList.remove('show', 'shatter');
+      chargeBox.classList.remove('show');
+      chargeBox.innerHTML = '';
+    }
+
     // 密码箱用实拍图，缺图时退回 emoji
     var safeSrc = trimmedSrc('prop_safe');
     $('cipher-safe').innerHTML = safeSrc ? '<img src="' + safeSrc + '" alt="safe">' : '🔒';
@@ -2857,7 +2879,9 @@
     function render() {
       var clue = cfg.clues[idx];
       $('cipher-clue').innerHTML = '<div class="clue-emoji">' + clue.hint + '</div><div class="clue-text">' + clue.text + '</div>';
-      $('cipher-status').textContent = '线索 ' + (idx + 1) + ' / ' + cfg.clues.length + ' · 每对一条开一节锁';
+      $('cipher-status').textContent = isLaser
+        ? '充能 ' + idx + ' / ' + cfg.clues.length + ' · 答对一格，激光融开一层冰'
+        : '线索 ' + (idx + 1) + ' / ' + cfg.clues.length + ' · 每对一条开一节锁';
       $('cipher-safe').classList.remove('open');
 
       var answer = lv.words.filter(function (w) { return w.id === clue.answer; })[0];
@@ -2879,6 +2903,28 @@
             done = true;
             btn.classList.add('right');
             markWord(w, true);
+
+            if (isLaser) {
+              // 充能一格
+              var slots = chargeBox.children;
+              if (slots[idx]) slots[idx].classList.add('on');
+
+              // 射一发激光 + 冰屑火花
+              var beam = $('laser-beam');
+              beam.classList.remove('fire');
+              void beam.offsetWidth;
+              beam.classList.add('fire');
+              for (var sp2 = 0; sp2 < 10; sp2++) {
+                var shard = document.createElement('div');
+                shard.className = 'ice-shard';
+                shard.style.setProperty('--dx', (rnd(-70, 70)) + 'px');
+                shard.style.setProperty('--dy', (rnd(-80, -20)) + 'px');
+                iceDoor.appendChild(shard);
+                setTimeout((function (el) { return function () { el.remove(); }; })(shard), 800);
+              }
+              S.sfx.laser();
+            }
+
             S.sfx.metal();
             S.speak(w.en, 1.0);
             bubble(w, 1600);
@@ -2894,11 +2940,27 @@
               setTimeout(function () { dial.classList.remove('turn'); }, 580);
             }
 
-            $('cipher-status').textContent = '咔哒！一节锁开了 +1000';
+            $('cipher-status').textContent = isLaser
+              ? '激光命中！冰层融开一格 · 充能 +1'
+              : '咔哒！一节锁开了 +1000';
             setTimeout(function () {
               idx++;
               if (idx >= cfg.clues.length) {
                 $('cipher-safe').classList.add('open');
+
+                if (isLaser) {
+                  iceDoor.classList.add('shatter');
+                  for (var sh = 0; sh < 16; sh++) {
+                    var big = document.createElement('div');
+                    big.className = 'ice-shard';
+                    big.style.width = rnd(10, 18) + 'px';
+                    big.style.height = big.style.width;
+                    big.style.setProperty('--dx', rnd(-120, 120) + 'px');
+                    big.style.setProperty('--dy', rnd(-110, 90) + 'px');
+                    iceDoor.appendChild(big);
+                  }
+                }
+
                 S.sfx.gold();
                 flyGoldBars(9);
                 $('cipher-status').textContent = '金库箱全开！+' + gained + ' 金币';
@@ -2910,6 +2972,15 @@
           } else {
             btn.classList.add('wrong');
             markWord(answer, false);
+
+            if (isLaser) {
+              var wrap = $('cipher-lockwrap');
+              wrap.classList.remove('freeze');
+              void wrap.offsetWidth;
+              wrap.classList.add('freeze');
+              setTimeout(function () { wrap.classList.remove('freeze'); }, 460);
+            }
+
             S.sfx.error();
             bubble(answer, 1800);
             S.speak(answer.en, 0.7);

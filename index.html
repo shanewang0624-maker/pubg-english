@@ -1398,6 +1398,170 @@
   .cipher-opt.right { border-color: var(--green); background: rgba(34,197,94,0.16); }
   .cipher-opt.wrong { border-color: var(--red); opacity: 0.55; animation: shake 0.35s; }
 
+  /* ---------------------------------------------------------- 冰封激光破冰门（第5关） */
+  .ice-door {
+    position: absolute;
+    inset: -12px;
+    border-radius: 26px;
+    pointer-events: none;
+    display: none;
+    border: 3px solid rgba(206,244,255,0.85);
+    background: linear-gradient(142deg, rgba(185,235,255,0.16), rgba(84,164,214,0.06) 60%, rgba(200,245,255,0.14));
+    box-shadow: 0 0 32px rgba(120,220,255,0.55), 0 0 70px rgba(90,190,255,0.28), inset 0 0 38px rgba(150,230,255,0.32);
+    transition: opacity .4s, transform .4s;
+  }
+
+  .ice-door.show { display: block; }
+
+  /* 霜冰裂纹：交叉斜纹 + 竖向拉丝，模拟冻结的冰层 */
+  .ice-crack {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    opacity: 0.75;
+    background-image:
+      repeating-linear-gradient(58deg, rgba(255,255,255,0.20) 0 1px, transparent 1px 18px),
+      repeating-linear-gradient(-64deg, rgba(210,245,255,0.16) 0 1px, transparent 1px 26px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,0.10) 0 1px, transparent 1px 9px);
+  }
+
+  .ice-frost {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(circle at 30% 24%, rgba(255,255,255,0.30), transparent 42%),
+                radial-gradient(circle at 76% 78%, rgba(220,250,255,0.24), transparent 46%);
+    mix-blend-mode: screen;
+    opacity: 0.7;
+  }
+
+  /* 冰棱边框：四个角的小三角 */
+  .ice-door::before,
+  .ice-door::after {
+    content: '';
+    position: absolute;
+    width: 0;
+    height: 0;
+    border-style: solid;
+    filter: drop-shadow(0 0 6px rgba(160,235,255,0.8));
+  }
+
+  .ice-door::before {
+    left: 6px; top: 6px;
+    border-width: 16px 16px 0 0;
+    border-color: rgba(220,250,255,0.85) transparent transparent transparent;
+  }
+
+  .ice-door::after {
+    right: 6px; bottom: 6px;
+    border-width: 0 0 16px 16px;
+    border-color: transparent transparent rgba(220,250,255,0.85) transparent;
+  }
+
+  .ice-door.shatter {
+    animation: iceShatter .62s ease-out forwards;
+  }
+
+  @keyframes iceShatter {
+    0%   { opacity: 1; transform: scale(1); }
+    35%  { opacity: 1; transform: scale(1.06); }
+    100% { opacity: 0; transform: scale(1.28); filter: blur(3px); }
+  }
+
+  /* 激光束：从门下方射向锁芯 */
+  .laser-beam {
+    position: absolute;
+    left: 50%;
+    bottom: -18px;
+    width: 4px;
+    height: 150px;
+    margin-left: -2px;
+    pointer-events: none;
+    border-radius: 3px;
+    background: linear-gradient(180deg,
+      rgba(255,180,90,0) 0%,
+      rgba(255,140,60,0.85) 26%,
+      #fff3c4 52%,
+      rgba(255,150,70,0.9) 74%,
+      rgba(255,120,50,0) 100%);
+    box-shadow: 0 0 18px rgba(255,150,70,0.9);
+    transform-origin: bottom center;
+    opacity: 0;
+  }
+
+  .laser-beam.fire { animation: laserFire .5s ease-out; }
+
+  @keyframes laserFire {
+    0%   { opacity: 0; transform: scaleY(0.15) scaleX(0.4); }
+    18%  { opacity: 1; transform: scaleY(1) scaleX(1); }
+    70%  { opacity: 0.9; transform: scaleY(1.02) scaleX(0.7); }
+    100% { opacity: 0; transform: scaleY(1) scaleX(0.2); }
+  }
+
+  /* 充能槽 */
+  .laser-charge {
+    display: none;
+    gap: 7px;
+    padding: 2px 0 8px;
+    flex: 0 0 auto;
+  }
+
+  .laser-charge.show { display: flex; }
+
+  .lc-slot {
+    flex: 1 1 0;
+    height: 9px;
+    border-radius: 5px;
+    background: rgba(120,200,255,0.12);
+    border: 1px solid rgba(160,230,255,0.32);
+    overflow: hidden;
+    position: relative;
+  }
+
+  .lc-slot i {
+    position: absolute;
+    inset: 0;
+    transform: scaleX(0);
+    transform-origin: left center;
+    background: linear-gradient(90deg, #ff8a3d, #ffd166 70%, #fff3c4);
+    box-shadow: 0 0 14px rgba(255,150,70,0.75);
+    transition: transform .45s cubic-bezier(.2,.8,.3,1.2);
+  }
+
+  .lc-slot.on i { transform: scaleX(1); }
+  .lc-slot.on { border-color: rgba(255,180,90,0.8); }
+
+  /* 选错的霜冻抖动 */
+  #cipher-lockwrap.freeze {
+    animation: freezeShake .42s cubic-bezier(.36,.07,.19,.97);
+  }
+
+  @keyframes freezeShake {
+    10%, 90% { transform: translate(-2px, 1px); }
+    20%, 80% { transform: translate(3px, -2px); }
+    30%, 50%, 70% { transform: translate(-4px, 2px); }
+    40%, 60% { transform: translate(4px, -1px); }
+  }
+
+  /* 碎冰块 */
+  .ice-shard {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    background: linear-gradient(160deg, rgba(235,252,255,0.95), rgba(140,215,245,0.7));
+    box-shadow: 0 0 8px rgba(180,240,255,0.85);
+    pointer-events: none;
+    animation: shardFly .75s ease-out forwards;
+  }
+
+  @keyframes shardFly {
+    0%   { transform: translate(-50%,-50%) scale(1); opacity: 1; }
+    100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.2) rotate(220deg); opacity: 0; }
+  }
+
   /* ---------------------------------------------------------- 军械库 */
   #screen-armory { justify-content: center; }
 
@@ -1755,12 +1919,19 @@
     <!-- 密码箱 -->
     <section class="screen" id="screen-cipher">
       <div class="cipher-top">
-        <div class="safe-wrap">
+        <div class="safe-wrap" id="cipher-lockwrap">
           <div id="cipher-safe">🔒</div>
           <div class="dial" id="cipher-dial"></div>
+          <!-- 第 5 关：冰封门层 + 激光束（laser 模式才显示） -->
+          <div id="ice-door" class="ice-door">
+            <div class="ice-crack"></div>
+            <div class="ice-frost"></div>
+          </div>
+          <div id="laser-beam" class="laser-beam"></div>
         </div>
         <div id="cipher-clue"></div>
       </div>
+      <div id="laser-charge" class="laser-charge"></div>
       <div id="cipher-options"></div>
       <div id="cipher-status">线索 1 / 2</div>
     </section>
@@ -1804,9 +1975,9 @@
   </main>
 </div>
 
-<script src="js/levels.js?v=33"></script>
-<script src="js/audio.js?v=33"></script>
-<script src="js/engine.js?v=33"></script>
+<script src="js/levels.js?v=34"></script>
+<script src="js/audio.js?v=34"></script>
+<script src="js/engine.js?v=34"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();

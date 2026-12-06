@@ -238,10 +238,12 @@
       },
       scope: { rounds: 4, options: 3 },
       cipher: {
-        laser: true,          // 激光破冰门：按音节顺序充能
+        laser: true,          // 激光破冰门：答对一格充能，满格融冰
         clues: [
           { hint: '🐟', text: '冰层下有鱼群游过，箱子里是它？', answer: 'fish' },
-          { hint: '⭐', text: '冰晶折射出五道光，最亮那个是什么？', answer: 'star' }
+          { hint: '⭐', text: '冰晶折射出五道光，最亮那个是什么？', answer: 'star' },
+          { hint: '🚢', text: '冰面远处漂来一艘大船，它是什么？', answer: 'ship' },
+          { hint: '🐸', text: '冰棱里冻着一只会跳的小家伙，是它？', answer: 'frog' }
         ]
       },
       reward: { crate: 110, hit: 160, clear: 800 }
