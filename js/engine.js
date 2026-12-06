@@ -605,6 +605,8 @@
         r.bountyStreak = 0;
         state.coins += BOUNTY_PAY;
         state.bountyBonus = (state.bountyBonus || 0) + BOUNTY_PAY;
+        state.bountyCleared = state.bountyCleared || [];
+        state.bountyCleared.push(word.id);
         persist();
         toast('解除悬赏！' + word.en + ' +500 金币');
         tierPop(word, 5, BOUNTY_PAY, '解除悬赏', '悬赏解除');
@@ -891,6 +893,8 @@
     for (var i = 0; i < list.length; i++) list[i].classList.remove('active');
     var el = $(id);
     if (el) el.classList.add('active');
+
+    document.body.setAttribute('data-screen', id);
 
     var track = BGM_FOR_SCREEN[id];
     if (track && S && S.playBgm) S.playBgm(track);
@@ -6723,6 +6727,9 @@
     if (!words.length) { toast('先去突围听几个单词'); return; }
 
     state.daily = true;
+    state.tierBase = {};
+    state.bountyCleared = [];
+    words.forEach(function (w) { state.tierBase[w.id] = tierOf(w.id); });
     showScreen('screen-gunfight');
     document.body.classList.add('immersive');
     setHud('每日空投');
@@ -6767,7 +6774,9 @@
       });
     }
 
+    var goldGain = state.goldBonus || 0;
     state.coins += coins;
+    state.goldBonus = 0;
     persist();
     updateDailyDot();
     if (S.playBgm) S.playBgm('victory');
@@ -6776,52 +6785,123 @@
     state.dailyEvac = true;
     setHud('空投补给');
 
-    $('evac-title').textContent = first ? '空投补给 · 首通入库' : '空投补给 · 今日再练';
-    $('evac-coins').textContent = coins;
-    $('evac-total').textContent = state.coins;
-    $('evac-equip').textContent = 'Lv.' + state.equip;
-
-    var brk = $('evac-break');
-    if (brk) {
-      brk.innerHTML =
-        '<div class="eb-row"><span>每日空投' + (first ? '首通' : '重复练习') + '</span><b>+' + coins + '</b></div>' +
-        (first ? '<div class="eb-row"><span>战术透视卡</span><b>+1</b></div>' : '<div class="eb-row dim"><span>透视卡</span><b>今日已领</b></div>') +
-        (flawless ? '<div class="eb-row gold"><span>零失误升大金</span><b>' + flawless + ' 词</b></div>' : '');
-    }
-
-    var grid = $('evac-words');
-    grid.innerHTML = '';
+    var words = [];
     var shownIds = {};
     (res.hitWords || []).forEach(function (w) {
       if (shownIds[w.id]) return;
       shownIds[w.id] = 1;
-      var item = document.createElement('button');
-      item.className = 'evac-word';
-      item.innerHTML = '<img alt=""><div class="ew-en">' + phonics(w.en) + '</div><div class="ew-zh">' + w.zh + '</div>';
-      item.querySelector('img').src = wordTile(w).src;
-      item.addEventListener('click', function () { S.sfx.click(); S.speakWord(w.en, { mode: 'normal' }); });
-      grid.appendChild(item);
+      words.push(w);
+    });
+
+    renderEvac({
+      sub: '空投补给完成',
+      total: coins + goldGain,
+      chips: [
+        { tone: 'gold', label: (first ? '首通 +' : '再练 +') + coins },
+        first ? { tone: 'cyan', label: '透视卡 +1' } : null,
+        flawless ? { tone: 'red', label: '零失误升大金 ' + flawless + ' 词' } : null
+      ],
+      words: words
     });
   }
 
   /* ================================================================ 撤离结算 */
 
+  /* 本局成长角标：优先级 大金 > 悬赏解除 > 蓝 > 绿 > 新解锁 */
+  function growthTag(id) {
+    var base = (state.tierBase && state.tierBase[id]) || 0;
+    var now = tierOf(id);
+    if (now >= 4 && base < 4) return { cls: 'gold', label: '传世大金' };
+    if ((state.bountyCleared || []).indexOf(id) >= 0) return { cls: 'red', label: '悬赏解除' };
+    if (now >= 3 && base < 3) return { cls: 'blue', label: '↑ 蓝装' };
+    if (now >= 2 && base < 2) return { cls: 'green', label: '↑ 绿装' };
+    if (now >= 1 && base < 1) return { cls: 'new', label: '新解锁' };
+    return null;
+  }
+
+  /* 大数字滚动递增 */
+  function countUpGain(el, to) {
+    if (!el) return;
+    if (countUpGain._raf) cancelAnimationFrame(countUpGain._raf);
+    el.classList.remove('pop');
+    void el.offsetWidth;
+    el.classList.add('pop');
+    var t0 = performance.now(), dur = 720;
+    (function step(ts) {
+      var p = Math.min(1, (ts - t0) / dur);
+      var e = 1 - Math.pow(1 - p, 3);
+      el.textContent = '+' + Math.round(to * e);
+      if (p < 1) countUpGain._raf = requestAnimationFrame(step);
+      else el.textContent = '+' + Math.round(to);
+    })(t0);
+  }
+
+  /* 三段式收获页：顶部战果、中部单词、底部操作 */
+  function renderEvac(opt) {
+    var sub = $('evac-sub');
+    if (sub) sub.textContent = opt.sub || '';
+    var bal = $('evac-balance');
+    if (bal) bal.textContent = fmtNum(state.coins);
+
+    var chips = $('evac-chips');
+    if (chips) {
+      chips.innerHTML = '';
+      (opt.chips || []).forEach(function (c) {
+        if (!c) return;
+        var el = document.createElement('span');
+        el.className = 'ec-chip ' + (c.tone || '');
+        el.textContent = c.label;
+        chips.appendChild(el);
+      });
+    }
+
+    var grid = $('evac-words');
+    grid.innerHTML = '';
+    var list = opt.words || [];
+    // 3 / 5 张时换列数，避免 2×2 或 4×1 里空一格
+    grid.classList.toggle('n3', list.length === 3);
+    grid.classList.toggle('n5', list.length === 5);
+    list.forEach(function (w) {
+      var tier = tierOf(w.id);
+      var tag = growthTag(w.id);
+      var card = document.createElement('button');
+      card.className = 'evac-card q' + tier;
+      card.innerHTML =
+        (tag ? '<span class="ec-tag ' + tag.cls + '">' + tag.label + '</span>' : '') +
+        '<span class="ec-crest"><i></i></span>' +
+        '<span class="ec-en">' + phonics(w.en) + '</span>' +
+        '<span class="ec-zh">' + w.zh + '</span>';
+      card.addEventListener('click', function () {
+        S.unlock();
+        S.speakWord(w.en, { mode: 'normal' });
+        card.classList.remove('read');
+        void card.offsetWidth;
+        card.classList.add('read');
+      });
+      grid.appendChild(card);
+    });
+
+    countUpGain($('evac-gain'), Math.max(0, opt.total || 0));
+  }
+
   function startEvac() {
     var lv = state.level;
     var bub = $('word-bubble');
     if (bub) bub.classList.remove('show');
+    var tt = $('toast');
+    if (tt) tt.classList.remove('show');
     showScreen('screen-evac');
     S.setEnergy(false);
 
-    /* 结算明细：
-       基础金币 + 无伤 ×1.5 → 再乘空投 ×2；
-       悬赏赏金与升金奖励在局内已经即时入账，这里只列明不重复加。 */
+    /* 金币算法一律不动：基础 + 无伤 ×1.5，再乘空投 ×2；
+       悬赏与大金在局内已经即时入账，这里只用于展示「本局总收获」。 */
     var base = state.runCoins + (lv.reward ? lv.reward.clear : 0);
     var cleanBonus = state.cleanRun ? Math.round(base * 0.5) : 0;
     var bounty = state.bountyBonus || 0;
     var goldPay = state.goldBonus || 0;
     var doubled = !!state.flareUsed;
     var total = (base + cleanBonus) * (doubled ? 2 : 1);
+    var gained = total + bounty + goldPay;
 
     state.coins += total;
     state.runCoins = 0;
@@ -6834,43 +6914,16 @@
     persist();
     setHud('撤离成功');
 
-    $('evac-title').textContent = '撤离成功 · ' + lv.name;
-    var ec = $('evac-coins');
-    if (ec) {
-      ec.classList.remove('doubled');
-      if (doubled || state.cleanRun) { void ec.offsetWidth; ec.classList.add('doubled'); }
-    }
-    $('evac-coins').textContent = total;
-    $('evac-total').textContent = state.coins;
-    $('evac-equip').textContent = 'Lv.' + state.equip;
-
-    var brk = $('evac-break');
-    if (brk) {
-      brk.innerHTML =
-        '<div class="eb-row"><span>基础撤离金币</span><b>+' + base + '</b></div>' +
-        (state.cleanRun ? '<div class="eb-row gold"><span>无伤突围加成 ×1.5</span><b>+' + cleanBonus + '</b></div>' : '') +
-        (doubled ? '<div class="eb-row gold"><span>空投信号枪 ×2</span><b>本局加倍</b></div>' : '') +
-        (bounty ? '<div class="eb-row dim"><span>悬赏赏金（已即时入账）</span><b>+' + bounty + '</b></div>' : '') +
-        (goldPay ? '<div class="eb-row dim"><span>传世大金奖励（已即时入账）</span><b>+' + goldPay + '</b></div>' : '');
-    }
-
-    var grid = $('evac-words');
-    grid.innerHTML = '';
-    lv.words.forEach(function (w) {
-      var item = document.createElement('button');
-      item.className = 'evac-word';
-      item.innerHTML =
-        '<img alt="">' +
-        '<div class="ew-en">' + phonics(w.en) + '</div>' +
-        '<div class="ew-zh">' + w.zh + '</div>';
-      item.querySelector('img').src = wordTile(w).src;
-      item.addEventListener('click', function () {
-        S.sfx.click();
-        S.speak(w.en, 0.96);
-        bubble(w, 1400);
-        item.classList.add('read');
-      });
-      grid.appendChild(item);
+    renderEvac({
+      sub: '撤离成功 · ' + lv.name,
+      total: gained,
+      chips: [
+        state.cleanRun ? { tone: 'gold', label: '无伤 ×1.5' } : null,
+        doubled ? { tone: 'gold', label: '空投 ×2' } : null,
+        bounty ? { tone: 'red', label: '悬赏 +' + bounty } : null,
+        goldPay ? { tone: 'gold', label: '升大金 +' + goldPay } : null
+      ],
+      words: lv.words
     });
   }
 
@@ -6890,6 +6943,9 @@
     state.spellDone = false;
     state.dailyEvac = false;
     state.daily = false;
+    state.tierBase = {};
+    state.bountyCleared = [];
+    (state.level.words || []).forEach(function (w) { state.tierBase[w.id] = tierOf(w.id); });
     S.preload(state.level.words);
     // 预生成单词贴图，避免跑酷第一波箱子图案还没解码出来
     state.level.words.forEach(function (w) { wordTile(w); });

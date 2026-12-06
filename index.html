@@ -2106,41 +2106,243 @@
 
   #armory-word.glow { text-shadow: 0 0 22px rgba(245,185,66,0.9); }
 
-  /* ---------------------------------------------------------- 撤离 */
-  .evac-head { flex: 0 0 auto; text-align: center; padding-top: 6px; }
-  .evac-title { font-size: 17px; font-weight: 900; line-height: 1.35; padding: 0 18px; }
-  .evac-coins-big { font-size: 40px; font-weight: 900; color: var(--gold-2); margin: 2px 0 0; }
-  .evac-coins-big small { font-size: 13px; color: var(--muted); font-weight: 700; }
+  /* ---------------------------------------------------------- 撤离：三段式收获页 */
+  #screen-evac {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 16px calc(18px + env(safe-area-inset-bottom, 0px));
+    overflow: hidden;
+  }
+  #screen-evac.active { display: flex; }
 
-  .evac-stats { display: flex; justify-content: center; gap: 8px; margin-top: 6px; }
+  /* 右上角极简余额胶囊 */
+  .evac-balance {
+    position: absolute;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(245,185,66,0.26);
+    background: rgba(10,18,26,0.55);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    font-size: 10.5px;
+    font-weight: 800;
+    color: #ffd479;
+  }
+  .eb-coin { font-size: 10px; opacity: 0.9; }
 
-  #evac-words {
-    flex: 1 1 auto;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    align-content: start;
-    overflow-y: auto;
-    min-height: 0;
-    padding: 10px 0;
+  /* 顶部：1 秒看清赚了多少 */
+  .evac-top {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    text-align: center;
+  }
+  .evac-kicker {
+    font-size: 8.5px;
+    letter-spacing: 4px;
+    font-weight: 800;
+    color: rgba(255,214,120,0.5);
+  }
+  .evac-sub {
+    font-size: 13px;
+    font-weight: 800;
+    color: rgba(214,232,244,0.86);
+    padding: 0 14px;
+  }
+  .evac-gain {
+    font-family: "Trebuchet MS", sans-serif;
+    font-size: 46px;
+    font-weight: 900;
+    line-height: 1.02;
+    letter-spacing: 0.5px;
+    background: linear-gradient(180deg, #fff8dc, #ffd479 52%, #dd9f2a);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 6px 20px rgba(255,190,90,0.32));
+  }
+  .evac-gain.pop { animation: gainPop .46s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes gainPop {
+    0%   { transform: scale(0.88); opacity: 0.5; }
+    62%  { transform: scale(1.06); }
+    100% { transform: scale(1); opacity: 1; }
   }
 
-  .evac-word {
-    background: #0f2430;
-    border: 2px solid rgba(255,255,255,0.1);
-    border-radius: var(--r-md);
-    padding: 7px;
-    color: var(--text);
+  .evac-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    min-height: 0;
+    max-width: 92vw;
+  }
+  .ec-chip {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .3px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(255,255,255,0.05);
+    color: rgba(220,236,246,0.9);
+    white-space: nowrap;
+  }
+  .ec-chip.gold { border-color: rgba(255,214,120,0.42); background: rgba(245,185,66,0.13); color: #ffe6b0; }
+  .ec-chip.red { border-color: rgba(248,113,113,0.42); background: rgba(239,68,68,0.13); color: #fecaca; }
+  .ec-chip.cyan { border-color: rgba(103,232,249,0.38); background: rgba(34,211,238,0.10); color: #a5f3fc; }
+
+  /* 中部：本局战利品单词 */
+  #evac-words {
+    flex: 0 1 auto;
+    width: min(430px, 92vw);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    align-content: center;
+    justify-content: center;
+    padding: 9px 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .evac-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 10px 6px 9px;
+    border-radius: 14px;
+    border: 1px solid rgba(255,255,255,0.10);
+    background: linear-gradient(165deg, rgba(24,36,47,0.88), rgba(9,15,21,0.93));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+    color: #f8fafc;
+    cursor: pointer;
+    overflow: hidden;
+    transition: transform .14s, border-color .2s, box-shadow .2s;
+  }
+  .evac-card:active { transform: scale(.97); }
+  .evac-card.q1 { border-color: rgba(226,240,248,0.30); }
+  .evac-card.q2 { border-color: rgba(52,211,153,0.55); box-shadow: inset 0 0 18px rgba(16,185,129,0.12); }
+  .evac-card.q3 { border-color: rgba(96,165,250,0.60); box-shadow: inset 0 0 20px rgba(59,130,246,0.16); }
+  .evac-card.q4 {
+    border-color: rgba(255,214,120,0.85);
+    background:
+      linear-gradient(165deg, rgba(58,44,16,0.86), rgba(12,16,20,0.94)),
+      rgba(9,15,21,0.9);
+    box-shadow: inset 0 0 22px rgba(245,185,66,0.22), 0 0 16px rgba(245,185,66,0.16);
+  }
+  .evac-card.read { animation: cardRead .55s ease-out; }
+  @keyframes cardRead {
+    0%   { box-shadow: 0 0 0 0 rgba(255,214,120,0.55); }
+    55%  { box-shadow: 0 0 22px 5px rgba(255,214,120,0.35); }
+    100% { box-shadow: 0 0 0 0 rgba(255,214,120,0); }
+  }
+
+  /* 品质徽记（顶部的「图标」位置，不用白底贴纸） */
+  .ec-crest {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
     display: flex;
     align-items: center;
-    gap: 8px;
-    cursor: pointer;
+    justify-content: center;
+    border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.05);
+  }
+  .ec-crest i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #e2f0f8;
+    box-shadow: 0 0 8px rgba(226,240,248,0.75);
+  }
+  .q2 .ec-crest { border-color: rgba(52,211,153,0.5); }
+  .q2 .ec-crest i { background: #34d399; box-shadow: 0 0 10px rgba(52,211,153,0.9); }
+  .q3 .ec-crest { border-color: rgba(96,165,250,0.55); }
+  .q3 .ec-crest i { background: #60a5fa; box-shadow: 0 0 10px rgba(96,165,250,0.9); }
+  .q4 .ec-crest { border-color: rgba(255,214,120,0.7); }
+  .q4 .ec-crest i { background: #ffd479; box-shadow: 0 0 12px rgba(255,212,121,1); }
+
+  #evac-words.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  body.is-landscape #evac-words.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  body.is-landscape #evac-words.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+  .ec-en {
+    font-family: "Trebuchet MS", sans-serif;
+    font-size: 23px;
+    font-weight: 900;
+    letter-spacing: .5px;
+    line-height: 1.05;
+  }
+  .evac-card .ch-v, .evac-card .ch-c {
+    display: inline;
+    padding: 0;
+    margin: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .ec-en .ch-v { color: #ff6b6b; }
+  .ec-en .ch-c { color: #f8fafc; }
+  .ec-zh { font-size: 10.5px; font-weight: 700; color: rgba(184,204,216,0.82); }
+
+  /* 本局成长角标 */
+  .ec-tag {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 8px;
+    font-weight: 900;
+    letter-spacing: .3px;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(10,16,22,0.8);
+    color: rgba(220,236,246,0.9);
+    white-space: nowrap;
+  }
+  .ec-tag.gold { border-color: rgba(255,214,120,0.75); background: rgba(90,64,18,0.9); color: #ffe6b0; }
+  .ec-tag.red { border-color: rgba(248,113,113,0.75); background: rgba(96,26,26,0.9); color: #fecaca; }
+  .ec-tag.blue { border-color: rgba(96,165,250,0.75); background: rgba(20,44,86,0.9); color: #bfdbfe; }
+  .ec-tag.green { border-color: rgba(52,211,153,0.7); background: rgba(14,64,48,0.9); color: #a7f3d0; }
+
+  /* 底部操作：居中双胶囊 */
+  .evac-actions {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 9px;
+    width: min(420px, 88vw);
+    margin-top: 6px;
+  }
+  .evac-actions > .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    padding: 11px 0;
+    font-size: 14px;
+    border-radius: 999px;
   }
 
-  .evac-word img { width: 44px; height: 44px; border-radius: 10px; flex: 0 0 auto; }
-  .ew-en { font-size: 20px; }
-  .ew-zh { font-size: 11px; color: #b8ccd8; font-weight: 700; }
-  .evac-word.read { border-color: rgba(34,197,94,0.7); }
+  .btn-bolt { width: 15px; height: 15px; flex: 0 0 auto; }
+  body.is-landscape .btn-bolt { width: 13px; height: 13px; }
+
+  /* 结算页不需要左上角返回键 */
+  body[data-screen="screen-evac"] #fs-back { display: none !important; }
 
   /* ---------------------------------------------------------- 启动遮罩 */
   #boot {
@@ -3334,25 +3536,29 @@
   body.is-landscape .sp-key { height: 34px; font-size: 15px; }
   body.is-landscape .evac-break { width: min(420px, 70%); }
 
-  /* 横屏结算：一屏放下标题、明细、单词与按钮 */
-  body.is-landscape .evac-head { padding-top: 0; }
-  body.is-landscape .evac-title { font-size: 14px; padding: 0; }
-  body.is-landscape .evac-coins-big { font-size: 26px; margin: 0; }
-  body.is-landscape .evac-coins-big small { font-size: 10px; }
-  body.is-landscape .evac-break { width: min(540px, 66%); gap: 2px; margin-top: 3px; }
-  body.is-landscape .eb-row { padding: 2px 8px; font-size: 9.5px; border-radius: 6px; }
-  body.is-landscape .eb-row b { font-size: 10px; }
-  body.is-landscape .evac-stats { margin-top: 3px; gap: 6px; }
-  body.is-landscape .evac-stats .stat { padding: 3px 10px; }
-  body.is-landscape .evac-stats b { font-size: 14px; }
-  body.is-landscape .evac-stats span { font-size: 8.5px; }
-  body.is-landscape #evac-words { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 5px 0; }
-  body.is-landscape .evac-word { padding: 4px 6px; gap: 6px; }
-  body.is-landscape .evac-word img { width: 34px; height: 34px; }
-  body.is-landscape .ew-en { font-size: 13px; }
-  body.is-landscape .ew-zh { font-size: 9px; }
-  body.is-landscape #screen-evac .row { gap: 8px; }
-  body.is-landscape #screen-evac .row > .btn { padding: 9px 12px; font-size: 13px; }
+  /* 横屏结算：一屏放下，4 张单词卡单行 */
+  body.is-landscape #screen-evac {
+    padding: 4px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+    gap: 0;
+    justify-content: center;
+  }
+  body.is-landscape .evac-kicker { display: none; }
+  body.is-landscape .evac-sub { font-size: 11.5px; }
+  body.is-landscape .evac-gain { font-size: 34px; }
+  body.is-landscape .evac-chips { gap: 4px; }
+  body.is-landscape .ec-chip { font-size: 9.5px; padding: 2px 8px; }
+  body.is-landscape #evac-words {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: min(740px, 92vw);
+    gap: 8px;
+    padding: 6px 0;
+  }
+  body.is-landscape .evac-card { padding: 7px 4px 6px; gap: 2px; }
+  body.is-landscape .ec-crest { width: 22px; height: 22px; }
+  body.is-landscape .ec-en { font-size: 18px; }
+  body.is-landscape .ec-zh { font-size: 9px; }
+  body.is-landscape .evac-actions { width: min(420px, 74vw); gap: 8px; margin-top: 3px; }
+  body.is-landscape .evac-actions > .btn { padding: 9px 0; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -3406,7 +3612,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v74</span>
+      <span class="splash-ver" id="splash-ver">v75</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -3695,21 +3901,27 @@
       <div id="armory-chips"></div>
     </section>
 
-    <!-- 撤离 -->
+    <!-- 撤离：只讲「这局收获了什么」 -->
     <section class="screen" id="screen-evac">
-      <div class="evac-head">
-        <div class="evac-title" id="evac-title">撤离成功</div>
-        <div class="evac-coins-big"><span id="evac-coins">0</span><small> 本局金币</small></div>
-        <div class="evac-break" id="evac-break"></div>
-        <div class="evac-stats">
-          <div class="stat"><b id="evac-total">0</b><span>累计资产</span></div>
-          <div class="stat"><b id="evac-equip">Lv.1</b><span>装备等级</span></div>
-        </div>
+      <div class="evac-balance"><span class="eb-coin">🪙</span><b id="evac-balance">0</b></div>
+
+      <div class="evac-top">
+        <div class="evac-kicker" id="evac-kicker">MISSION COMPLETE</div>
+        <div class="evac-sub" id="evac-sub">撤离成功</div>
+        <div class="evac-gain" id="evac-gain">+0</div>
+        <div class="evac-chips" id="evac-chips"></div>
       </div>
+
       <div id="evac-words"></div>
-      <div class="row">
+
+      <div class="evac-actions">
         <button class="btn ghost" id="btn-evac-home">回大厅</button>
-        <button class="btn" id="btn-evac-again">再来一次</button>
+        <button class="btn" id="btn-evac-again">
+          <svg class="btn-bolt" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M13.5 2 4 13.2h6.1L9.4 22 20 10.6h-6.3z"/>
+          </svg>
+          再来一次
+        </button>
       </div>
     </section>
 
@@ -3751,10 +3963,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="js/levels.js?v=74"></script>
-<script src="js/audio.js?v=74"></script>
-<script src="js/engine.js?v=74"></script>
-<script src="js/cloud.js?v=74"></script>
+<script src="js/levels.js?v=75"></script>
+<script src="js/audio.js?v=75"></script>
+<script src="js/engine.js?v=75"></script>
+<script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {
     window.GameApp.init();
