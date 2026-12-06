@@ -1622,7 +1622,7 @@
     var p = this.project(o.z, o.lane);
     var s = p.s;
     var th = (this.level && this.level.theme) || {};
-    var baseSize = this.W * 0.225;   // 箱子收一点，给人物让出比例
+    var baseSize = this.W * 0.252;   // 放大一档：三道间距 0.30W，半宽 0.126 仍不重叠
 
     /* ---------------- 跨轨路障 ---------------- */
     if (o.kind === 'barricade') {
@@ -1650,7 +1650,7 @@
     // 保底可视尺寸：严格透视下远处箱子只有 30px 出头，铭牌上的单词根本看不清。
     // 角色占了画面下方 28%，箱子靠近时必然从它身上掠过——所以关键是「提前可见」：
     // 让远箱够大，玩家在箱子还远时就完成判断，靠近被挡也不影响。
-    var size = Math.max(baseSize * s, this.W * 0.16);
+    var size = Math.max(baseSize * s, this.W * 0.135);
 
     // 落地接触阴影：随纵深缩放 + 柔边渐变，箱子才像压在地上
     var shX = size * 0.44, shY = Math.max(2, size * 0.13);
@@ -1676,6 +1676,9 @@
       c.fillRect(p.x - size, p.y - size * 1.6, size * 2, size * 1.9);
     }
 
+    // 切道对准目标箱：轻微高亮锁定，让孩子知道自己已经站对了道
+    var lockOn = !o.resolved && o.lane === (this.heroLane - 1) && o.z > 0.02 && o.z < 0.55;
+
     var artKey = o.kind === 'gold' ? 'prop_gold' : 'prop_crate';
     var art = trim(img(artKey), artKey);
     var artW, artH;
@@ -1686,7 +1689,13 @@
       artH = art.h * k;
       // 环境色描边：让贴图边缘吃进隧道的光，不再像一张贴纸浮在画面上
       c.save();
-      if (th.rim) { c.shadowColor = th.rim; c.shadowBlur = Math.max(3, artW * 0.085); }
+      if (lockOn) {
+        c.shadowColor = 'rgba(255,232,150,0.95)';
+        c.shadowBlur = Math.max(10, artW * 0.16);
+      } else if (th.rim) {
+        c.shadowColor = th.rim;
+        c.shadowBlur = Math.max(3, artW * 0.085);
+      }
       c.drawImage(art.cv, p.x - artW / 2, p.y - artH, artW, artH);
       c.restore();
     } else {
@@ -1718,8 +1727,16 @@
       var pcx = p.x + artW * 0.13;
       var pcy = p.y - artH * 0.45;
 
-      // 铭牌底板
+      // 底衬光晕：暗隧道里先让箱面「亮起来」，中远景也能一眼看到图案位置
       c.save();
+      var halo = c.createRadialGradient(pcx, pcy, pw * 0.16, pcx, pcy, pw * 0.95);
+      halo.addColorStop(0, o.kind === 'gold' ? 'rgba(255,214,120,0.42)' : 'rgba(255,238,200,0.24)');
+      halo.addColorStop(0.6, o.kind === 'gold' ? 'rgba(255,200,90,0.14)' : 'rgba(255,236,190,0.07)');
+      halo.addColorStop(1, 'rgba(255,236,190,0)');
+      c.fillStyle = halo;
+      c.fillRect(pcx - pw, pcy - pw, pw * 2, pw * 2);
+
+      // 铭牌底板
       var pg = c.createLinearGradient(pcx - pw / 2, pcy - ph / 2, pcx + pw / 2, pcy + ph / 2);
       pg.addColorStop(0, '#1b2730');
       pg.addColorStop(1, '#090f14');
@@ -1734,17 +1751,27 @@
       if (tile && tile.complete) c.drawImage(tile, pcx - pw / 2, pcy - ph / 2, pw, ph);
       var ao = c.createRadialGradient(pcx, pcy, pw * 0.14, pcx, pcy, pw * 0.60);
       ao.addColorStop(0, 'rgba(0,0,0,0)');
-      ao.addColorStop(1, 'rgba(0,0,0,0.58)');
+      ao.addColorStop(0.72, 'rgba(0,0,0,0.10)');
+      ao.addColorStop(1, 'rgba(0,0,0,0.40)');
       c.fillStyle = ao;
       c.fillRect(pcx - pw / 2, pcy - ph / 2, pw, ph);
       c.restore();
 
-      // 金边：答错一次后加粗发光
-      c.strokeStyle = hintBorder ? 'rgba(245,185,66,1)' : 'rgba(245,185,66,0.42)';
-      c.lineWidth = (hintBorder ? 3.2 : 1.3) * s + 0.7;
+      // 金边：远处也保底 1.5px，不再细到看不见；答错一次后加粗发光
+      c.strokeStyle = hintBorder ? 'rgba(255,208,96,1)' : 'rgba(245,185,66,0.75)';
+      c.lineWidth = Math.max(1.5, (hintBorder ? 3.6 : 2.2) * s);
       if (hintBorder) { c.shadowColor = 'rgba(245,185,66,0.85)'; c.shadowBlur = 14; }
       roundRect(c, pcx - pw / 2, pcy - ph / 2, pw, ph, 3 * s + 1);
       c.stroke();
+      c.shadowBlur = 0;
+
+      // 内发光：图案内侧一圈浅色，把图形从底板上「托」出来
+      if (pw > 26) {
+        c.strokeStyle = 'rgba(255,250,228,0.42)';
+        c.lineWidth = 1;
+        roundRect(c, pcx - pw / 2 + 2, pcy - ph / 2 + 2, pw - 4, ph - 4, Math.max(2, 3 * s));
+        c.stroke();
+      }
       c.restore();
 
       // 连错两次：箱子上方浮一个金箭头，照着点就懂
