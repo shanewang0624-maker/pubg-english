@@ -133,7 +133,7 @@
         twoCrateWaves: 2,  // 其中两箱（留一条空道）的波数
         barricades: 0,     // 路障波（第 2 关起用）
         gold: false,       // 是否刷大金箱
-        baseSpeed: 0.382,  // 每秒推进 z 值；1.02/(0.33*1.28)≈2.4s 从远到近
+        baseSpeed: 0.332,  // 1.02/(0.332*1.28)≈2.4s 纯推进，含子弹时间约 2.75s
         bulletTimeAt: 0.30
       },
       scope: { rounds: 4, options: 2 },
@@ -159,7 +159,7 @@
         twoCrateWaves: 2,
         barricades: 2,     // 刷 2 次跨轨路障，必须跳
         gold: false,
-        baseSpeed: 0.392,
+        baseSpeed: 0.341,
         bulletTimeAt: 0.30
       },
       cipher: {
@@ -192,7 +192,7 @@
         twoCrateWaves: 1,
         barricades: 1,
         gold: true,        // 刷大金箱
-        baseSpeed: 0.398,
+        baseSpeed: 0.346,
         bulletTimeAt: 0.30
       },
       scope: { rounds: 4, options: 3, goldRound: 2 },
@@ -220,7 +220,7 @@
       flow: ['loadout', 'parkour', 'scope', 'evac'],
       parkour: {
         waves: 6, twoCrateWaves: 2, barricades: 1, gold: false,
-        baseSpeed: 0.384, bulletTimeAt: 0.30
+        baseSpeed: 0.334, bulletTimeAt: 0.30
       },
       // night: 倍镜切夜视/热成像（绿底 + 热源橙红 + 扫描线）
       scope: { rounds: 4, options: 3, night: true },
@@ -244,7 +244,7 @@
       // ice: 跑道上刷冰面加速带
       parkour: {
         waves: 6, twoCrateWaves: 2, barricades: 2, gold: false,
-        baseSpeed: 0.390, bulletTimeAt: 0.30, ice: true
+        baseSpeed: 0.339, bulletTimeAt: 0.30, ice: true
       },
       scope: { rounds: 4, options: 3 },
       cipher: {
@@ -275,7 +275,7 @@
       flow: ['loadout', 'parkour', 'scope', 'armory', 'evac'],
       parkour: {
         waves: 7, twoCrateWaves: 2, barricades: 2, gold: true,
-        baseSpeed: 0.400, bulletTimeAt: 0.30
+        baseSpeed: 0.348, bulletTimeAt: 0.30
       },
       // boss: 3 处弱点各一轮，击破全部才算通关
       scope: { rounds: 3, options: 3, boss: true },
