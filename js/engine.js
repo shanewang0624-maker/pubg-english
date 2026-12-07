@@ -1538,9 +1538,14 @@
    * 只在 screen-lobby 激活时跑 rAF，切走即停。 */
   var LB3 = {
     inited: false, running: false, raf: 0, last: 0,
-    offset: 0, vel: 0, drag: false, lastX: 0, lastAct: 0,
-    imgW: 4000, parts: [], burst: 0, stageX: 0
+    angle: 0, spin: 0, frame: 0, drag: null, moved: 0,
+    parts: [], burst: 0, hintDone: false
   };
+  var TURNS = [0, 45, 90, 135, 180, 225, 270, 315];
+
+  function turnSrc(i) {
+    return 'assets/agent/turn_' + TURNS[((i % 8) + 8) % 8] + '.webp?v=turn1';
+  }
 
   function lb3AgentSrc(st) {
     return (AGENT_SRC[st] || AGENT_SRC.praise) + '.webp?v=' + AGENT_VER;
@@ -1558,11 +1563,11 @@
   function lb3GunSrc(name) { return 'assets/' + name + '.webp?v=' + ART_VER; }
 
   function lb3SyncStage() {
-    /* 立绘：默认为「点赞站姿」 */
+    /* 立绘：默认 turn_0（正面），之后由拖拽换帧 */
     var ag = $('lb-agent');
     if (ag && !ag.__src) {
-      ag.__src = lb3AgentSrc('praise');
-      ag.onerror = function () { this.onerror = null; this.src = lb3AgentSrc('praise').replace('.webp', '.png'); };
+      ag.__src = turnSrc(LB3.frame);
+      ag.onerror = function () { this.onerror = null; this.src = turnSrc(LB3.frame).replace('.webp', '.png'); };
       ag.src = ag.__src;
     }
     /* 悬浮主武器 */
@@ -1601,19 +1606,34 @@
         box.appendChild(b);
       });
     }
-    /* 通行证环 + 简报 */
+    /* 简报 + 金币 */
     var t = trophyTotals();
     var pct = t.total ? Math.round(t.got / t.total * 100) : 0;
-    var arc = $('lb-pass-arc');
-    if (arc) arc.style.strokeDashoffset = String(113 - 113 * pct / 100);
-    var pp = $('lb-pass-pct');
-    if (pp) pp.textContent = pct + '%';
     var gold = 0;
     Object.keys(mastery || {}).forEach(function (k) { if ((mastery[k].tier | 0) >= 3) gold++; });
     var gEl = $('lb-gold'); if (gEl) gEl.textContent = gold;
     var cEl = $('lb-clear'); if (cEl) cEl.textContent = Math.max(0, state.unlocked - 1);
     var mEl = $('lb-mastery'); if (mEl) mEl.textContent = pct + '%';
     var coin = $('lb-coin'); if (coin) coin.textContent = state.coins;
+  }
+
+  function lb3PreloadTurns() {
+    for (var i = 0; i < 8; i++) {
+      var im = new Image();
+      im.src = turnSrc(i);
+    }
+  }
+
+  /* 角度 → 最近的 45° 帧；地面刻度盘跟着同角度转 */
+  function lb3ApplyTurn() {
+    var idx = ((Math.round(LB3.angle / 45) % 8) + 8) % 8;
+    var el = $('lb-agent');
+    if (el && !el.__pop && idx !== LB3.frame) el.src = turnSrc(idx);
+    LB3.frame = idx;
+    var dial = $('lb3-dial');
+    if (dial) {
+      dial.style.transform = 'translateX(-50%) rotate(' + LB3.angle.toFixed(1) + 'deg) scaleY(0.30)';
+    }
   }
 
   function lb3AgentTap() {
@@ -1625,50 +1645,62 @@
     S.sfx.gold();
     LB3.burst = 1;
     var st = Math.random() < 0.5 ? 'victory' : 'cheer';
+    el.__pop = true;
     el.src = lb3AgentSrc(st);
     clearTimeout(el.__back);
-    el.__back = setTimeout(function () { el.src = lb3AgentSrc('praise'); }, 1600);
+    el.__back = setTimeout(function () {
+      el.__pop = false;
+      el.src = turnSrc(LB3.frame);
+      el.classList.remove('pop');
+    }, 1800);
     if (S.playGuide) S.playGuide('encourage', { priority: 1 });
+  }
+
+  function lb3BindDrag(el) {
+    if (!el || el.__dragBound) return;
+    el.__dragBound = true;
+    el.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      LB3.drag = { x: e.clientX, id: e.pointerId };
+      LB3.moved = 0;
+      LB3.spin = 0;
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!LB3.drag || e.pointerId !== LB3.drag.id) return;
+      var dx = e.clientX - LB3.drag.x;
+      LB3.drag.x = e.clientX;
+      LB3.moved += Math.abs(dx);
+      LB3.angle = (LB3.angle + dx * 0.8) % 360;
+      LB3.spin = dx * 0.8 * 60;
+      lb3ApplyTurn();
+    });
+    var up = function (e) {
+      if (!LB3.drag || (e && e.pointerId !== LB3.drag.id)) return;
+      var wasTap = LB3.moved < 8;
+      LB3.drag = null;
+      if (wasTap) { LB3.spin = 0; lb3AgentTap(); }
+      if (!LB3.hintDone) {
+        LB3.hintDone = true;
+        var h = $('lb3-turnhint');
+        if (h) h.classList.add('gone');
+      }
+    };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
   }
 
   function lb3Init() {
     if (LB3.inited) return;
-    var sky = $('lb3-sky');
     var cv = $('lb3-fx');
-    if (!sky || !cv) return;
+    if (!cv) return;
     LB3.inited = true;
-    LB3.sky = sky;
-    LB3.img = $('lb-bg');
     LB3.cv = cv;
     LB3.g = cv.getContext('2d');
 
-    sky.addEventListener('pointerdown', function (e) {
-      LB3.drag = true;
-      LB3.lastX = e.clientX;
-      LB3.vel = 0;
-      LB3.lastAct = performance.now();
-      try { sky.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    sky.addEventListener('pointermove', function (e) {
-      if (!LB3.drag) return;
-      var dx = e.clientX - LB3.lastX;
-      LB3.lastX = e.clientX;
-      LB3.pan = (LB3.pan || 0) - dx;
-      LB3.vel = -dx * 0.9;
-      if (dx > 0.5) LB3.dir = -1; else if (dx < -0.5) LB3.dir = 1;
-      LB3.lastAct = performance.now();
-    });
-    var end = function () {
-      if (!LB3.drag) return;
-      LB3.drag = false;
-      LB3.lastAct = performance.now();
-    };
-    sky.addEventListener('pointerup', end);
-    sky.addEventListener('pointercancel', end);
-    sky.addEventListener('pointerleave', end);
-
-    var ag = $('lb-agent');
-    if (ag) ag.addEventListener('click', function (e) { e.stopPropagation(); lb3AgentTap(); });
+    /* 角色本体与脚下转盘都能拖：两个热区绑同一套逻辑 */
+    lb3BindDrag($('lb3-hit'));
+    lb3BindDrag($('lb3-awrap'));
 
     var mapBtn = $('lb3-map-btn');
     if (mapBtn) mapBtn.addEventListener('click', function () {
@@ -1685,7 +1717,6 @@
       if (e.target === drawer) drawer.classList.remove('show');
     });
 
-    /* 顶部两枚图标代理到全局 HUD 的按钮，逻辑只有一份 */
     var full = $('lb-full');
     if (full) full.addEventListener('click', function () { var b = $('btn-full'); if (b) b.click(); });
     var mus = $('lb-music');
@@ -1701,10 +1732,6 @@
     cv.height = Math.max(1, Math.round(r.height * dpr));
     LB3.g.setTransform(dpr, 0, 0, dpr, 0, 0);
     LB3.w = r.width; LB3.h = r.height;
-    var skyW = LB3.sky ? LB3.sky.clientWidth : 390;
-    /* 背景层宽 168%，初始居中：可左右平移的余量就是两侧各多出来的 34% */
-    LB3.limit = skyW * (1.68 - 1) / 2;
-    LB3.pan = Math.max(-LB3.limit, Math.min(LB3.limit, LB3.pan || 0));
   }
 
   function lb3Spawn(n) {
@@ -1755,6 +1782,8 @@
     lb3Resize();
     LB3.parts.length = 0;
     lb3Spawn(22);
+    lb3PreloadTurns();
+    lb3ApplyTurn();
     LB3.last = performance.now();
     (function loop(ts) {
       if (!LB3.running) return;
@@ -1765,27 +1794,12 @@
       var dt = Math.min(0.05, (ts - LB3.last) / 1000);
       LB3.last = ts;
 
-      /* 惯性 + 待机自动巡航（到边折返，永不出现接缝） */
-      var lim = LB3.limit || 0;
-      if (!LB3.drag) {
-        LB3.pan += LB3.vel;
-        LB3.vel *= Math.pow(0.92, dt * 60);
-        if (Math.abs(LB3.vel) < 0.05) LB3.vel = 0;
-        if (performance.now() - LB3.lastAct > 2000) {
-          LB3.pan += (LB3.dir || 1) * 16 * dt;
-        }
+      /* 松手后的惯性：角度继续滑一点再停 */
+      if (!LB3.drag && Math.abs(LB3.spin) > 0.5) {
+        LB3.angle = (LB3.angle + LB3.spin * dt) % 360;
+        LB3.spin *= Math.pow(0.92, dt * 60);
+        lb3ApplyTurn();
       }
-      if (LB3.pan > lim) { LB3.pan = lim; LB3.vel = 0; LB3.dir = -1; }
-      if (LB3.pan < -lim) { LB3.pan = -lim; LB3.vel = 0; LB3.dir = 1; }
-      if (LB3.img) {
-        LB3.img.style.transform = 'translate3d(calc(-50% + ' + LB3.pan.toFixed(1) + 'px),0,0)';
-      }
-
-      /* 前景轻微视差 */
-      var targetX = Math.max(-10, Math.min(10, LB3.pan * 0.03));
-      LB3.stageX += (targetX - LB3.stageX) * 0.12;
-      var stage = $('lb3-stage');
-      if (stage) stage.style.transform = 'translateX(' + LB3.stageX.toFixed(2) + 'px)';
 
       lb3DrawParts(dt);
       LB3.raf = requestAnimationFrame(loop);
