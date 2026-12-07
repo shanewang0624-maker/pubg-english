@@ -8604,6 +8604,12 @@
         setTimeout(startSplashBgm, ms);
       });
 
+      /* 开屏别闲着：把大厅曲先拉到本地，进场时直接起播，不用干等 2MB。
+         延迟 1.2s 再拉，先让开屏曲把自己的 1MB 抢下来。 */
+      setTimeout(function () {
+        if (S.preloadBgm) S.preloadBgm('lobby');
+      }, 1200);
+
       var primed = false;
       function primeAudio() {
         if (primed) return;

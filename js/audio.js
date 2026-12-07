@@ -319,6 +319,7 @@ window.Sound = (function () {
   var curEl = null, curName = null, bgmPending = false;
   var bgmPendName = null;      // 正在载入的轨道名：同一轨重复调用别再建第二个元素
   var bgmWant = null;          // 最后一次请求的轨道：载入回来时已切走就丢弃
+  var bgmSwitching = false;    // 正在做「先停旧、再起新」的交接
 
   function fadeTo(el, target, ms, done) {
     if (!el) { if (done) done(); return; }
@@ -332,7 +333,35 @@ window.Sound = (function () {
     }, 16);
   }
 
+  /* 预载：只建元素并下载，不播。playBgm 之后直接复用同一个元素，
+     所以从开屏切大厅时不用再等 2MB 下完。 */
+  var trackPool = {};          // file -> Audio
+
+  function preloadBgm(name) {
+    var tr = BGM_TRACKS[name];
+    if (!tr) return;
+    if (trackPool[tr.file] || missingFile['bgm:' + name]) return;
+    var a = new Audio();
+    a.preload = 'auto';
+    a.__track = tr.file;
+    a.loop = !!tr.loop;
+    a.setAttribute('playsinline', '');
+    a.addEventListener('error', function () {
+      missingFile['bgm:' + name] = true;
+      delete trackPool[tr.file];
+    }, { once: true });
+    a.src = av('assets/audio/bgm/' + tr.file + '.mp3');
+    trackPool[tr.file] = a;
+  }
+
   function makeTrackEl(track, cb) {
+    /* 已经预热过：直接交出去，等它可播再回调 */
+    var pre = trackPool[track.file];
+    if (pre) {
+      if (pre.readyState >= 3) { cb(pre); return; }
+      pre.addEventListener('canplaythrough', function () { cb(pre); }, { once: true });
+      return;
+    }
     var exts = ['mp3', 'ogg'], i = 0;
     (function next() {
       if (i >= exts.length) { cb(null); return; }
@@ -351,6 +380,9 @@ window.Sound = (function () {
   function playBgm(name) {
     var tr = BGM_TRACKS[name];
     if (!tr) return null;
+    /* 交接进行中（旧曲正在淡出）：此时重复调用不能再触发一次 play，
+       否则新曲会在旧曲还没停时就开始播 */
+    if (bgmSwitching) return name;
 
     if (curName === name && curEl) {
       if (curEl.paused && musicOn) {
@@ -368,6 +400,7 @@ window.Sound = (function () {
       if (bgmPendName === name) bgmPendName = null;
       bgmPending = false;
       if (bgmWant !== name) {                   // 载入期间已经切走：这个元素作废
+        bgmSwitching = false;
         if (el) { try { el.pause(); el.removeAttribute('src'); el.load(); } catch (e0) {} }
         return;
       }
@@ -383,23 +416,33 @@ window.Sound = (function () {
         return;
       }
       var old = curEl;
-      curEl = el; curName = name;
       el.volume = 0;
-      if (musicOn) {
-        try { var pp = el.play(); if (pp && pp.catch) pp.catch(function () {}); } catch (e) {}
-      }
-      /* 切曲时如果正在报词/讲引导，淡入目标就是闪避电平，别盖住语音 */
-      fadeTo(el, ducked ? DUCK_LEVEL : tr.vol, 300);
+
+      /* 先让上一首淡出停住，再起新曲：两首不重叠（哪怕只有 300ms） */
+      var startNew = function () {
+        bgmSwitching = false;
+        curEl = el; curName = name;
+        if (musicOn) {
+          try { var pp = el.play(); if (pp && pp.catch) pp.catch(function () {}); } catch (e) {}
+        }
+        /* 切曲时如果正在报词/讲引导，淡入目标就是闪避电平，别盖住语音 */
+        fadeTo(el, ducked ? DUCK_LEVEL : tr.vol, 260);
+        stopMusic();               // 文件接管后合成器让位，避免两路齐响
+      };
+
+      bgmSwitching = true;
       if (old && old !== el) {
-        fadeTo(old, 0, 300, function () {
+        fadeTo(old, 0, 180, function () {
           try { old.pause(); } catch (e) {}
-          /* 开屏曲是大文件（~4MB），切走就别再占着带宽下完 */
+          /* 开屏曲是预载过的大文件，切走就释放，别让它继续占内存/带宽 */
           if (old.__track === 'splash') {
             try { old.removeAttribute('src'); old.load(); } catch (e2) {}
           }
+          startNew();
         });
+      } else {
+        startNew();
       }
-      stopMusic();                 // 文件接管后合成器让位，避免两路齐响
     });
     return name;
   }
@@ -1195,6 +1238,7 @@ window.Sound = (function () {
       };
     },
     playBgm: playBgm,
+    preloadBgm: preloadBgm,
     /* 回归用：当前 BGM 轨道状态 */
     bgmInfo: function () {
       return {
