@@ -69,9 +69,11 @@
   var AGENT_SRC = {
     listen:  'assets/agent_listen',
     praise:  'assets/agent_praise',
-    retry:   'assets/agent_retry',
+    retry:   'assets/agent_cheer',
+    cheer:   'assets/agent_cheer',
     victory: 'assets/agent_victory'
   };
+  var AGENT_VER = 'mummy1';
   var agentEl = null, agentImg = null, agentPick = '', agentTimer = null;
 
   function agentRefs() {
@@ -93,9 +95,9 @@
       agentPick = state;
       agentImg.onerror = function () {
         this.onerror = null;
-        this.src = base + '.png?v=anim1';
+        this.src = base + '.png?v=' + AGENT_VER;
       };
-      agentImg.src = base + '.webp?v=anim1';
+      agentImg.src = base + '.webp?v=' + AGENT_VER;
     }
     agentEl.className = 'agent show ' + state;
     if (agentTimer) { clearTimeout(agentTimer); agentTimer = null; }
@@ -1531,6 +1533,260 @@
     S.exitLearn();                        // 退出学习界面，BGM 回到场景音量
   }
 
+  /* ================================================================ 大厅 3.0 动态层
+   * 360° 环视 + 聚光粒子 + 木乃伊展台 + 悬浮武器。
+   * 只在 screen-lobby 激活时跑 rAF，切走即停。 */
+  var LB3 = {
+    inited: false, running: false, raf: 0, last: 0,
+    offset: 0, vel: 0, drag: false, lastX: 0, lastAct: 0,
+    imgW: 4000, parts: [], burst: 0, stageX: 0
+  };
+
+  function lb3AgentSrc(st) {
+    return (AGENT_SRC[st] || AGENT_SRC.praise) + '.webp?v=' + AGENT_VER;
+  }
+
+  /* 军火库里的枪：默认 + 两把皮肤，三格全息投影槽 */
+  function lb3Guns() {
+    return [
+      { id: '', img: 'gun_default', name: '制式 M416' },
+      { id: 'gun_gold', img: 'gun_gold', name: '黄金 M416' },
+      { id: 'gun_frost', img: 'gun_frost', name: '冰霜 98K' }
+    ];
+  }
+
+  function lb3GunSrc(name) { return 'assets/' + name + '.webp?v=' + ART_VER; }
+
+  function lb3SyncStage() {
+    /* 立绘：默认为「点赞站姿」 */
+    var ag = $('lb-agent');
+    if (ag && !ag.__src) {
+      ag.__src = lb3AgentSrc('praise');
+      ag.onerror = function () { this.onerror = null; this.src = lb3AgentSrc('praise').replace('.webp', '.png'); };
+      ag.src = ag.__src;
+    }
+    /* 悬浮主武器 */
+    var wimg = $('lb-weapon');
+    var cur = gunSkin() || '';
+    var gun = lb3Guns().filter(function (g) { return g.id === cur; })[0] || lb3Guns()[0];
+    if (wimg) {
+      wimg.onerror = function () { this.onerror = null; this.src = lb3GunSrc(gun.img).replace('.webp', '.png'); };
+      if (wimg.__src !== gun.img) { wimg.__src = gun.img; wimg.src = lb3GunSrc(gun.img); }
+    }
+    /* 三个全息槽 */
+    var box = $('lb-slots');
+    if (box) {
+      box.innerHTML = '';
+      lb3Guns().forEach(function (g) {
+        var owned = !g.id || ownsItem(g.id);
+        var b = document.createElement('button');
+        b.className = 'lb3-slot' + (g.id === cur ? ' on' : '') + (owned ? '' : ' locked');
+        b.title = g.name;
+        var im = document.createElement('img');
+        im.alt = g.name;
+        im.src = lb3GunSrc(g.img);
+        im.onerror = function () { this.onerror = null; this.src = lb3GunSrc(g.img).replace('.webp', '.png'); };
+        b.appendChild(im);
+        b.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (!owned) { S.sfx.error(); toast('军火库里还没有' + g.name); return; }
+          S.sfx.click();
+          armory.equipped.gunSkin = g.id;
+          saveArmory();
+          lb3SyncStage();
+          toast(g.id ? '已装备 · ' + g.name : '已换回制式 M416');
+        });
+        box.appendChild(b);
+      });
+    }
+    /* 通行证环 + 简报 */
+    var t = trophyTotals();
+    var pct = t.total ? Math.round(t.got / t.total * 100) : 0;
+    var arc = $('lb-pass-arc');
+    if (arc) arc.style.strokeDashoffset = String(113 - 113 * pct / 100);
+    var pp = $('lb-pass-pct');
+    if (pp) pp.textContent = pct + '%';
+    var gold = 0;
+    Object.keys(mastery || {}).forEach(function (k) { if ((mastery[k].tier | 0) >= 3) gold++; });
+    var gEl = $('lb-gold'); if (gEl) gEl.textContent = gold;
+    var cEl = $('lb-clear'); if (cEl) cEl.textContent = Math.max(0, state.unlocked - 1);
+    var mEl = $('lb-mastery'); if (mEl) mEl.textContent = pct + '%';
+    var coin = $('lb-coin'); if (coin) coin.textContent = state.coins;
+  }
+
+  function lb3AgentTap() {
+    var el = $('lb-agent');
+    if (!el) return;
+    el.classList.remove('pop');
+    void el.offsetWidth;
+    el.classList.add('pop');
+    S.sfx.gold();
+    LB3.burst = 1;
+    var st = Math.random() < 0.5 ? 'victory' : 'cheer';
+    el.src = lb3AgentSrc(st);
+    clearTimeout(el.__back);
+    el.__back = setTimeout(function () { el.src = lb3AgentSrc('praise'); }, 1600);
+    if (S.playGuide) S.playGuide('encourage', { priority: 1 });
+  }
+
+  function lb3Init() {
+    if (LB3.inited) return;
+    var sky = $('lb3-sky');
+    var cv = $('lb3-fx');
+    if (!sky || !cv) return;
+    LB3.inited = true;
+    LB3.sky = sky;
+    LB3.img = $('lb-bg');
+    LB3.cv = cv;
+    LB3.g = cv.getContext('2d');
+
+    sky.addEventListener('pointerdown', function (e) {
+      LB3.drag = true;
+      LB3.lastX = e.clientX;
+      LB3.vel = 0;
+      LB3.lastAct = performance.now();
+      try { sky.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    sky.addEventListener('pointermove', function (e) {
+      if (!LB3.drag) return;
+      var dx = e.clientX - LB3.lastX;
+      LB3.lastX = e.clientX;
+      LB3.offset -= dx;
+      LB3.vel = -dx * 0.9;
+      LB3.lastAct = performance.now();
+    });
+    var end = function () {
+      if (!LB3.drag) return;
+      LB3.drag = false;
+      LB3.lastAct = performance.now();
+    };
+    sky.addEventListener('pointerup', end);
+    sky.addEventListener('pointercancel', end);
+    sky.addEventListener('pointerleave', end);
+
+    var ag = $('lb-agent');
+    if (ag) ag.addEventListener('click', function (e) { e.stopPropagation(); lb3AgentTap(); });
+
+    var mapBtn = $('lb3-map-btn');
+    if (mapBtn) mapBtn.addEventListener('click', function () {
+      S.sfx.click();
+      $('lb3-drawer').classList.add('show');
+    });
+    var ldClose = $('ld-close');
+    if (ldClose) ldClose.addEventListener('click', function () {
+      S.sfx.click();
+      $('lb3-drawer').classList.remove('show');
+    });
+    var drawer = $('lb3-drawer');
+    if (drawer) drawer.addEventListener('click', function (e) {
+      if (e.target === drawer) drawer.classList.remove('show');
+    });
+
+    /* 顶部两枚图标代理到全局 HUD 的按钮，逻辑只有一份 */
+    var full = $('lb-full');
+    if (full) full.addEventListener('click', function () { var b = $('btn-full'); if (b) b.click(); });
+    var mus = $('lb-music');
+    if (mus) mus.addEventListener('click', function () { var b = $('btn-music'); if (b) b.click(); });
+  }
+
+  function lb3Resize() {
+    var cv = LB3.cv;
+    if (!cv) return;
+    var r = cv.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.max(1, Math.round(r.width * dpr));
+    cv.height = Math.max(1, Math.round(r.height * dpr));
+    LB3.g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    LB3.w = r.width; LB3.h = r.height;
+    var skyH = LB3.sky ? LB3.sky.clientHeight : 700;
+    LB3.imgW = skyH * 1.08 * (2520 / 540);
+  }
+
+  function lb3Spawn(n) {
+    for (var i = 0; i < n; i++) {
+      var gold = Math.random() > 0.62;
+      LB3.parts.push({
+        x: Math.random() * LB3.w,
+        y: LB3.h * (0.55 + Math.random() * 0.5),
+        vx: (Math.random() - 0.5) * 10,
+        vy: -(9 + Math.random() * 20),
+        r: gold ? 1.1 + Math.random() * 1.5 : 0.9 + Math.random() * 1.6,
+        a: 0.25 + Math.random() * 0.5,
+        gold: gold,
+        life: 1
+      });
+    }
+  }
+
+  function lb3DrawParts(dt) {
+    var g = LB3.g;
+    if (!g) return;
+    g.clearRect(0, 0, LB3.w, LB3.h);
+    if (LB3.burst > 0) { lb3Spawn(26); LB3.burst = 0; }
+    if (LB3.parts.length < 34) lb3Spawn(2);
+    for (var i = LB3.parts.length - 1; i >= 0; i--) {
+      var p = LB3.parts[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 3 * dt;
+      p.life -= dt * 0.46;
+      if (p.life <= 0 || p.y < -12) { LB3.parts.splice(i, 1); continue; }
+      g.beginPath();
+      g.fillStyle = p.gold
+        ? 'rgba(255,196,96,' + (p.a * p.life) + ')'
+        : 'rgba(130,232,255,' + (p.a * p.life) + ')';
+      g.shadowColor = p.gold ? 'rgba(255,180,70,0.9)' : 'rgba(110,220,255,0.85)';
+      g.shadowBlur = 8;
+      g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.shadowBlur = 0;
+  }
+
+  function lb3Start() {
+    lb3Init();
+    if (LB3.running) return;
+    LB3.running = true;
+    lb3Resize();
+    LB3.parts.length = 0;
+    lb3Spawn(22);
+    LB3.last = performance.now();
+    (function loop(ts) {
+      if (!LB3.running) return;
+      if (document.body.getAttribute('data-screen') !== 'screen-lobby') {
+        LB3.running = false;
+        return;
+      }
+      var dt = Math.min(0.05, (ts - LB3.last) / 1000);
+      LB3.last = ts;
+
+      /* 惯性 + 待机自动巡航（约 60 秒一周） */
+      if (!LB3.drag) {
+        LB3.offset += LB3.vel;
+        LB3.vel *= Math.pow(0.92, dt * 60);
+        if (Math.abs(LB3.vel) < 0.05) LB3.vel = 0;
+        if (performance.now() - LB3.lastAct > 2000) LB3.offset -= (LB3.imgW / 60) * dt;
+      }
+      if (LB3.imgW > 0) {
+        var ox = ((LB3.offset % LB3.imgW) + LB3.imgW) % LB3.imgW;
+        if (LB3.img) LB3.img.style.backgroundPositionX = (-ox) + 'px';
+      }
+
+      /* 前景轻微视差 */
+      var targetX = Math.max(-10, Math.min(10, LB3.offset * 0.012));
+      LB3.stageX += (targetX - LB3.stageX) * 0.12;
+      var stage = $('lb3-stage');
+      if (stage) stage.style.transform = 'translateX(' + LB3.stageX.toFixed(2) + 'px)';
+
+      lb3DrawParts(dt);
+      LB3.raf = requestAnimationFrame(loop);
+    })(LB3.last);
+    if (!LB3.resizeBound) {
+      LB3.resizeBound = true;
+      window.addEventListener('resize', function () { if (LB3.running) lb3Resize(); });
+    }
+  }
+
   function renderLobby() {
     stopRepeat();
     state.runCoins = 0;
@@ -1605,6 +1861,8 @@
         /* 统一成「先选中、再进场」：点卡只换舞台，出发按钮才开局 */
         state.pick = lv.id;
         renderPick();
+        var dr = $('lb3-drawer');
+        if (dr) dr.classList.remove('show');
       });
       box.appendChild(card);
     });
@@ -1646,6 +1904,8 @@
     renderPick();
     renderModeSeg();
     updateShopDot();
+    lb3SyncStage();
+    lb3Start();
     updateDailyDot();
   }
 
@@ -1655,23 +1915,19 @@
     return LEVELS[id - 1];
   }
 
-  /* 大厅背景：跟着选中战区换图（S2 用 16:9 全景的窄条封面，S1 用竖版缩略图） */
-  function paintLobbyBg(lv) {
-    var el = $('lb-bg');
-    if (!el || !lv) return;
+  /* 地图卡：缩略图 + 名字跟着选中战区走（大厅背景是 360° 全景，不再按关卡换） */
+  function paintMapThumb(lv) {
+    var el = $('lm-thumb');
+    var nm = $('lm-name');
+    if (nm) nm.textContent = '第 ' + lv.id + ' 关 · ' + lv.name;
+    if (!el) return;
     var url = lv.thumb
       ? ('assets/' + lv.thumb + '.webp?v=' + (lv.ver || '8'))
       : ('assets/thumb_level' + lv.id + '.webp');
     if (el.__src === url) return;
     el.__src = url;
     var im = new Image();
-    im.onload = function () {
-      el.classList.add('swap');
-      setTimeout(function () {
-        el.style.backgroundImage = 'url("' + url + '")';
-        el.classList.remove('swap');
-      }, 120);
-    };
+    im.onload = function () { el.style.backgroundImage = 'url("' + url + '")'; };
     im.src = url;
   }
 
@@ -1702,11 +1958,10 @@
     var go = $('lp-go');
     go.disabled = locked;
     /* 按钮文案要短：长关卡名（如「重装机甲指挥中心」）会把按钮挤成两行 */
-    go.textContent = locked ? '未解锁 · 先通关上一关'
-      : (state.mode === 'gun' ? '⚡ 枪战 · 第 ' + lv.id + ' 关' : '⚡ 进入第 ' + lv.id + ' 关');
+    go.textContent = locked ? '未解锁 · 先通关上一关' : '⚡ 开始行动 · 第 ' + lv.id + ' 关';
 
     // 缩略图高亮跟着走
-    paintLobbyBg(lv);
+    paintMapThumb(lv);
     var cards = $('level-cards').children;
     for (var i = 0; i < cards.length; i++) {
       cards[i].classList.toggle('picked', i === lv.id - 1);

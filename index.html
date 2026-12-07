@@ -4439,6 +4439,538 @@
   body.is-landscape #screen-lobby.lobby2 #lp-go { padding: 11px 16px; font-size: 14px; border-radius: 12px; }
   body.is-landscape #screen-lobby.lobby2 .mode-seg.lb-mode { width: 118px; flex-basis: 118px; }
 
+  /* ================================================================ 大厅 3.0
+   * 法老黑曜石军械殿堂：360° 全景 + 木乃伊特工 + 悬浮武器 + 出击台。
+   * 全部收在 .lobby3 下，旧 lobby2 规则自动失效。 */
+  body[data-screen="screen-lobby"] .hud { display: none; }
+
+  #screen-lobby.lobby3 {
+    padding: 0;
+    overflow: hidden;
+    background: #070a0d;
+  }
+  #screen-lobby.lobby3.active { display: flex; flex-direction: column; }
+
+  /* ---- 360° 全景层 ---- */
+  .lb3-sky { position: absolute; inset: 0; overflow: hidden; z-index: 0; touch-action: pan-y; }
+  .lb3-sky-img {
+    position: absolute;
+    inset: 0;
+    background-image: url("assets/bg/lobby_360_bg.webp?v=mummy1");
+    background-repeat: repeat-x;
+    background-position: 0 52%;
+    background-size: auto 108%;
+    filter: brightness(1.16) saturate(1.06);
+    will-change: background-position;
+  }
+  .lb3-veil {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background:
+      radial-gradient(78% 58% at 50% 62%, rgba(0,0,0,0) 0%, rgba(3,6,9,0.55) 72%, rgba(2,4,6,0.92) 100%),
+      linear-gradient(180deg, rgba(4,7,10,0.86) 0%, rgba(4,7,10,0.10) 26%, rgba(3,6,9,0.30) 62%, rgba(2,4,6,0.94) 100%);
+  }
+
+  /* ---- 聚光灯 ---- */
+  .lb3-beams { position: absolute; inset: 0; z-index: 2; pointer-events: none; mix-blend-mode: screen; }
+  .lb3-beams i {
+    position: absolute;
+    top: -22%;
+    width: 34%;
+    height: 118%;
+    filter: blur(16px);
+    opacity: .55;
+    transform-origin: 50% 0;
+  }
+  .lb3-beams .b1 {
+    left: 16%;
+    background: linear-gradient(178deg, rgba(120,220,255,0.34), rgba(90,200,255,0.10) 42%, rgba(90,200,255,0) 72%);
+    transform: rotate(9deg);
+    animation: beamSway 9s ease-in-out infinite alternate;
+  }
+  .lb3-beams .b2 {
+    right: 14%;
+    background: linear-gradient(182deg, rgba(255,205,120,0.32), rgba(245,170,60,0.10) 44%, rgba(245,170,60,0) 74%);
+    transform: rotate(-10deg);
+    animation: beamSway 11s ease-in-out infinite alternate-reverse;
+  }
+  @keyframes beamSway {
+    0%   { opacity: .42; transform: rotate(9deg) translateX(-1.5%); }
+    100% { opacity: .72; transform: rotate(11deg) translateX(1.5%); }
+  }
+
+  .lb3-fx { position: absolute; inset: 0; z-index: 3; pointer-events: none; width: 100%; height: 100%; }
+
+  /* ---- 顶部 HUD ---- */
+  .lb3-top {
+    position: relative;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 0;
+  }
+  .lb3-brand {
+    display: flex;
+    flex-direction: column;
+    line-height: 1;
+    letter-spacing: 1.6px;
+  }
+  .lb3-brand b { font-size: 13px; font-weight: 900; color: #f6e3b4; text-shadow: 0 2px 10px rgba(0,0,0,.7); }
+  .lb3-brand span { font-size: 8px; letter-spacing: 3px; color: rgba(214,232,240,0.55); margin-top: 2px; }
+
+  #screen-lobby.lobby3 .season-seg.lb3-seasons {
+    display: flex;
+    gap: 2px;
+    width: auto;
+    margin: 0;
+    padding: 2px;
+    border-radius: 999px;
+    border: 1px solid rgba(120,200,255,0.18);
+    background: rgba(8,14,20,0.66);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  #screen-lobby.lobby3 .lb3-seasons .ss-btn {
+    flex: 0 0 auto;
+    padding: 4px 10px;
+    border: none;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: .6px;
+    color: rgba(200,222,235,0.62);
+    background: none;
+    flex-direction: row;
+    gap: 0;
+  }
+  #screen-lobby.lobby3 .lb3-seasons .ss-btn.on {
+    color: #08131a;
+    background: linear-gradient(180deg, #cdf3ff, #6fc9e6);
+    box-shadow: 0 2px 10px rgba(110,208,240,0.35);
+  }
+
+  .lb3-tabs { display: none; }
+  .lb3-tab {
+    position: relative;
+    padding: 7px 2px;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .3px;
+    color: rgba(206,226,238,0.6);
+    cursor: pointer;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .lb3-tab.on { color: #ffe6a6; }
+  .lb3-tab.on::after {
+    content: '';
+    position: absolute;
+    left: 10%;
+    right: 10%;
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, rgba(245,185,66,0), #f5b942, rgba(245,185,66,0));
+  }
+  .lb3-tab b {
+    font-size: 9px;
+    font-weight: 800;
+    color: rgba(255,230,166,0.9);
+    background: rgba(245,185,66,0.14);
+    border-radius: 999px;
+    padding: 1px 5px;
+  }
+
+  .lb3-tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .lb3-coin {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(245,185,66,0.28);
+    background: rgba(15,12,6,0.66);
+    font-size: 11px; font-weight: 900; color: #ffe1a0;
+  }
+  .lb3-ico {
+    width: 32px; height: 32px;
+    display: grid; place-items: center;
+    border-radius: 10px;
+    border: 1px solid rgba(150,210,240,0.16);
+    background: rgba(8,14,20,0.62);
+    color: rgba(210,232,242,0.82);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .lb3-ico svg { width: 16px; height: 16px; }
+  .lb3-ico.cloud { width: auto; padding: 0 8px; gap: 4px; display: flex; }
+  .lb3-ico.cloud span { font-size: 9px; font-weight: 800; }
+  @media (max-width: 430px) {
+    .lb3-ico.cloud span { display: none; }
+    .lb3-ico.cloud { width: 32px; padding: 0; }
+  }
+  .lb3-ico.cloud[data-state="ready"] { border-color: rgba(120,200,150,0.4); }
+  .lb3-ico.cloud[data-state="ready"] span { color: #a8e0bd; }
+
+  /* ---- 舞台 ---- */
+  .lb3-stage {
+    position: relative;
+    z-index: 4;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .lb3-title {
+    position: absolute;
+    left: 0; right: 0;
+    top: 54px;
+    text-align: center;
+    pointer-events: none;
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: 4px;
+    color: rgba(240,226,190,0.62);
+    text-shadow: 0 2px 14px rgba(0,0,0,.8);
+  }
+  .lb3-title span {
+    display: block;
+    margin-top: 3px;
+    font-size: 8px;
+    letter-spacing: 5px;
+    color: rgba(150,210,240,0.42);
+  }
+  .lb3-agent {
+    height: 48vh;
+    max-height: 430px;
+    margin-bottom: 4px;
+    filter: drop-shadow(0 14px 26px rgba(0,0,0,0.55));
+    animation: agentFloat 4.6s ease-in-out infinite;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+  @keyframes agentFloat {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50%      { transform: translateY(-7px) scale(1.008); }
+  }
+  .lb3-agent.pop { animation: agentPop .5s cubic-bezier(.3,1.6,.5,1); }
+  @keyframes agentPop {
+    0% { transform: scale(1); }
+    38% { transform: scale(1.06) translateY(-10px); }
+    100% { transform: scale(1); }
+  }
+  .lb3-ring {
+    position: absolute;
+    left: 50%;
+    bottom: 2px;
+    width: 62vw;
+    max-width: 300px;
+    aspect-ratio: 1 / 0.34;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+  .lb3-ring i {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1.5px solid rgba(110,222,255,0.42);
+    box-shadow: 0 0 18px rgba(80,200,255,0.28), inset 0 0 20px rgba(80,200,255,0.18);
+  }
+  .lb3-ring i:nth-child(1) { animation: ringSpin 18s linear infinite; }
+  .lb3-ring i:nth-child(2) {
+    inset: 14% 12%;
+    border-color: rgba(245,185,66,0.42);
+    box-shadow: 0 0 14px rgba(245,185,66,0.24), inset 0 0 16px rgba(245,185,66,0.16);
+    animation: ringSpin 26s linear infinite reverse;
+  }
+  .lb3-ring i:nth-child(3) {
+    inset: 30% 26%;
+    border-color: rgba(110,222,255,0.28);
+    animation: ringSpin 34s linear infinite;
+  }
+  @keyframes ringSpin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+
+  .lb3-weapon {
+    position: absolute;
+    right: 8px;
+    bottom: 42px;
+    width: 104px;
+    text-align: center;
+    z-index: 5;
+    padding: 6px 0 4px;
+    border-radius: 14px;
+    background: radial-gradient(70% 60% at 50% 40%, rgba(110,222,255,0.16), rgba(6,12,17,0) 72%);
+  }
+  .lb3-weapon img {
+    width: 100%;
+    height: 62px;
+    object-fit: contain;
+    filter: drop-shadow(0 6px 14px rgba(0,0,0,0.6)) drop-shadow(0 0 12px rgba(110,222,255,0.28));
+    animation: wpnFloat 5.4s ease-in-out infinite;
+  }
+  @keyframes wpnFloat {
+    0%, 100% { transform: translateY(0) rotate(-2deg); }
+    50%      { transform: translateY(-6px) rotate(2deg); }
+  }
+  .lb3-slots { display: flex; gap: 4px; justify-content: center; margin-top: 4px; }
+  .lb3-slot {
+    width: 26px; height: 26px;
+    border-radius: 8px;
+    border: 1px solid rgba(150,210,240,0.20);
+    background: rgba(8,14,20,0.6);
+    display: grid; place-items: center;
+    cursor: pointer;
+    padding: 0;
+  }
+  .lb3-slot img { width: 18px; height: 18px; object-fit: contain; }
+  .lb3-slot.on { border-color: rgba(245,185,66,0.7); box-shadow: 0 0 10px rgba(245,185,66,0.35); }
+  .lb3-slot.locked { opacity: .42; }
+
+  .lb3-badge {
+    position: absolute;
+    right: 14px;
+    top: calc(52px + env(safe-area-inset-top, 0px));
+    z-index: 6;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(120,200,255,0.24);
+    background: rgba(6,12,17,0.6);
+    color: rgba(180,226,246,0.82);
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: .4px;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+
+  /* ---- 战备简报（横屏显示） ---- */
+  .lb3-brief { display: none; }
+
+  /* ---- 出击台 ---- */
+  .lb3-dock {
+    position: relative;
+    z-index: 5;
+    padding: 0 14px calc(12px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+  }
+  .lb3-pass { position: relative; width: 54px; height: 54px; flex: 0 0 54px; }
+  .lb3-pass svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .lb3-pass .pk-track { fill: none; stroke: rgba(255,255,255,0.10); stroke-width: 4; }
+  .lb3-pass .pk-fill {
+    fill: none;
+    stroke: #6fe3ff;
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-dasharray: 113;
+    stroke-dashoffset: 113;
+    filter: drop-shadow(0 0 5px rgba(110,227,255,0.5));
+    transition: stroke-dashoffset .5s ease;
+  }
+  .lb3-pass .pk-text {
+    position: absolute; inset: 0;
+    display: grid; place-content: center; text-align: center; line-height: 1.1;
+  }
+  .lb3-pass .pk-text b { font-size: 11px; color: #cdf3ff; }
+  .lb3-pass .pk-text span { font-size: 7px; color: rgba(200,224,236,0.6); letter-spacing: .5px; }
+
+  #screen-lobby.lobby3 .lb3-ctl {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  #screen-lobby.lobby3 .lobby-pick { padding: 0; display: block; }
+  #screen-lobby.lobby3 .lp-kicker {
+    font-size: 9.5px; letter-spacing: 1px; color: rgba(255,217,122,0.8); font-weight: 800;
+  }
+  #screen-lobby.lobby3 .lp-kicker b { font-size: 13px; color: #ffd97a; }
+  #screen-lobby.lobby3 .lp-title {
+    font-size: 19px; margin: 2px 0 0; color: #fff; letter-spacing: .4px;
+    text-shadow: 0 2px 12px rgba(0,0,0,.7);
+  }
+  #screen-lobby.lobby3 .lp-tag {
+    font-size: 10px; margin: 2px 0 0; color: rgba(200,224,236,0.66); font-weight: 700;
+  }
+  #screen-lobby.lobby3 .lb3-map {
+    display: flex; align-items: center; gap: 8px;
+    width: 100%; padding: 6px 8px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.10);
+    background: rgba(8,14,20,0.66);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #e6f2f8; font: inherit; cursor: pointer; text-align: left;
+  }
+  .lm-thumb {
+    width: 40px; height: 30px; flex: 0 0 40px;
+    border-radius: 7px;
+    background: #0d141a center/cover no-repeat;
+    border: 1px solid rgba(255,255,255,0.12);
+  }
+  .lm-text { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; line-height: 1.25; }
+  .lm-text b { font-size: 11.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lm-text i { font-style: normal; font-size: 8.5px; color: rgba(200,224,236,0.5); }
+  .lm-go { color: #ffd97a; font-size: 14px; font-weight: 900; }
+
+  #screen-lobby.lobby3 .mode-seg.lb-mode {
+    width: 100%;
+    height: 34px;
+    margin: 0;
+    padding: 3px;
+    border-radius: 11px;
+    background: rgba(8,14,20,0.62);
+    border: 1px solid rgba(255,255,255,0.09);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  #screen-lobby.lobby3 .lb-mode .ms-btn {
+    height: 100%;
+    font-size: 10.5px;
+    padding: 0 2px;
+    border-radius: 8px;
+    color: rgba(226,240,248,0.78);
+    background: none;
+  }
+  #screen-lobby.lobby3 .lb-mode .ms-btn.on {
+    color: #1a1206;
+    background: linear-gradient(180deg, #ffeab0, #e0a52c);
+  }
+  #screen-lobby.lobby3 #lp-go {
+    width: 100%;
+    margin: 0;
+    padding: 13px 16px;
+    border-radius: 14px;
+    font-size: 15px;
+    font-weight: 900;
+    letter-spacing: .6px;
+  }
+
+  /* ---- 选图抽屉 ---- */
+  .lb3-drawer {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: none;
+    align-items: flex-end;
+    background: rgba(3,6,9,0.62);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+  .lb3-drawer.show { display: flex; }
+  .ld-panel {
+    width: 100%;
+    max-height: 72%;
+    overflow-y: auto;
+    padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+    border-radius: 20px 20px 0 0;
+    border-top: 1px solid rgba(120,200,255,0.22);
+    background: linear-gradient(180deg, rgba(12,18,24,0.98), rgba(6,10,14,1));
+  }
+  .ld-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .ld-head b { font-size: 13px; color: #ffe6a6; letter-spacing: .5px; }
+  .ld-close {
+    width: 28px; height: 28px; border-radius: 9px;
+    border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06);
+    color: #cfe2ea; font-size: 13px; cursor: pointer;
+  }
+  #screen-lobby.lobby3 #lp-words { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 10px; }
+  #screen-lobby.lobby3 .lp-word {
+    font-size: 10px; padding: 3px 8px; border-radius: 7px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.09);
+    color: rgba(226,240,248,0.9);
+  }
+  #screen-lobby.lobby3 .lp-word i { color: #ffd97a; }
+
+  #screen-lobby.lobby3 #level-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+    padding: 0;
+    overflow: visible;
+  }
+  #screen-lobby.lobby3 .level-card {
+    width: auto;
+    height: 96px;
+    flex: 0 0 auto;
+    border-radius: 12px;
+    transform: none;
+    opacity: 1;
+  }
+  #screen-lobby.lobby3 .level-card.picked {
+    transform: none;
+    border-color: rgba(245,185,66,0.9);
+    box-shadow: 0 0 0 2px rgba(245,185,66,0.35);
+  }
+  #screen-lobby.lobby3 .level-card .lc-body { padding: 0; justify-content: flex-end; }
+  #screen-lobby.lobby3 .level-card .lc-tag,
+  #screen-lobby.lobby3 .level-card .lc-go { display: none; }
+  #screen-lobby.lobby3 .level-card .lc-num { font-size: 10px; }
+  #screen-lobby.lobby3 .level-card .lc-name { font-size: 10px; padding: 0 6px 6px; }
+  #screen-lobby.lobby3 .level-card.soon { background: rgba(9,14,18,0.72) !important; border-style: dashed; }
+
+  /* ---------------- 横屏：左出击台 + 中舞台 + 右简报 ---------------- */
+  @media (orientation: landscape) {
+    body[data-screen="screen-lobby"] .lb3-top { padding: 6px 16px 0; gap: 12px; }
+    body[data-screen="screen-lobby"] .lb3-tabs { display: flex; gap: 16px; margin-left: 8px; }
+    body[data-screen="screen-lobby"] .lb3-brand b { font-size: 12px; }
+    body[data-screen="screen-lobby"] .lb3-stage {
+      position: absolute;
+      inset: 40px 0 0 0;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    body[data-screen="screen-lobby"] .lb3-agent { height: 62%; max-height: 230px; margin-bottom: 6px; }
+    body[data-screen="screen-lobby"] .lb3-ring { width: 190px; bottom: 4px; }
+    body[data-screen="screen-lobby"] .lb3-weapon { right: auto; left: 50%; margin-left: 92px; bottom: 26px; width: 104px; }
+    body[data-screen="screen-lobby"] .lb3-badge { top: auto; bottom: 10px; right: 12px; }
+    body[data-screen="screen-lobby"] .lb3-dock {
+      position: absolute;
+      left: 16px; bottom: 14px;
+      width: 300px;
+      padding: 0;
+      z-index: 6;
+    }
+    body[data-screen="screen-lobby"] .lb3-pass { width: 46px; height: 46px; flex-basis: 46px; }
+    body[data-screen="screen-lobby"] .lp-title { font-size: 17px; }
+    body[data-screen="screen-lobby"] .lp-tag { font-size: 10.5px; }
+    body[data-screen="screen-lobby"] .lb3-map { padding-left: 8px; }
+    body[data-screen="screen-lobby"] .lb3-ctl { gap: 5px; }
+    body[data-screen="screen-lobby"] .lb3-map { padding: 4px 6px; }
+    body[data-screen="screen-lobby"] .lm-thumb { width: 34px; height: 25px; flex-basis: 34px; }
+    body[data-screen="screen-lobby"] .mode-seg.lb-mode { height: 30px; }
+    body[data-screen="screen-lobby"] #lp-go { padding: 10px 14px; font-size: 13.5px; border-radius: 12px; }
+    body[data-screen="screen-lobby"] .lb3-brief {
+      display: block;
+      position: absolute;
+      right: 16px; bottom: 16px;
+      width: 176px;
+      padding: 9px 11px;
+      border-radius: 14px;
+      border: 1px solid rgba(120,200,255,0.16);
+      background: rgba(6,12,17,0.66);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      z-index: 6;
+    }
+    .br-title { display: block; font-size: 9.5px; letter-spacing: 1.4px; color: rgba(180,226,246,0.7); margin-bottom: 5px; }
+    .br-row { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 0; }
+    .br-row span { font-size: 10.5px; color: rgba(206,226,238,0.72); }
+    .br-row b { font-size: 12px; color: #ffe1a0; }
+    body[data-screen="screen-lobby"] .ld-panel { max-height: 88%; }
+  }
+
 </style>
 </head>
 <body>
@@ -4492,7 +5024,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v100</span>
+      <span class="splash-ver" id="splash-ver">v101</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -4502,73 +5034,117 @@
       </div>
     </section>
 
-    <section class="screen lobby2" id="screen-lobby">
-      <!-- 底部一层：当前战区的实拍大图（切关卡时跟着换） -->
-      <div class="lb-bg" id="lb-bg" aria-hidden="true"></div>
-      <div class="lb-veil" aria-hidden="true"></div>
+    <!-- ================================================================
+         大厅 3.0：法老黑曜石军械殿堂
+         底层是 360° 可旋转全景，中间是木乃伊特工 + 悬浮武器，
+         顶部一条 HUD，左下是出击控制台，右侧是战备简报。
+         ================================================================ -->
+    <section class="screen lobby3" id="screen-lobby">
+      <div class="lb3-sky" id="lb3-sky" aria-hidden="true">
+        <div class="lb3-sky-img" id="lb-bg"></div>
+      </div>
+      <div class="lb3-veil" aria-hidden="true"></div>
+      <div class="lb3-beams" aria-hidden="true"><i class="b1"></i><i class="b2"></i></div>
+      <canvas class="lb3-fx" id="lb3-fx" aria-hidden="true"></canvas>
 
-      <!-- 功能入口：一排方形图标，不再用四种颜色的胶囊 -->
-      <div class="lb-tools">
-        <button id="btn-vault" class="lb-tool" aria-label="战利品词库">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M6 9V7a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v2"/>
-            <rect x="3.5" y="9" width="17" height="11" rx="2.5"/>
-            <path d="M9.5 13h5"/>
-          </svg>
-          <b id="vault-count">0/36</b>
-        </button>
-        <button id="btn-shop" class="lb-tool" aria-label="军火库">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3l7 3v6.2c0 4.3-3 7.6-7 8.8-4-1.2-7-4.5-7-8.8V6z"/>
-            <path d="M9.4 11.6l1.9 1.9 3.3-3.7"/>
-          </svg>
-          <i id="shop-dot" class="lb-dot" aria-hidden="true"></i>
-        </button>
-        <button id="btn-daily" class="lb-tool" aria-label="每日空投">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3v5.5"/><path d="M8.6 6.2L12 2.8l3.4 3.4"/>
-            <rect x="3.6" y="8.6" width="16.8" height="4.4" rx="1.2"/>
-            <path d="M5.8 13v7.2h12.4V13"/><path d="M12 13v7.2"/>
-          </svg>
-          <i id="daily-dot" class="lb-dot" aria-hidden="true"></i>
-        </button>
-        <button id="btn-cloud" class="lb-tool cloud" data-state="boot" aria-label="云同步">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M17.5 18a4 4 0 0 0 .3-8 6 6 0 0 0-11.6 1.6A3.6 3.6 0 0 0 6.6 18h10.9"/>
-          </svg>
-          <span id="cloud-label">云</span>
-        </button>
+      <header class="lb3-top">
+        <div class="lb3-brand"><b>METRO</b><span>ESCAPE</span></div>
+
+        <div class="season-seg lb3-seasons" id="season-seg" data-season="s1" role="tablist" aria-label="赛季切换">
+          <button class="ss-btn on" data-season="s1" role="tab">S1</button>
+          <button class="ss-btn" data-season="s2" role="tab">S2</button>
+        </div>
+
+        <nav class="lb3-tabs">
+          <button class="lb3-tab on" data-tab="action">开始行动</button>
+          <button class="lb3-tab" id="btn-vault">战利品词库<b id="vault-count">0/36</b></button>
+          <button class="lb3-tab" id="btn-shop">军火库<i id="shop-dot" class="lb-dot" aria-hidden="true"></i></button>
+          <button class="lb3-tab" id="btn-daily">每日空投<i id="daily-dot" class="lb-dot" aria-hidden="true"></i></button>
+        </nav>
+
+        <div class="lb3-tools">
+          <span class="lb3-coin">🪙 <b id="lb-coin">0</b></span>
+          <button class="lb3-ico cloud" id="btn-cloud" data-state="boot" aria-label="云同步">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.5 18a4 4 0 0 0 .3-8 6 6 0 0 0-11.6 1.6A3.6 3.6 0 0 0 6.6 18h10.9"/>
+            </svg>
+            <span id="cloud-label">同步</span>
+          </button>
+          <button class="lb3-ico" id="lb-full" aria-label="全屏">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>
+            </svg>
+          </button>
+          <button class="lb3-ico" id="lb-music" aria-label="音效">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="lb3-stage" id="lb3-stage">
+        <div class="lb3-title">法老军械殿堂<span>PHARAOH ARMORY</span></div>
+        <div class="lb3-ring" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img class="lb3-agent" id="lb-agent" alt="木乃伊特工" draggable="false">
+        <div class="lb3-weapon">
+          <img id="lb-weapon" alt="" draggable="false">
+          <div class="lb3-slots" id="lb-slots"></div>
+        </div>
       </div>
 
-      <!-- 赛季：做成两枚细标签，不再是一整块金色胶囊 -->
-      <div class="season-seg lb-seasons" id="season-seg" data-season="s1" role="tablist" aria-label="赛季切换">
-        <button class="ss-btn on" data-season="s1" role="tab">S1 基础战区<i>1-6 关</i></button>
-        <button class="ss-btn" data-season="s2" role="tab">S2 进阶战区<i>7-12 关</i></button>
-      </div>
+      <div class="lb3-badge" id="lb-360">🔄 360° 环视</div>
 
-      <div class="lobby-body">
-        <!-- 舞台：当前战区（竖屏也用它，不再只给横屏） -->
-        <aside class="lobby-pick lb-hero" id="lobby-pick">
-          <div class="lp-kicker">第 <b id="lp-no">01</b> 关 · 已解锁 <span id="lp-unlocked">6</span> 关</div>
-          <h2 class="lp-title" id="lp-title">荒岛地铁站</h2>
-          <p class="lp-tag" id="lp-tag">听音切道 · 破箱推进</p>
-          <div class="lp-words-label">本关单词</div>
-          <div class="lp-words" id="lp-words"></div>
-        </aside>
+      <aside class="lb3-brief" id="lb3-brief">
+        <b class="br-title">战备简报</b>
+        <div class="br-row"><span>传世大金</span><b id="lb-gold">0</b></div>
+        <div class="br-row"><span>已通关</span><b id="lb-clear">0</b></div>
+        <div class="br-row"><span>词库掌握</span><b id="lb-mastery">0%</b></div>
+      </aside>
 
-        <!-- 战区卡带：横滑选择，选中的放大描金 -->
-        <div class="lb-rail"><div id="level-cards"></div></div>
+      <aside class="lb3-dock">
+        <div class="lb3-pass">
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <circle cx="22" cy="22" r="18" class="pk-track"></circle>
+            <circle cx="22" cy="22" r="18" class="pk-fill" id="lb-pass-arc"></circle>
+          </svg>
+          <div class="pk-text"><b id="lb-pass-pct">0%</b><span>掌握度</span></div>
+        </div>
 
-        <div class="lb-foot">
+        <div class="lobby-body lb3-ctl">
+          <aside class="lobby-pick" id="lobby-pick">
+            <div class="lp-kicker">第 <b id="lp-no">01</b> 关 · 已解锁 <span id="lp-unlocked">6</span> 关</div>
+            <h2 class="lp-title" id="lp-title">荒岛地铁站</h2>
+            <p class="lp-tag" id="lp-tag">听音切道 · 破箱推进</p>
+          </aside>
+
+          <button class="lb3-map" id="lb3-map-btn">
+            <span class="lm-thumb" id="lm-thumb"></span>
+            <span class="lm-text"><b id="lm-name">荒岛地铁站</b><i>点击切换战区</i></span>
+            <span class="lm-go">▸</span>
+          </button>
+
           <div class="mode-seg lb-mode" id="mode-seg" data-mode="parkour" role="tablist" aria-label="玩法切换">
             <button class="ms-btn on" data-mode="parkour" role="tab">🏃 跑酷</button>
-            <button class="ms-btn" data-mode="gun" role="tab">🔫 枪战</button>
+            <button class="ms-btn" data-mode="gun" role="tab">🎯 枪战</button>
           </div>
-          <button id="lp-go" class="btn lp-go">进入战区</button>
+
+          <button id="lp-go" class="btn lp-go">⚡ 开始行动</button>
+        </div>
+      </aside>
+
+      <!-- 选图抽屉（点地图卡弹出） -->
+      <div class="lb3-drawer" id="lb3-drawer">
+        <div class="ld-panel">
+          <div class="ld-head">
+            <b>选择战区</b>
+            <button class="ld-close" id="ld-close" aria-label="关闭">✕</button>
+          </div>
+          <div class="lp-words" id="lp-words"></div>
+          <div id="level-cards"></div>
         </div>
       </div>
     </section>
@@ -4908,8 +5484,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=100"></script>
-<script src="js/engine.js?v=100"></script>
+<script src="js/audio.js?v=101"></script>
+<script src="js/engine.js?v=101"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {
