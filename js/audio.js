@@ -22,13 +22,17 @@ window.Sound = (function () {
   })();
   /* 单词发音包单独一套版本号：换了英式录音就升这个，不必动整页指纹 */
   var WORD_VER = 'uk2';
-  /* 电台短句（S2）：文件名统一 p_ 前缀，走自己的版本号 */
-  var PHRASE_VER = 's2_1';
-  /* 第 7 关 4 个新词的录音也随 S2 一起挂 s2_1，S1 的 24 个词仍走 uk2 */
-  var S2_WORDS = { open: 1, find: 1, look: 1, hide: 1 };
+  /* S2 素材按批次挂版本号：第 7 关 s2_1、第 8 关 s2_2，S1 的 24 词仍走 uk2。
+     电台短句文件名统一 p_ 前缀，也在这张表里。 */
+  var S2_VER = {
+    open: 's2_1', find: 's2_1', look: 's2_1', hide: 's2_1',
+    'p_open_box': 's2_1', 'p_find_map': 's2_1',
+    go: 's2_2', stop: 's2_2', fast: 's2_2', safe: 's2_2',
+    'p_run_fast': 's2_2', 'p_stop_hide': 's2_2'
+  };
   function wordUrl(name, ext) {
     var base = String(name).replace(/_slow$/, '');
-    var v = (/^p_/.test(name) || S2_WORDS[base]) ? PHRASE_VER : WORD_VER;
+    var v = S2_VER[base] || WORD_VER;
     return 'assets/audio/' + name + '.' + ext + '?v=' + v;
   }
 

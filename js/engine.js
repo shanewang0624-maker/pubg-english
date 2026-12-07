@@ -23,6 +23,25 @@
 
   /* ---------------------------------------------------------- 电台短句
      key = 音频文件名（p_ 前缀），text 给 TTS 兜底用，绝不会把文件名念出来。 */
+  /* 电台短句的挖空位置：blankAt 指定第几个词被挖掉，
+     答案 id 就是那个词去掉标点后的小写形式（Open the box. -> open）。 */
+  function phraseBlank(ph) {
+    var at = ph.blankAt | 0;
+    if (at < 0 || at >= (ph.words || []).length) at = 0;
+    var id = String(ph.words[at]).replace(/[^a-zA-Z']/g, '').toLowerCase();
+    return { at: at, id: id };
+  }
+
+  function phraseBlankText(ph) {
+    var at = phraseBlank(ph).at;
+    return (ph.words || []).map(function (w, i) {
+      if (i !== at) return w;
+      /* 挖走单词但把标点留下：Run ____! 而不是 Run ____ */
+      var tail = String(w).replace(/^[A-Za-z']+/, '');
+      return '____' + tail;
+    }).join(' ');
+  }
+
   function speakPhrase(ph, mode) {
     if (!ph) return false;
     var key = typeof ph === 'string' ? ph : ph.id;
@@ -460,7 +479,8 @@
       /* S1 时代上限是 6：老存档打到 6 就是「全通关」，
          现在扩到 7，等于自动把 S2 第 7 关的钥匙交给他们，不必重打一遍第 6 关 */
       var un = d.unlocked || 1;
-      if (un >= 6) un = Math.max(un, 7);
+      if (un >= 7) un = 8;        // v88（S2 只有第 7 关）全通 = 第 8 关直接开
+      else if (un >= 6) un = 7;   // S1 时代全通 = 第 7 关开
       state.unlocked = clamp(un, 1, LEVELS.length);
       state.equip = d.equip || 1;
       state.weak = Array.isArray(d.weak) ? d.weak : [];
@@ -1246,11 +1266,11 @@
    * 只有真的入库的卡才发请求（CARD_HAVE），没入库的走原图标兜底，
    * 所以永远不会出现 404，也不会裂图。 */
   var CARD_VER = 'card6';        // S1 卡图指纹：没换图就不动，别让 24 张卡白重下
-  var MANIFEST_VER = 'card7';    // 清单指纹：加卡/删卡就升这个
-  /* S2 卡单独挂 s2_1：新图直接命中新版本，不连累 S1 那 24 张重新下载 */
-  var S2_CARD_VER = 's2_1';
-  var S2_CARDS = { open: 1, find: 1, look: 1, hide: 1 };
-  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1, cat: 1, jump: 1, run: 1, red: 1, gold: 1, hat: 1, bat: 1, bike: 1, cake: 1, kite: 1, rope: 1, ship: 1, star: 1, fish: 1, vest: 1, mask: 1, chip: 1, win: 1, frog: 1, open: 1, find: 1, look: 1, hide: 1 };
+  var MANIFEST_VER = 'card8';    // 清单指纹：加卡/删卡就升这个
+  /* S2 卡各自挂自己的批次版本：新图命中新号，S1 的 24 张和上一批 S2 卡都不重下 */
+  var S2_CARDS = { open: 's2_1', find: 's2_1', look: 's2_1', hide: 's2_1',
+                   go: 's2_2', stop: 's2_2', fast: 's2_2', safe: 's2_2' };
+  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1, cat: 1, jump: 1, run: 1, red: 1, gold: 1, hat: 1, bat: 1, bike: 1, cake: 1, kite: 1, rope: 1, ship: 1, star: 1, fish: 1, vest: 1, mask: 1, chip: 1, win: 1, frog: 1, open: 1, find: 1, look: 1, hide: 1, go: 1, stop: 1, fast: 1, safe: 1 };
 
   /* 卡面清单：只请求清单里的词，缺图不会 404。补新卡 = 丢文件 + 改 manifest */
   function loadCardManifest() {
@@ -1269,7 +1289,7 @@
   function hasCard(w) { return !!CARD_HAVE[cardId(w)]; }
   function cardUrl(w, ext) {
     var id = cardId(w);
-    var v = S2_CARDS[id] ? S2_CARD_VER : CARD_VER;
+    var v = S2_CARDS[id] || CARD_VER;
     return 'assets/cards/' + id + '.' + ext + '?v=' + v;
   }
 
@@ -2464,7 +2484,16 @@
     if ('imageSmoothingQuality' in c) c.imageSmoothingQuality = 'high';
 
     this.drawBackdrop(c, W, H);
-    this.drawTrack(c, W, H);
+    /* S2 的实拍图是横向公路，自带路面向侧面弯，和引擎的三车道投影对不上。
+       这类关卡在竖屏也叠一层半透明路面，把车道结构压回画面中心。 */
+    if (this.level.trackOverlay && !this.landscape) {
+      c.save();
+      c.globalAlpha = 0.96;
+      this.drawTrack(c, W, H);
+      c.restore();
+    } else {
+      this.drawTrack(c, W, H);
+    }
 
     this.drawIcePatches(c);
     this.drawPickups(c);
@@ -3229,7 +3258,7 @@
        箱子到地平线附近就会“悬空”。横屏叠一层半透明地面把箱子钉在地面上，
        两侧隧道墙的景深仍然留着。 */
     var hasBg = !!img(this.level.bg);
-    if (hasBg && !this.landscape) return;
+    if (hasBg && !this.landscape && !this.level.trackOverlay) return;
 
     var th = this.level.theme;
     var hy = this.horizonY, by = H;
@@ -3257,6 +3286,28 @@
     c.lineTo(this.cx - this.laneW * wideB, by);
     c.closePath();
     c.fill();
+
+    /* 公路关（trackOverlay）不画枕木和铁轨：那会让高速公路看着像铁道 */
+    var isRoad = !!this.level.trackOverlay;
+    if (isRoad) {
+      c.save();
+      /* 边线：实线；车道分隔：虚线。都朝灭点收敛，跟引擎的三车道同一套投影 */
+      var laneX = [-1.5, -0.5, 0.5, 1.5];
+      laneX.forEach(function (lx, li) {
+        var solid = (li === 0 || li === 3);
+        c.beginPath();
+        c.setLineDash(solid ? [] : [14, 16]);
+        c.lineWidth = solid ? 3 : 2.5;
+        c.strokeStyle = solid ? 'rgba(255,214,120,0.55)' : 'rgba(238,240,236,0.50)';
+        c.moveTo(this.cx + lx * this.laneW, by);
+        c.lineTo(this.cx + lx * this.laneW * 0.055, hy);
+        c.stroke();
+      }, this);
+      c.setLineDash([]);
+      c.restore();
+      c.restore();
+      return;
+    }
 
     // 枕木：由远及近
     var phase = (performance.now() / 1000 * 1.25) % 1;
@@ -6194,7 +6245,7 @@
     var plan = (this.plan && this.plan[this.idx]) || { type: 'word', word: this.roundWords[this.idx] };
     var isCloze = plan.type === 'cloze';
     var realWord = isCloze
-      ? (this.level.words.filter(function (w) { return w.id === plan.phrase.verb; })[0] || null)
+      ? (this.level.words.filter(function (w) { return w.id === phraseBlank(plan.phrase).id; })[0] || null)
       : plan.word;
     /* 完形波的靶标是「动词块」：用真的动词词条，缺就现造一个，保证贴图/发音/label 都有 */
     var ask = realWord || { id: plan.word ? plan.word.id : 'word', en: '', zh: '', emoji: '🔤' };
@@ -6241,8 +6292,7 @@
         : (this.cfg.night ? '热成像索敌' : (isGold ? '大金机器人' : '巡逻机器人')));
     if (isCloze) {
       var ph = plan.phrase;
-      var blank = '____ ' + ph.words.slice(1).join(' ');
-      $('scope-tip').innerHTML = '<b>' + blank + '</b> · 听整句，击中正确动词补全';
+      $('scope-tip').innerHTML = '<b>' + phraseBlankText(ph) + '</b> · 听整句，击中正确词补全';
     } else {
       $('scope-tip').textContent = this.cfg.boss
         ? '听发音，点击对应弱点护盾开火 · 剩余 ' + (this.cfg.rounds - this.idx) + ' 处'

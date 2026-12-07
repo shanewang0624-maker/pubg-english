@@ -111,6 +111,18 @@
       pillar: '#180a0b',
       rim: 'rgba(255,106,90,0.34)'     // 机甲警报红
     },
+    /* S2 第 8 关：极速公路 —— 沙漠黄昏，橙沙配远山 */
+    highway: {
+      sky: ['#241206', '#3a1d0c', '#5c3013'],
+      fog: 'rgba(255, 190, 120, 0.07)',
+      floor: ['#3a3026', '#1d1712'],
+      rail: '#e0b070',
+      light: '#ffb25e',
+      accent: '#ffd166',
+      sleeper: 'rgba(240, 200, 150, 0.16)',
+      pillar: '#1c120a',
+      rim: 'rgba(255,178,94,0.32)'    // 沙漠落日
+    },
     /* S2 第 7 关：迷雾营地 —— 灰绿雾 + 探照灯暖黄，和 S1 六关都拉开 */
     camp: {
       sky: ['#0d1512', '#16241d', '#24382c'],
@@ -324,12 +336,46 @@
       scope: { rounds: 4, options: 3, mix: ['word', 'word', 'cloze', 'cloze'] },
       /* 电台短句：复现 S1 旧词 box / map，动词取本关新词 */
       phrases: [
-        { id: 'p_open_box', en: 'Open the box.', zh: '打开箱子。', verb: 'open',
+        { id: 'p_open_box', en: 'Open the box.', zh: '打开箱子。', verb: 'open', blankAt: 0,
           words: ['Open', 'the', 'box.'] },
-        { id: 'p_find_map', en: 'Find the map.', zh: '找到地图。', verb: 'find',
+        { id: 'p_find_map', en: 'Find the map.', zh: '找到地图。', verb: 'find', blankAt: 0,
           words: ['Find', 'the', 'map.'] }
       ],
       reward: { crate: 110, hit: 160, clear: 820 }
+    },
+
+    /* ------------------------------------------------------------------ 第 8 关（S2 第二关） */
+    {
+      id: 8,
+      season: 's2',
+      name: '极速公路',
+      tagline: '电台口令 · 高速追击',
+      bg: 'bg/zone8_highway',
+      thumb: 'bg/zone8_thumb',
+      ver: 's2_2',
+      bgDim: 0.18,            // 有了路面叠加，背景只轻压，别把黄昏压死
+      trackOverlay: true,     // 横图公路走向与引擎车道不一致，竖屏也叠半透明路面
+      theme: THEMES.highway,
+      words: [
+        word('go', '出发', '➡️'),
+        word('stop', '停下', '✋'),
+        word('fast', '快', '⚡'),
+        word('safe', '安全', '🛡️')
+      ],
+      flow: ['loadout', 'parkour', 'scope', 'evac'],
+      parkour: {
+        waves: 6, twoCrateWaves: 2, barricades: 1, gold: false,
+        baseSpeed: 0.345, bulletTimeAt: 0.30
+      },
+      /* 前 2 波单词打靶，后 2 波电台完形：Run ____! / ____ and hide. */
+      scope: { rounds: 4, options: 3, mix: ['word', 'word', 'cloze', 'cloze'] },
+      phrases: [
+        { id: 'p_run_fast', en: 'Run fast!', zh: '快跑！', verb: 'fast', blankAt: 1,
+          words: ['Run', 'fast!'] },
+        { id: 'p_stop_hide', en: 'Stop and hide.', zh: '停下躲好。', verb: 'stop', blankAt: 0,
+          words: ['Stop', 'and', 'hide.'] }
+      ],
+      reward: { crate: 115, hit: 165, clear: 840 }
     }
   ];
 
@@ -342,7 +388,6 @@
   /* S2 未开放关卡：只在大厅占位显示「敬请期待」，不进 LEVELS，
      所以不会参与解锁、词库、奖励、资源预载任何逻辑。 */
   window.METRO_SOON = [
-    { id: 8,  season: 's2', name: '极速公路' },
     { id: 9,  season: 's2', name: '补给仓库' },
     { id: 10, season: 's2', name: '秘密地堡' },
     { id: 11, season: 's2', name: '战地营房' },
