@@ -266,6 +266,15 @@
 
   function $(id) { return document.getElementById(id); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  /* 关卡是否上锁：
+     S1 仍按通关进度（第 N 关要先过第 N-1 关）；
+     S2 是「进阶战区」，已上线的关直接可玩，不再拿 S1 的进度卡人。 */
+  function levelLocked(lv) {
+    if (!lv) return true;
+    if ((lv.season || 's1') === 's2') return false;
+    return lv.id > state.unlocked;
+  }
   function lerp(a, b, t) { return a + (b - a) * t; }
   /* 缓动：跳跃弧线用「蹬地快 → 顶点滞空 → 下落加速」，比 sin 抛物线更像真人 */
   function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
@@ -1467,7 +1476,7 @@
     box.innerHTML = '';
     LEVELS.forEach(function (lv, i) {
       if ((lv.season || 's1') !== season) return;   // 赛季分区：另一季的关卡不进本列表
-      var locked = lv.id > state.unlocked;
+      var locked = levelLocked(lv);
       var card = document.createElement('button');
       card.className = 'level-card' + (locked ? ' locked' : '');
       var num = ('0' + lv.id).slice(-2);
@@ -1560,7 +1569,7 @@
 
     var lv = pickedLevel();
     if (!lv) return;
-    var locked = lv.id > state.unlocked;
+    var locked = levelLocked(lv);
 
     $('lp-no').textContent = ('0' + lv.id).slice(-2);
     $('lp-title').textContent = lv.name;
@@ -8115,7 +8124,7 @@
     var lpGo = $('lp-go');
     if (lpGo) lpGo.addEventListener('click', function () {
       var lv = pickedLevel();
-      if (!lv || lv.id > state.unlocked) { S.sfx.error(); return; }
+      if (!lv || levelLocked(lv)) { S.sfx.error(); return; }
       S.sfx.click();
       startLevel(lv.id - 1);
     });
