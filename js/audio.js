@@ -315,9 +315,9 @@ window.Sound = (function () {
   var BGM_TRACKS = {
     splash:  { file: 'splash',  vol: 0.30, loop: true },   // 开屏专用曲，单曲循环
     lobby:   { file: 'lobby',   vol: 0.28, loop: true },
-    run:     { file: 'run',     vol: 0.25, loop: true },
-    boss:    { file: 'boss',    vol: 0.28, loop: true },
-    victory: { file: 'victory', vol: 0.35, loop: false }
+    run:     { file: 'run',     vol: 0.17, loop: true },
+    boss:    { file: 'boss',    vol: 0.18, loop: true },
+    victory: { file: 'victory', vol: 0.22, loop: false }
   };
 
   /* 慢网下 canplaythrough 要等整首下完，2MB 的曲子能卡半分钟。
@@ -624,7 +624,7 @@ window.Sound = (function () {
   var ZH_VER = 'zh1';
   function zhUrl(name) { return 'assets/audio/zh/' + name + '.mp3?v=' + ZH_VER; }
 
-  var DUCK_LEVEL = 0.06, DUCK_IN_MS = 100, DUCK_HOLD_MS = 280, DUCK_OUT_MS = 300;
+  var DUCK_LEVEL = 0.045, DUCK_IN_MS = 90, DUCK_HOLD_MS = 260, DUCK_OUT_MS = 320;
 
   var activeVoice = null;    // { el, pri, tag }
   var activeUtter = null;    // TTS 兜底
@@ -909,7 +909,7 @@ window.Sound = (function () {
    * 单词卡/拼读面板里是「看词 + 听音 + 逐字母拼读」，
    * 进入时把 BGM 常驻退到 8%，退出再回到该场景默认音量。
    * 与语音闪避互不干扰：ducked 为真时保持 0.06，谁先结束都不会硬拉。 */
-  var LEARN_BGM = 0.08;
+  var LEARN_BGM = 0.09;
   var learnHold = false;
 
   function setBgmLevel(target, ms) {

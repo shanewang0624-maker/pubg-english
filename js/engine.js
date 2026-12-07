@@ -1310,6 +1310,14 @@
 
     var track = BGM_FOR_SCREEN[id];
     if (track && S && S.playBgm) S.playBgm(track);
+
+    /* 教学/关卡页把 BGM 常驻压到 9%，把声音让给单词与引导；
+       回大厅/选关页恢复。语音播放时另有更深的闪避（4.5%）。 */
+    if (S && S.enterLearn && S.exitLearn) {
+      if (id === 'screen-lobby' || id === 'screen-zones') S.exitLearn();
+      else if (id === 'screen-loadout' || id === 'screen-parkour' ||
+               id === 'screen-scope' || id === 'screen-gunfight') S.enterLearn();
+    }
   }
 
   // 金币过万就缩写，避免 HUD 被长数字撑爆
