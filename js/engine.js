@@ -1569,6 +1569,8 @@
     var wimg = $('lb-weapon');
     var cur = gunSkin() || '';
     var gun = lb3Guns().filter(function (g) { return g.id === cur; })[0] || lb3Guns()[0];
+    var wn = $('lb-wname');
+    if (wn) wn.textContent = gun.name;
     if (wimg) {
       wimg.onerror = function () { this.onerror = null; this.src = lb3GunSrc(gun.img).replace('.webp', '.png'); };
       if (wimg.__src !== gun.img) { wimg.__src = gun.img; wimg.src = lb3GunSrc(gun.img); }
@@ -1651,8 +1653,9 @@
       if (!LB3.drag) return;
       var dx = e.clientX - LB3.lastX;
       LB3.lastX = e.clientX;
-      LB3.offset -= dx;
+      LB3.pan = (LB3.pan || 0) - dx;
       LB3.vel = -dx * 0.9;
+      if (dx > 0.5) LB3.dir = -1; else if (dx < -0.5) LB3.dir = 1;
       LB3.lastAct = performance.now();
     });
     var end = function () {
@@ -1698,8 +1701,10 @@
     cv.height = Math.max(1, Math.round(r.height * dpr));
     LB3.g.setTransform(dpr, 0, 0, dpr, 0, 0);
     LB3.w = r.width; LB3.h = r.height;
-    var skyH = LB3.sky ? LB3.sky.clientHeight : 700;
-    LB3.imgW = skyH * 1.08 * (2520 / 540);
+    var skyW = LB3.sky ? LB3.sky.clientWidth : 390;
+    /* 背景层宽 168%，初始居中：可左右平移的余量就是两侧各多出来的 34% */
+    LB3.limit = skyW * (1.68 - 1) / 2;
+    LB3.pan = Math.max(-LB3.limit, Math.min(LB3.limit, LB3.pan || 0));
   }
 
   function lb3Spawn(n) {
@@ -1760,20 +1765,24 @@
       var dt = Math.min(0.05, (ts - LB3.last) / 1000);
       LB3.last = ts;
 
-      /* 惯性 + 待机自动巡航（约 60 秒一周） */
+      /* 惯性 + 待机自动巡航（到边折返，永不出现接缝） */
+      var lim = LB3.limit || 0;
       if (!LB3.drag) {
-        LB3.offset += LB3.vel;
+        LB3.pan += LB3.vel;
         LB3.vel *= Math.pow(0.92, dt * 60);
         if (Math.abs(LB3.vel) < 0.05) LB3.vel = 0;
-        if (performance.now() - LB3.lastAct > 2000) LB3.offset -= (LB3.imgW / 60) * dt;
+        if (performance.now() - LB3.lastAct > 2000) {
+          LB3.pan += (LB3.dir || 1) * 16 * dt;
+        }
       }
-      if (LB3.imgW > 0) {
-        var ox = ((LB3.offset % LB3.imgW) + LB3.imgW) % LB3.imgW;
-        if (LB3.img) LB3.img.style.backgroundPositionX = (-ox) + 'px';
+      if (LB3.pan > lim) { LB3.pan = lim; LB3.vel = 0; LB3.dir = -1; }
+      if (LB3.pan < -lim) { LB3.pan = -lim; LB3.vel = 0; LB3.dir = 1; }
+      if (LB3.img) {
+        LB3.img.style.transform = 'translate3d(calc(-50% + ' + LB3.pan.toFixed(1) + 'px),0,0)';
       }
 
       /* 前景轻微视差 */
-      var targetX = Math.max(-10, Math.min(10, LB3.offset * 0.012));
+      var targetX = Math.max(-10, Math.min(10, LB3.pan * 0.03));
       LB3.stageX += (targetX - LB3.stageX) * 0.12;
       var stage = $('lb3-stage');
       if (stage) stage.style.transform = 'translateX(' + LB3.stageX.toFixed(2) + 'px)';

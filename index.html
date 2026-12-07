@@ -4139,8 +4139,8 @@
   }
   .lb-dot {
     position: absolute;
-    right: 6px;
-    top: 6px;
+    right: -4px;
+    top: -2px;
     width: 7px;
     height: 7px;
     border-radius: 50%;
@@ -4449,14 +4449,16 @@
     overflow: hidden;
     background: #070a0d;
   }
-  #screen-lobby.lobby3.active { display: flex; flex-direction: column; }
+  /* 旧的横屏规则 body.is-landscape #screen-lobby.active 是 grid，优先级更高，
+     这里用同样的层级再压一次，保证它是纵向 flex 容器 */
+  html body #screen-lobby.lobby3.active { display: flex; flex-direction: column; }
 
   /* ---- 360° 全景层 ---- */
   .lb3-sky { position: absolute; inset: 0; overflow: hidden; z-index: 0; touch-action: pan-y; }
   .lb3-sky-img {
     position: absolute;
     inset: 0;
-    background-image: url("assets/bg/lobby_360_bg.webp?v=mummy1");
+    background-image: url("assets/bg/lobby_360_bg.webp?v=mummy3");
     background-repeat: repeat-x;
     background-position: 0 52%;
     background-size: auto 108%;
@@ -4971,6 +4973,226 @@
     body[data-screen="screen-lobby"] .ld-panel { max-height: 88%; }
   }
 
+  /* ================================================================ 大厅 3.1 修正
+   * 只调排版与比例：背景改为单图平移（无镜像拼接）、主角放大落地、
+   * HUD 三段式、出击台三层等宽。 */
+  #screen-lobby.lobby3 .lb3-sky-img {
+    left: 50%;
+    right: auto;
+    top: 0;
+    bottom: 0;
+    width: 168%;
+    background-image: url("assets/bg/lobby_360_bg.jpg?v=mummy3");
+    background-repeat: no-repeat;
+    background-position: center center;
+    background-size: cover;
+    background-image: image-set(url("assets/bg/lobby_360_bg.webp?v=mummy3") type("image/webp"),
+                                url("assets/bg/lobby_360_bg.jpg?v=mummy3") type("image/jpeg"));
+    transform: translate3d(-50%, 0, 0);
+    filter: brightness(1.1) saturate(1.05);
+    will-change: transform;
+  }
+
+  /* ---- 顶部三段式 ---- */
+  #screen-lobby.lobby3 .lb3-top {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 5px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 0;
+    column-gap: 8px;
+  }
+  .lb3-left { display: flex; align-items: center; gap: 8px; }
+  #screen-lobby.lobby3 .lb3-tools { margin-left: auto; gap: 5px; }
+  #screen-lobby.lobby3 .lb3-tabs {
+    order: 3;
+    flex: 0 0 100%;
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+    margin: 1px 0 0;
+  }
+  #screen-lobby.lobby3 .lb3-tab { font-size: 11.5px; padding: 6px 0; }
+  #screen-lobby.lobby3 .lb3-tab b#vault-count {
+    position: absolute;
+    top: -7px;
+    right: -9px;
+    font-size: 8px;
+    padding: 0 4px;
+    line-height: 1.5;
+    background: linear-gradient(180deg, #ffe6a6, #e0a52c);
+    color: #1a1206;
+    border-radius: 999px;
+  }
+
+  /* ---- 舞台：绝对定位，主角落地在圆盘上 ---- */
+  #screen-lobby.lobby3 .lb3-stage {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    display: block;
+  }
+  .lb3-awrap {
+    position: absolute;
+    left: 50%;
+    bottom: 21%;
+    transform: translateX(-50%);
+    pointer-events: auto;
+  }
+  #screen-lobby.lobby3 .lb3-agent {
+    display: block;
+    height: 52vh;
+    max-height: 470px;
+    margin: 0;
+    filter: drop-shadow(0 18px 30px rgba(0,0,0,0.6));
+  }
+  #screen-lobby.lobby3 .lb3-ring {
+    left: 50%;
+    bottom: 18.5%;
+    width: 84vw;
+    max-width: 420px;
+    transform: translateX(-50%);
+    z-index: -1;
+  }
+  .lb3-ring i:nth-child(4) {
+    inset: 42% 34%;
+    border: 1px dashed rgba(255,205,120,0.30);
+    animation: ringSpin 44s linear infinite reverse;
+  }
+
+  /* ---- 悬浮武器：胸腰高度 + 投影底座 + 铭牌 ---- */
+  #screen-lobby.lobby3 .lb3-weapon {
+    position: absolute;
+    right: 5%;
+    top: 46%;
+    bottom: auto;
+    width: 128px;
+    padding: 0;
+    background: none;
+    border-radius: 0;
+    text-align: center;
+  }
+  #screen-lobby.lobby3 .lb3-weapon img {
+    width: 100%;
+    height: 74px;
+    object-fit: contain;
+    filter: drop-shadow(0 8px 18px rgba(0,0,0,0.6)) drop-shadow(0 0 14px rgba(110,222,255,0.34));
+  }
+  .lb3-wbase {
+    width: 82%;
+    height: 12px;
+    margin: -4px auto 0;
+    border-radius: 50%;
+    background: radial-gradient(60% 100% at 50% 40%, rgba(130,232,255,0.55), rgba(110,222,255,0.06) 70%, transparent 78%);
+    box-shadow: 0 0 16px rgba(110,222,255,0.35);
+  }
+  .lb3-wname {
+    margin-top: 3px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: .5px;
+    color: rgba(200,235,250,0.9);
+    text-shadow: 0 1px 8px rgba(0,0,0,.8);
+  }
+  #screen-lobby.lobby3 .lb3-slots { margin-top: 6px; gap: 5px; }
+  #screen-lobby.lobby3 .lb3-slot { width: 28px; height: 28px; border-color: rgba(150,210,240,0.34); background: rgba(14,24,32,0.72); }
+  #screen-lobby.lobby3 .lb3-slot img { opacity: .92; }
+  #screen-lobby.lobby3 .lb3-slot.locked img { opacity: .5; }
+
+  /* ---- 出击台：三层等宽 ---- */
+  #screen-lobby.lobby3 .lb3-dock {
+    position: absolute;
+    left: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: 278px;
+    max-width: calc(100% - 24px);
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    z-index: 6;
+  }
+  #screen-lobby.lobby3 .lb3-map { width: 100%; padding: 7px 9px; }
+  #screen-lobby.lobby3 .mode-seg.lb-mode { width: 100%; height: 36px; }
+  #screen-lobby.lobby3 #lp-go { width: 100%; padding: 13px 12px; font-size: 14.5px; }
+  .lb3-hidden { display: none !important; }
+
+  #screen-lobby.lobby3 .lb3-badge {
+    top: calc(84px + env(safe-area-inset-top, 0px));
+    right: 12px;
+  }
+
+  /* 顶端题签：让出 HUD 两行的高度 */
+  #screen-lobby.lobby3 .lb3-title { display: none; }
+
+  /* ---- 横屏：一行三段 + 左台 / 中舞台 / 右简报 ---- */
+  @media (orientation: landscape) {
+    #screen-lobby.lobby3 .lb3-top {
+      flex-wrap: nowrap;
+      padding: 6px 16px 0;
+      height: 40px;
+    }
+    #screen-lobby.lobby3 .lb3-tabs {
+      order: 0;
+      flex: 1 1 auto;
+      justify-content: center;
+      margin: 0;
+      gap: 18px;
+    }
+    #screen-lobby.lobby3 .lb3-tab { font-size: 11px; padding: 5px 0; }
+    #screen-lobby.lobby3 .lb3-awrap { bottom: 8%; }
+    #screen-lobby.lobby3 .lb3-agent { height: 74%; max-height: 290px; }
+    #screen-lobby.lobby3 .lb3-shadow { bottom: 6.4%; width: 128px; height: 26px; }
+    #screen-lobby.lobby3 .lb3-ring { width: 236px; bottom: 3%; }
+    #screen-lobby.lobby3 .lb3-weapon {
+      right: auto;
+      left: calc(50% + 104px);
+      top: 34%;
+      width: 118px;
+    }
+    #screen-lobby.lobby3 .lb3-weapon img { height: 60px; }
+    #screen-lobby.lobby3 .lb3-wname { font-size: 8.5px; }
+    #screen-lobby.lobby3 .lb3-dock {
+      left: 16px;
+      bottom: 14px;
+      width: 300px;
+      gap: 6px;
+    }
+    #screen-lobby.lobby3 .lb3-map { padding: 5px 8px; }
+    #screen-lobby.lobby3 .mode-seg.lb-mode { height: 30px; }
+    #screen-lobby.lobby3 #lp-go { padding: 10px 12px; font-size: 13.5px; }
+    #screen-lobby.lobby3 .lb3-badge { top: auto; bottom: 18px; right: 206px; }
+    body[data-screen="screen-lobby"] .lb3-brief {
+      display: block;
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      width: 176px;
+      padding: 9px 11px;
+      border-radius: 14px;
+      border: 1px solid rgba(120,200,255,0.16);
+      background: rgba(6,12,17,0.66);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      z-index: 6;
+    }
+  }
+
+  /* 三层齐边 + 槽内缩略图不越框 + 光环完整 */
+  /* 旧横屏规则给了 max-width:280px，必须一起解除，否则三层对不齐 */
+  #screen-lobby.lobby3 .lb3-dock .mode-seg.lb-mode {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+  }
+  #screen-lobby.lobby3 .lb3-slot { overflow: hidden; }
+  #screen-lobby.lobby3 .lb3-slot img { width: 18px; height: 18px; max-width: 100%; max-height: 100%; object-fit: contain; }
+  @media (orientation: landscape) {
+    #screen-lobby.lobby3 .lb3-ring { bottom: 7%; }
+    #screen-lobby.lobby3 .lb3-shadow { bottom: 9.6%; }
+    #screen-lobby.lobby3 .lb3-awrap { bottom: 11%; }
+  }
+
 </style>
 </head>
 <body>
@@ -5024,7 +5246,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v101</span>
+      <span class="splash-ver" id="splash-ver">v102</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -5048,11 +5270,12 @@
       <canvas class="lb3-fx" id="lb3-fx" aria-hidden="true"></canvas>
 
       <header class="lb3-top">
-        <div class="lb3-brand"><b>METRO</b><span>ESCAPE</span></div>
-
-        <div class="season-seg lb3-seasons" id="season-seg" data-season="s1" role="tablist" aria-label="赛季切换">
-          <button class="ss-btn on" data-season="s1" role="tab">S1</button>
-          <button class="ss-btn" data-season="s2" role="tab">S2</button>
+        <div class="lb3-left">
+          <div class="lb3-brand"><b>METRO</b><span>ESCAPE</span></div>
+          <div class="season-seg lb3-seasons" id="season-seg" data-season="s1" role="tablist" aria-label="赛季切换">
+            <button class="ss-btn on" data-season="s1" role="tab">S1</button>
+            <button class="ss-btn" data-season="s2" role="tab">S2</button>
+          </div>
         </div>
 
         <nav class="lb3-tabs">
@@ -5087,16 +5310,18 @@
       </header>
 
       <div class="lb3-stage" id="lb3-stage">
-        <div class="lb3-title">法老军械殿堂<span>PHARAOH ARMORY</span></div>
-        <div class="lb3-ring" aria-hidden="true"><i></i><i></i><i></i></div>
-        <img class="lb3-agent" id="lb-agent" alt="木乃伊特工" draggable="false">
+        <div class="lb3-shadow" aria-hidden="true"></div>
+        <div class="lb3-ring" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div class="lb3-awrap"><img class="lb3-agent" id="lb-agent" alt="木乃伊特工" draggable="false"></div>
         <div class="lb3-weapon">
           <img id="lb-weapon" alt="" draggable="false">
+          <div class="lb3-wbase" aria-hidden="true"></div>
+          <div class="lb3-wname" id="lb-wname">制式 M416</div>
           <div class="lb3-slots" id="lb-slots"></div>
         </div>
       </div>
 
-      <div class="lb3-badge" id="lb-360">🔄 360° 环视</div>
+      <div class="lb3-badge" id="lb-360">🔄 拖动环视</div>
 
       <aside class="lb3-brief" id="lb3-brief">
         <b class="br-title">战备简报</b>
@@ -5106,34 +5331,25 @@
       </aside>
 
       <aside class="lb3-dock">
-        <div class="lb3-pass">
-          <svg viewBox="0 0 44 44" aria-hidden="true">
-            <circle cx="22" cy="22" r="18" class="pk-track"></circle>
-            <circle cx="22" cy="22" r="18" class="pk-fill" id="lb-pass-arc"></circle>
-          </svg>
-          <div class="pk-text"><b id="lb-pass-pct">0%</b><span>掌握度</span></div>
+        <button class="lb3-map" id="lb3-map-btn">
+          <span class="lm-thumb" id="lm-thumb"></span>
+          <span class="lm-text"><b id="lm-name">第 1 关 · 荒岛地铁站</b><i>点击切换战区</i></span>
+          <span class="lm-go">▸</span>
+        </button>
+
+        <div class="mode-seg lb-mode" id="mode-seg" data-mode="parkour" role="tablist" aria-label="玩法切换">
+          <button class="ms-btn on" data-mode="parkour" role="tab">🏃 跑酷</button>
+          <button class="ms-btn" data-mode="gun" role="tab">🎯 枪战</button>
         </div>
 
-        <div class="lobby-body lb3-ctl">
-          <aside class="lobby-pick" id="lobby-pick">
-            <div class="lp-kicker">第 <b id="lp-no">01</b> 关 · 已解锁 <span id="lp-unlocked">6</span> 关</div>
-            <h2 class="lp-title" id="lp-title">荒岛地铁站</h2>
-            <p class="lp-tag" id="lp-tag">听音切道 · 破箱推进</p>
-          </aside>
+        <button id="lp-go" class="btn lp-go">⚡ 开始行动 · 第 1 关</button>
 
-          <button class="lb3-map" id="lb3-map-btn">
-            <span class="lm-thumb" id="lm-thumb"></span>
-            <span class="lm-text"><b id="lm-name">荒岛地铁站</b><i>点击切换战区</i></span>
-            <span class="lm-go">▸</span>
-          </button>
-
-          <div class="mode-seg lb-mode" id="mode-seg" data-mode="parkour" role="tablist" aria-label="玩法切换">
-            <button class="ms-btn on" data-mode="parkour" role="tab">🏃 跑酷</button>
-            <button class="ms-btn" data-mode="gun" role="tab">🎯 枪战</button>
-          </div>
-
-          <button id="lp-go" class="btn lp-go">⚡ 开始行动</button>
-        </div>
+        <!-- 兼容旧渲染逻辑的隐藏信息块（真正展示的是地图卡） -->
+        <aside class="lobby-pick lb3-hidden" id="lobby-pick">
+          <div class="lp-kicker">第 <b id="lp-no">01</b> 关 · 已解锁 <span id="lp-unlocked">6</span> 关</div>
+          <h2 class="lp-title" id="lp-title">荒岛地铁站</h2>
+          <p class="lp-tag" id="lp-tag">听音切道 · 破箱推进</p>
+        </aside>
       </aside>
 
       <!-- 选图抽屉（点地图卡弹出） -->
@@ -5484,8 +5700,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=101"></script>
-<script src="js/engine.js?v=101"></script>
+<script src="js/audio.js?v=102"></script>
+<script src="js/engine.js?v=102"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {
