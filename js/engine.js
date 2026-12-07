@@ -488,8 +488,8 @@
       /* S1 时代上限是 6：老存档打到 6 就是「全通关」，
          现在扩到 7，等于自动把 S2 第 7 关的钥匙交给他们，不必重打一遍第 6 关 */
       var un = d.unlocked || 1;
-      if (un >= 7) un = 8;        // v88（S2 只有第 7 关）全通 = 第 8 关直接开
-      else if (un >= 6) un = 7;   // S1 时代全通 = 第 7 关开
+      if (un >= 7) un = Math.max(un, 8);   // v88 全通的人补到第 8 关，别把更高的进度压回去
+      else if (un >= 6) un = 7;            // S1 时代全通 = 第 7 关开
       state.unlocked = clamp(un, 1, LEVELS.length);
       state.equip = d.equip || 1;
       state.weak = Array.isArray(d.weak) ? d.weak : [];
@@ -1602,9 +1602,9 @@
       card.addEventListener('click', function () {
         if (locked) { S.sfx.error(); toast('先通关第 ' + (lv.id - 1) + ' 关才能解锁'); return; }
         S.sfx.click();
-        // 横屏是「左栏详情 + 右侧缩略图」的选关台：先选中，再由主按钮进场
-        if (isLandscape()) { state.pick = lv.id; renderPick(); return; }
-        startLevel(i);
+        /* 统一成「先选中、再进场」：点卡只换舞台，出发按钮才开局 */
+        state.pick = lv.id;
+        renderPick();
       });
       box.appendChild(card);
     });
@@ -1633,7 +1633,16 @@
       });
     }
 
-    if (!state.pick) state.pick = state.unlocked;
+    /* 选中的战区必须属于当前赛季：否则会出现「S1 高亮、舞台却是第 8 战区」 */
+    var seasonLevels = LEVELS.filter(function (lv) { return (lv.season || 's1') === season; });
+    var pickLv = state.pick ? LEVELS[state.pick - 1] : null;
+    if (!pickLv || (pickLv.season || 's1') !== season) {
+      var fallback = seasonLevels[0];
+      for (var si = 0; si < seasonLevels.length; si++) {
+        if (seasonLevels[si].id <= state.unlocked) fallback = seasonLevels[si];
+      }
+      state.pick = fallback ? fallback.id : state.unlocked;
+    }
     renderPick();
     renderModeSeg();
     updateShopDot();
@@ -1644,6 +1653,26 @@
   function pickedLevel() {
     var id = clamp(state.pick || state.unlocked, 1, LEVELS.length);
     return LEVELS[id - 1];
+  }
+
+  /* 大厅背景：跟着选中战区换图（S2 用 16:9 全景的窄条封面，S1 用竖版缩略图） */
+  function paintLobbyBg(lv) {
+    var el = $('lb-bg');
+    if (!el || !lv) return;
+    var url = lv.thumb
+      ? ('assets/' + lv.thumb + '.webp?v=' + (lv.ver || '8'))
+      : ('assets/thumb_level' + lv.id + '.webp');
+    if (el.__src === url) return;
+    el.__src = url;
+    var im = new Image();
+    im.onload = function () {
+      el.classList.add('swap');
+      setTimeout(function () {
+        el.style.backgroundImage = 'url("' + url + '")';
+        el.classList.remove('swap');
+      }, 120);
+    };
+    im.src = url;
   }
 
   function renderPick() {
@@ -1672,13 +1701,29 @@
 
     var go = $('lp-go');
     go.disabled = locked;
+    /* 按钮文案要短：长关卡名（如「重装机甲指挥中心」）会把按钮挤成两行 */
     go.textContent = locked ? '未解锁 · 先通关上一关'
-      : (state.mode === 'gun' ? '⚡ 枪战模式 · 战前装弹' : '进入战区 · 战前装弹');
+      : (state.mode === 'gun' ? '⚡ 枪战 · 第 ' + lv.id + ' 关' : '⚡ 进入第 ' + lv.id + ' 关');
 
     // 缩略图高亮跟着走
+    paintLobbyBg(lv);
     var cards = $('level-cards').children;
     for (var i = 0; i < cards.length; i++) {
       cards[i].classList.toggle('picked', i === lv.id - 1);
+    }
+
+    /* 竖屏卡带是横滑的：选中的那张自动滑到中间，别让玩家去猜选了谁 */
+    var rail = $('level-cards');
+    if (rail && !isLandscape()) {
+      var pc = rail.querySelector('.level-card.picked');
+      if (pc) {
+        var pr = pc.getBoundingClientRect(), rr = rail.getBoundingClientRect();
+        if (pr.left < rr.left + 10 || pr.right > rr.right - 10) {
+          var left = pc.offsetLeft - (rail.clientWidth - pc.offsetWidth) / 2;
+          try { rail.scrollTo({ left: Math.max(0, left), behavior: 'smooth' }); }
+          catch (e) { rail.scrollLeft = Math.max(0, left); }
+        }
+      }
     }
   }
 
@@ -8263,10 +8308,15 @@
         var sn = b.getAttribute('data-season');
         if (!sn || sn === state.season) return;
         state.season = sn === 's2' ? 's2' : 's1';
-        /* 横屏左栏跟着切到本季第一个战区，别让选关台还挂着上一季的详情 */
-        var first = null;
-        LEVELS.forEach(function (lv) { if (!first && (lv.season || 's1') === state.season) first = lv; });
-        if (first) state.pick = first.id;
+        /* 切赛季后落到「本季已解锁的最高一关」：回来就能接着打，而不是回到第一关 */
+        var first = null, lastOpen = null;
+        LEVELS.forEach(function (lv) {
+          if ((lv.season || 's1') !== state.season) return;
+          if (!first) first = lv;
+          if (lv.id <= state.unlocked) lastOpen = lv;
+        });
+        var target = lastOpen || first;
+        if (target) state.pick = target.id;
         persist();
         S.sfx.tick();
         renderLobby();
@@ -8538,20 +8588,46 @@
       /* 微信 / iOS 的要求：音频必须由用户手势触发。
          开屏页第一次触摸就把 AudioContext 解锁并起 BGM，
          这样「一碰就有音乐」，点进战场时直接叠拉栓 + 低音重击。 */
-      /* 开屏自有 BGM：进页面先试着起（移动端多半会被自动播放策略拦下），
-         第一次触摸再正式起；进大厅时 playBgm('lobby') 会 300ms 交叉淡过去。 */
-      if (S.playBgm) S.playBgm('splash');
+      /* 开屏 BGM：一进页面就试着起。被自动播放策略拦下时，
+         下载完成/页面可见/任何一次手势都会再试，直到真的出声为止。
+         同一个轨名重复调用是幂等的，不会叠出第二条音轨。 */
+      function splashLive() {
+        var el = $('screen-splash');
+        return !!(el && el.classList.contains('active'));
+      }
+      function startSplashBgm() {
+        if (!splashLive()) return;
+        if (S.playBgm) S.playBgm('splash');
+      }
+      startSplashBgm();
+      [0, 260, 700, 1400, 2600, 4200].forEach(function (ms) {
+        setTimeout(startSplashBgm, ms);
+      });
 
       var primed = false;
       function primeAudio() {
         if (primed) return;
+        if (!splashLive()) { S.unlock(); primed = true; return; }
         primed = true;
         S.unlock();
         if (S.playBgm) S.playBgm('splash'); else S.setMusicOn(true);
       }
-      ['pointerdown', 'touchstart', 'click'].forEach(function (ev) {
-        sp.addEventListener(ev, primeAudio, { passive: true });
+      /* 任意手势都接管：点空白、滑动、按键都算，不要求点中某个按钮 */
+      ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown', 'wheel', 'touchmove', 'scroll']
+        .forEach(function (ev) {
+          document.addEventListener(ev, primeAudio, { passive: true, capture: true });
+        });
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) startSplashBgm();
       });
+      window.addEventListener('pageshow', startSplashBgm);
+      window.addEventListener('focus', startSplashBgm);
+
+      /* 微信内嵌浏览器：桥接就绪后允许放行音频，这是不点也能出声的唯一路子 */
+      document.addEventListener('WeixinJSBridgeReady', function () {
+        try { S.unlock(); } catch (e) {}
+        startSplashBgm();
+      }, false);
 
       var entering = false;
       var btn = $('btn-enter');

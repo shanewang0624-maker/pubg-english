@@ -317,6 +317,8 @@ window.Sound = (function () {
 
   var missingFile = {};        // 'bgm:lobby' / 'sfx:coin' -> true
   var curEl = null, curName = null, bgmPending = false;
+  var bgmPendName = null;      // 正在载入的轨道名：同一轨重复调用别再建第二个元素
+  var bgmWant = null;          // 最后一次请求的轨道：载入回来时已切走就丢弃
 
   function fadeTo(el, target, ms, done) {
     if (!el) { if (done) done(); return; }
@@ -357,12 +359,26 @@ window.Sound = (function () {
       return name;
     }
     if (missingFile['bgm:' + name]) { synthFor(name); return name; }
+    if (bgmPendName === name) return name;      // 同一轨正在载入，直接等它
 
+    bgmWant = name;
+    bgmPendName = name;
     bgmPending = true;
     makeTrackEl(tr, function (el) {
+      if (bgmPendName === name) bgmPendName = null;
       bgmPending = false;
+      if (bgmWant !== name) {                   // 载入期间已经切走：这个元素作废
+        if (el) { try { el.pause(); el.removeAttribute('src'); el.load(); } catch (e0) {} }
+        return;
+      }
       if (!el) {
         missingFile['bgm:' + name] = true;
+        /* 文件轨没有：先把上一首收掉，再让合成器接管，避免两路音乐叠在一起 */
+        if (curEl) {
+          var dead = curEl;
+          curEl = null; curName = null;
+          try { dead.pause(); } catch (e1) {}
+        }
         synthFor(name);
         return;
       }
