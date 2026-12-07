@@ -1084,6 +1084,79 @@
       .forEach(loadArt);
   }
 
+  /* ------------------------------------------------ 词牌（S2 无 word_ 贴图）
+   * S1 每个词都有 assets/word_xxx.webp 的物件图，S2 只有 4:3 的典藏卡。
+   * 这里把卡面 cover 裁进 256² 方牌，再压一条底部词条，
+   * 跑酷箱子 / 开镜靶标就不会退化成 emoji+文字的「占位图」。
+   * 返回 canvas：补一个 complete/naturalWidth 供调用方的就绪判断使用。 */
+  var wordArtCache = {};
+
+  function paintWordArt(rec, cardIm) {
+    var g = rec.cv.getContext('2d'), S = 256;
+    g.clearRect(0, 0, S, S);
+    if (cardIm && cardIm.naturalWidth) {
+      var iw = cardIm.naturalWidth, ih = cardIm.naturalHeight;
+      var sc = Math.max(S / iw, S / ih) * 1.08;   // 多裁一圈，切掉卡面边缘的杂字
+      var dw = iw * sc, dh = ih * sc;
+      g.drawImage(cardIm, (S - dw) / 2, (S - dh) / 2 - S * 0.05, dw, dh);
+    } else {
+      g.fillStyle = '#f6e8cb';
+      g.fillRect(0, 0, S, S);
+      g.font = '120px "Segoe UI Emoji", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(rec.word.emoji || '⭐', S / 2, S / 2 - 8);
+    }
+    // 底部渐暗，先压住画面再放词条
+    var grad = g.createLinearGradient(0, S * 0.52, 0, S);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.5, 'rgba(0,0,0,0.55)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.9)');
+    g.fillStyle = grad;
+    g.fillRect(0, S * 0.52, S, S * 0.48);
+
+    /* 词条做成实底小牌：不管卡面底部有什么纹理，字都是干净的 */
+    var label = String(rec.word.en || '').toUpperCase();
+    g.font = '700 34px "Trebuchet MS", "Segoe UI", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    var tw = Math.min(S - 24, g.measureText(label).width + 34);
+    var chipH = 46;
+    var chipY = S - chipH - 9;
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,0.45)';
+    g.shadowBlur = 8;
+    g.fillStyle = 'rgba(10,14,18,0.72)';
+    roundRect(g, (S - tw) / 2, chipY, tw, chipH, chipH / 2);
+    g.fill();
+    g.restore();
+    g.fillStyle = '#fff6e2';
+    g.fillText(label, S / 2, chipY + chipH / 2 + 1);
+  }
+
+  function wordArt(word) {
+    var real = img(word.img);
+    if (real) return real;
+    if (!hasCard(word)) return wordTile(word);
+    var id = cardId(word);
+    var rec = wordArtCache[id];
+    if (rec) return rec.cv;
+
+    var cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 256;
+    cv.complete = true; cv.naturalWidth = 256; cv.naturalHeight = 256;
+    rec = wordArtCache[id] = { cv: cv, word: word };
+    paintWordArt(rec, null);
+    var im = new Image();
+    im.onload = function () { paintWordArt(rec, im); };
+    im.onerror = function () {
+      im.onerror = function () { paintWordArt(rec, null); };
+      im.src = cardUrl(word, 'jpg');
+    };
+    im.src = cardUrl(word, 'webp');
+    return cv;
+  }
+
   /* ------------------------------------------------ 裁掉贴图透明留白
    * 素材是 512² 正方形，主体只占中间一块（步枪的透明区甚至 92%）。
    * 直接按原图绘制会「看着小、脚底悬空」，所以按 alpha 求包围盒再裁。 */
@@ -3552,7 +3625,7 @@
        原来是浮在箱子上方的白色大卡片，像贴纸。改成深色铭牌嵌进箱面：
        内嵌 + AO 暗角 + 金色描边，箱子才像「长」在铁轨上。 */
     if (o.word) {
-      var tile = wordTile(o.word);
+      var tile = wordArt(o.word);
       var hintBorder = o.isAsk && o.fails >= 1;
 
       // 贴图是 3/4 视角，正面偏右，铭牌中心跟着右移。
@@ -5079,7 +5152,7 @@
       c.clip();
       c.fillStyle = 'rgba(6,10,14,0.94)';
       c.fillRect(-wr, -wr, wd, wd);
-      var tile2 = wordTile(t.word);
+      var tile2 = wordArt(t.word);
       if (tile2 && tile2.complete) c.drawImage(tile2, -wr, -wr, wd, wd);
 
       // 极淡内阴影：让圆牌像嵌进金属环里，而不是浮在上面
@@ -5272,7 +5345,7 @@
     c.beginPath();
     c.arc(0, 0, r * 0.92, 0, Math.PI * 2);
     c.clip();
-    var tile = wordTile(t.word);
+    var tile = wordArt(t.word);
     if (tile && tile.complete) {
       c.drawImage(tile, -r * 0.92, -r * 0.92, r * 1.84, r * 1.84);
     }
@@ -6778,7 +6851,7 @@
     c.fill();
     c.restore();
 
-    var tile = wordTile(b.word);
+    var tile = wordArt(b.word);
     if (tile && tile.complete) {
       c.save();
       roundRect(c, px, py, pw, ph, 4);
@@ -6820,7 +6893,7 @@
     c.beginPath();
     c.arc(b.x, b.y, r * 0.80, 0, Math.PI * 2);
     c.clip();
-    var tile = wordTile(b.word);
+    var tile = wordArt(b.word);
     if (tile && tile.complete) {
       c.drawImage(tile, b.x - r * 0.80, b.y - r * 0.80, r * 1.60, r * 1.60);
     }
@@ -8034,7 +8107,7 @@
     (state.level.words || []).forEach(function (w) { state.tierBase[w.id] = tierOf(w.id); });
     S.preload(state.level.words);
     // 预生成单词贴图，避免跑酷第一波箱子图案还没解码出来
-    state.level.words.forEach(function (w) { wordTile(w); });
+    state.level.words.forEach(function (w) { wordTile(w); wordArt(w); });
     S.setEnergy(false);
     // 枪战模式不跑跑酷链：装弹 -> 枪战 8 波 -> 撤离
     state.flow = state.mode === 'gun' ? GUN_FLOW.slice() : state.level.flow.slice();
@@ -8505,6 +8578,14 @@
       return JSON.parse(JSON.stringify(mrec(id)));
     },
     wordTile: wordTile,
+    /* 回归专用：仅 ?debug=1 导出某词的方牌图（查看卡面合成效果） */
+    _tile: function (id) {
+      if (!/[?&]debug=1/.test(location.search)) return null;
+      var w = null;
+      LEVELS.forEach(function (lv) { (lv.words || []).forEach(function (x) { if (x.id === id) w = x; }); });
+      if (!w) return null;
+      return wordArt(w).toDataURL ? wordArt(w).toDataURL('image/png') : null;
+    },
     phonics: phonics,
     artReady: function () {
       var out = {};
