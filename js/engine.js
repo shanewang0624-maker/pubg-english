@@ -1562,6 +1562,77 @@
 
   function lb3GunSrc(name) { return 'assets/' + name + '.webp?v=' + ART_VER; }
 
+  /* ---------------------------------------------------------- 大厅 4.0 同步 */
+  var LB4_POSTERS = [
+    { t: 'S2 电台短句挑战', s: '听句补词 · 通关拿传世大金' },
+    { t: '收集 36 张传世大金', s: '全词库掌握 · 解锁金色徽记' }
+  ];
+  var lb4PosterTimer = 0;
+
+  function lb4RadioData() {
+    var lv = pickedLevel();
+    if (!lv) return { text: '听清口令再出击', phrase: null, word: null };
+    var ph = (lv.phrases && lv.phrases[0]) || null;
+    if (ph) return { text: ph.en + '（' + ph.zh + '）', phrase: ph, word: null };
+    var w = (lv.words && lv.words[0]) || null;
+    return { text: w ? (w.en + ' ' + w.zh) : '听清口令再出击', phrase: null, word: w };
+  }
+
+  function lb4Sync() {
+    var lv = pickedLevel();
+    var t = trophyTotals();
+    var pct = t.total ? Math.round(t.got / t.total * 100) : 0;
+
+    var arc = $('lb-pass-arc');
+    if (arc) arc.style.strokeDashoffset = String(113 - 113 * pct / 100);
+    if ($('lb-pass-pct')) $('lb-pass-pct').textContent = pct + '%';
+    var lvTxt = 'Lv.' + Math.max(1, state.unlocked - 1);
+    if ($('lb-lv')) $('lb-lv').textContent = lvTxt;
+    if ($('lb-plate-lv')) $('lb-plate-lv').textContent = lvTxt;
+    if ($('lb-season-name')) {
+      $('lb-season-name').textContent = (lv && lv.season === 's2') ? 'S2 电台进阶' : 'S1 基础突围';
+    }
+    /* 下一张待解锁的典藏卡做缩略 */
+    var nextId = null;
+    var ids = Object.keys(CARD_HAVE);
+    for (var i = 0; i < ids.length; i++) {
+      if (!(mastery[ids[i]] && (mastery[ids[i]].tier | 0) >= 1)) { nextId = ids[i]; break; }
+    }
+    var nc = $('lb-next-card');
+    if (nc && nextId) nc.style.backgroundImage = 'url("' + cardUrl({ id: nextId }, 'webp') + '")';
+
+    /* 电台条 */
+    var rd = lb4RadioData();
+    if ($('lb-radio-text')) $('lb-radio-text').textContent = rd.text;
+
+    /* 状态行 + 武器胶囊 + 铭牌 */
+    var gun = gunSkin() || '';
+    var gname = gun === 'gun_gold' ? '黄金 M416' : (gun === 'gun_frost' ? '冰霜 98K' : '制式 M416');
+    if ($('lb-status-1')) $('lb-status-1').textContent = '● 冥河特工 · 备战就绪';
+    if ($('lb-status-2')) $('lb-status-2').textContent = '● 装备武器 · ' + gname;
+    var pill = $('lb-wpill-img');
+    if (pill) {
+      pill.src = lb3GunSrc(gun ? gun : 'gun_default');
+      pill.onerror = function () { this.onerror = null; this.src = lb3GunSrc('gun_default'); };
+    }
+
+    /* 海报轮播 */
+    var p0 = LB4_POSTERS[0];
+    if ($('lb-poster-t')) $('lb-poster-t').textContent = p0.t;
+    if ($('lb-poster-s')) $('lb-poster-s').textContent = p0.s;
+    if (lb4PosterTimer) clearInterval(lb4PosterTimer);
+    var idx = 0;
+    lb4PosterTimer = setInterval(function () {
+      if (document.body.getAttribute('data-screen') !== 'screen-lobby') return;
+      idx = (idx + 1) % LB4_POSTERS.length;
+      var p = LB4_POSTERS[idx];
+      if ($('lb-poster-t')) $('lb-poster-t').textContent = p.t;
+      if ($('lb-poster-s')) $('lb-poster-s').textContent = p.s;
+      var dots = document.querySelectorAll('#lb-dots span');
+      for (var k = 0; k < dots.length; k++) dots[k].classList.toggle('on', k === idx);
+    }, 5000);
+  }
+
   function lb3SyncStage() {
     /* 立绘：默认 turn_0（正面），之后由拖拽换帧 */
     var ag = $('lb-agent');
@@ -1617,6 +1688,7 @@
     var coin = $('lb-coin'); if (coin) coin.textContent = state.coins;
     var mb = $('lb-music');
     if (mb && S.isMusicOn) mb.classList.toggle('off', !S.isMusicOn());
+    lb4Sync();
   }
 
   function lb3PreloadTurns() {
@@ -1738,6 +1810,47 @@
         }
       } catch (e) {}
     }, { capture: true, passive: true });
+
+    var passCard = $('lb-pass-card');
+    if (passCard) passCard.addEventListener('click', function () { var b = $('btn-vault'); if (b) b.click(); });
+    var radio = $('lb-radio');
+    if (radio) radio.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var rd = lb4RadioData();
+      if (rd.phrase && S.speakPhrase) S.speakPhrase(rd.phrase, true);
+      else if (rd.word && S.speakWord) S.speakWord(rd.word, true);
+    });
+    var qMap = $('lb-q-map');
+    if (qMap) qMap.addEventListener('click', function () {
+      S.sfx.click();
+      state.zoneSeason = state.season || 's1';
+      showScreen('screen-zones');
+      renderZones(state.zoneSeason);
+    });
+    var qVault = $('lb-q-vault');
+    if (qVault) qVault.addEventListener('click', function () { var b = $('btn-vault'); if (b) b.click(); });
+    var qVoice = $('lb-q-voice');
+    if (qVoice) qVoice.addEventListener('click', function () { lb3AgentTap(); });
+    var qSet = $('lb-q-set');
+    if (qSet) qSet.addEventListener('click', function () { var b = $('lb-music'); if (b) b.click(); });
+    var wpill = $('lb-wpill');
+    if (wpill) wpill.addEventListener('click', function () {
+      var list = lb3Guns();
+      var cur = gunSkin() || '';
+      var i = 0;
+      for (var k = 0; k < list.length; k++) if (list[k].id === cur) i = k;
+      for (var n = 1; n <= list.length; n++) {
+        var g = list[(i + n) % list.length];
+        if (!g.id || ownsItem(g.id)) {
+          S.sfx.click();
+          armory.equipped.gunSkin = g.id;
+          saveArmory();
+          lb3SyncStage();
+          toast('已装备 · ' + g.name);
+          return;
+        }
+      }
+    });
 
     var full = $('lb-full');
     if (full) full.addEventListener('click', function () { var b = $('btn-full'); if (b) b.click(); });

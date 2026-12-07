@@ -5510,6 +5510,285 @@
     #screen-lobby.lobby3 .lb3-hit { bottom: 8%; height: 66%; }
   }
 
+  /* ================================================================ 大厅 4.0
+   * 沿用 lobby3 的天空/粒子/角色基底，重排 HUD、双 C 位、右下坞与出击台。 */
+  body[data-screen="screen-lobby"] .hud { display: none; }
+
+  #screen-lobby.lobby4 { padding: 0; overflow: hidden; }
+  #screen-lobby.lobby4.active { display: flex; flex-direction: column; }
+
+  /* ---- 顶栏（竖屏两行 / 横屏一行） ---- */
+  .lb4-top {
+    position: relative; z-index: 8;
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: 6px 8px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 0;
+  }
+  .lb4-left { display: flex; align-items: center; gap: 7px; }
+  .lb4-brand { display: flex; flex-direction: column; line-height: 1; letter-spacing: 1.4px; white-space: nowrap; flex: 0 0 auto; }
+  .lb4-brand b { font-size: 12px; font-weight: 900; color: #f6e3b4; }
+  .lb4-brand span { font-size: 7px; letter-spacing: 3px; color: rgba(214,232,240,0.5); margin-top: 2px; }
+
+  #screen-lobby.lobby4 .season-seg.lb4-seasons { display: flex; gap: 2px; width: auto; margin: 0; padding: 2px;
+    border-radius: 8px; border: 1px solid var(--acc-line); background: rgba(8,14,20,0.66); }
+  #screen-lobby.lobby4 .lb4-seasons .ss-btn { display: flex; align-items: baseline; gap: 3px; padding: 3px 7px;
+    border: none; border-radius: 6px; background: none; color: rgba(200,222,235,0.6); font-size: 9px; font-weight: 900; }
+  #screen-lobby.lobby4 .lb4-seasons .ss-btn.on { background: var(--acc); color: #12100a; }
+  #screen-lobby.lobby4 .lb4-seasons .ss-btn i { font-size: 7.5px; font-style: normal; opacity: .6; }
+
+  .lb4-tools { margin-left: auto; display: flex; align-items: center; gap: 5px; }
+  .lb4-coin { display: inline-flex; align-items: center; gap: 3px; padding: 4px 8px; border-radius: 999px;
+    border: 1px solid rgba(245,185,66,0.28); background: rgba(15,12,6,0.66);
+    font-size: 10.5px; font-weight: 900; color: #ffe1a0; }
+  .lb4-ico { position: relative; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px;
+    border: 1px solid rgba(150,210,240,0.16); background: rgba(8,14,20,0.62); color: rgba(210,232,242,0.82); cursor: pointer; }
+  .lb4-ico svg { width: 15px; height: 15px; }
+  .lb4-ico.cloud { width: auto; padding: 0 7px; display: flex; gap: 4px; }
+  .lb4-ico.cloud span { font-size: 8.5px; font-weight: 800; }
+  .lb4-ico.off { opacity: .42; }
+  .lb4-ico.off::after { content: ''; position: absolute; left: 7px; right: 7px; top: 50%; height: 1.5px;
+    background: #ff9d8a; transform: rotate(-32deg); border-radius: 2px; }
+
+  .lb4-tabs { order: 3; flex: 0 0 100%; display: flex; justify-content: space-between; gap: 4px; margin: 2px 0 0; }
+  .lb4-tab { position: relative; padding: 5px 0; border: none; background: none; font: inherit;
+    font-size: 11px; font-weight: 800; color: rgba(206,226,238,0.62); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+    white-space: nowrap; flex: 0 0 auto; }
+  .lb4-tab.on { color: #ffe6a6; }
+  .lb4-tab.on::after { content: ''; position: absolute; left: 12%; right: 12%; bottom: 0; height: 2px; border-radius: 2px;
+    background: linear-gradient(90deg, rgba(245,185,66,0), var(--acc), rgba(245,185,66,0)); }
+  .lb4-tab b { font-size: 8px; font-weight: 900; padding: 1px 4px; border-radius: 999px;
+    background: var(--acc-soft); color: var(--acc); border: 1px solid var(--acc-line); }
+
+  /* ---- 战备通行证 ---- */
+  .lb4-pass {
+    position: absolute; z-index: 7;
+    left: 12px; top: calc(84px + env(safe-area-inset-top, 0px));
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 9px 6px 6px;
+    border-radius: 14px;
+    border: 1px solid rgba(150,210,240,0.16);
+    background: rgba(6,12,17,0.66);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    color: inherit; cursor: pointer;
+  }
+  .lb4-pass svg { width: 40px; height: 40px; transform: rotate(-90deg); flex: 0 0 40px; }
+  .lb4-pass .pk-track { fill: none; stroke: rgba(255,255,255,0.10); stroke-width: 4; }
+  .lb4-pass .pk-fill { fill: none; stroke: var(--acc); stroke-width: 4; stroke-linecap: round;
+    stroke-dasharray: 113; stroke-dashoffset: 113; filter: drop-shadow(0 0 5px var(--acc)); transition: stroke-dashoffset .5s; }
+  .lb4-pass .pk-text { position: absolute; left: 6px; top: 6px; width: 40px; height: 40px;
+    display: grid; place-content: center; text-align: center; line-height: 1.05; }
+  .lb4-pass .pk-text b { font-size: 9.5px; color: #eaf6ff; }
+  .lb4-pass .pk-text span { font-size: 6.5px; color: rgba(200,224,236,0.6); }
+  .lb4-pass .pk-body { display: flex; flex-direction: column; gap: 1px; text-align: left; }
+  .lb4-pass .pk-body b { font-size: 10px; font-weight: 900; color: #ffe6a6; }
+  .lb4-pass .pk-body i { font-style: normal; font-size: 8px; color: rgba(200,224,236,0.55); }
+  .lb4-pass .pk-next { width: 26px; height: 18px; border-radius: 4px; background: #0d141a center/cover no-repeat;
+    border: 1px solid rgba(255,255,255,0.12); margin-top: 2px; }
+
+  /* ---- 舞台：中央武器 + 右侧特工 ---- */
+  #screen-lobby.lobby4 .lb3-stage { position: absolute; inset: 0; z-index: 4; pointer-events: none; display: block; }
+  .lb4-beam {
+    position: absolute; left: 50%; top: 6%; bottom: 18%; width: 132px;
+    transform: translateX(-50%);
+    background: linear-gradient(180deg, rgba(110,222,255,0.18), rgba(110,222,255,0.05) 55%, rgba(110,222,255,0));
+    filter: blur(9px);
+    mix-blend-mode: screen;
+    animation: beamBreath 6s ease-in-out infinite;
+  }
+  @keyframes beamBreath { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+
+  .lb4-weapon {
+    position: absolute; left: 50%; top: 30%;
+    transform: translateX(-50%);
+    width: 190px; text-align: center;
+    pointer-events: auto;
+  }
+  .lb4-weapon img {
+    width: 100%; height: 78px; object-fit: contain;
+    filter: drop-shadow(0 10px 22px rgba(0,0,0,0.6)) drop-shadow(0 0 18px rgba(110,222,255,0.4));
+    animation: wpnFloat 5.2s ease-in-out infinite;
+  }
+  @keyframes wpnFloat { 0%,100% { transform: translateY(0) rotate(-1.5deg); } 50% { transform: translateY(-8px) rotate(1.5deg); } }
+  .lb4-wname { margin-top: 2px; }
+  .lb4-wname b { display: block; font-size: 11px; font-weight: 900; color: #eaf6ff; letter-spacing: .4px;
+    text-shadow: 0 2px 10px rgba(0,0,0,.8); }
+  .lb4-wname i { font-style: normal; font-size: 8.5px; letter-spacing: 2px; color: var(--acc); }
+
+  /* 地面三枪架节点 */
+  #screen-lobby.lobby4 .lb3-slots {
+    display: flex; justify-content: center; gap: 8px; margin-top: 8px;
+  }
+  #screen-lobby.lobby4 .lb3-slot {
+    width: 40px; height: 26px; border-radius: 7px;
+    border: 1px solid rgba(150,210,240,0.22);
+    background: rgba(10,18,26,0.72);
+    box-shadow: 0 6px 14px rgba(0,0,0,.45), inset 0 0 10px rgba(110,222,255,0.1);
+    transform: skewX(-8deg);
+  }
+  #screen-lobby.lobby4 .lb3-slot img { width: 26px; height: 18px; transform: skewX(8deg); }
+  #screen-lobby.lobby4 .lb3-slot.on { border-color: var(--acc); box-shadow: 0 0 12px var(--acc); }
+
+  /* 特工铭牌 */
+  .lb4-plate {
+    position: absolute; z-index: 6;
+    left: 50%; bottom: 56%;
+    transform: translateX(-50%);
+    display: flex; align-items: baseline; gap: 5px;
+    padding: 3px 9px; border-radius: 8px;
+    border: 1px solid rgba(150,210,240,0.22);
+    background: rgba(6,12,17,0.62);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    pointer-events: none;
+  }
+  .lb4-plate b { font-size: 9px; font-weight: 900; color: var(--acc); }
+  .lb4-plate span { font-size: 10px; font-weight: 900; color: #eaf6ff; letter-spacing: .5px; }
+
+  /* 竖屏换枪胶囊 */
+  .lb4-wpill {
+    position: absolute; z-index: 7;
+    right: 12px; top: calc(84px + env(safe-area-inset-top, 0px));
+    display: flex; align-items: center; gap: 6px;
+    padding: 5px 9px; border-radius: 999px;
+    border: 1px solid rgba(150,210,240,0.22);
+    background: rgba(6,12,17,0.66);
+    color: #eaf6ff; font: inherit; font-size: 9.5px; font-weight: 900;
+    cursor: pointer;
+  }
+  .lb4-wpill img { width: 34px; height: 16px; object-fit: contain; }
+
+  /* ---- 右侧：海报 + 状态（横屏显示） ---- */
+  .lb4-poster, .lb4-status { display: none; }
+
+  /* ---- 右下：电台 + 快捷 ---- */
+  .lb4-dock4 {
+    position: absolute; z-index: 7;
+    right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+  }
+  .lb4-radio {
+    display: flex; align-items: center; gap: 6px;
+    max-width: 250px; padding: 6px 8px;
+    border-radius: 10px;
+    border: 1px solid rgba(150,210,240,0.18);
+    background: rgba(6,12,17,0.7);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    color: #dff0f8; font: inherit; font-size: 9.5px; font-weight: 800; cursor: pointer;
+  }
+  .lb4-radio .rd-ico { font-size: 11px; }
+  .lb4-radio .rd-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lb4-radio .rd-say { font-size: 10px; opacity: .85; }
+  .lb4-quick { display: flex; gap: 6px; }
+  .lb4-q {
+    width: 38px; height: 38px; border-radius: 10px;
+    border: 1px solid rgba(150,210,240,0.18);
+    background: rgba(8,14,20,0.72);
+    font-size: 15px; line-height: 1; cursor: pointer;
+  }
+
+  /* ---- 出击控制台 ---- */
+  .lb4-console {
+    position: absolute; z-index: 7;
+    left: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: 300px; max-width: calc(100% - 24px);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  #screen-lobby.lobby4 .mode-seg.lb-mode {
+    width: 100% !important; max-width: none !important; margin: 0 !important;
+    height: 34px; padding: 3px; border-radius: 11px;
+    background: rgba(8,14,20,0.66); border: 1px solid rgba(255,255,255,0.09);
+  }
+  #screen-lobby.lobby4 .lb-mode .ms-btn { height: 100%; font-size: 10.5px; border-radius: 8px;
+    color: rgba(226,240,248,0.78); background: none; }
+  #screen-lobby.lobby4 .lb-mode .ms-btn.on { color: #1a1206; background: linear-gradient(180deg, #ffeab0, var(--acc)); }
+  #screen-lobby.lobby4 .lb3-map { display: flex; align-items: center; gap: 9px; padding: 7px 9px;
+    border-radius: 12px; border: 1px solid rgba(255,255,255,0.10); background: rgba(8,14,20,0.72); cursor: pointer; }
+  #screen-lobby.lobby4 .lm-thumb { width: 54px; height: 32px; flex: 0 0 54px; border-radius: 7px; }
+  #screen-lobby.lobby4 .lm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+  #screen-lobby.lobby4 .lm-badge { font-style: normal; font-size: 7.5px; font-weight: 900; letter-spacing: .3px;
+    color: var(--acc); background: var(--acc-soft); border: 1px solid var(--acc-line);
+    border-radius: 999px; padding: 0 5px; align-self: flex-start; }
+  #screen-lobby.lobby4 .lm-text b { font-size: 11.5px; font-weight: 900; color: #fff; line-height: 1.15;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #screen-lobby.lobby4 .lm-switch { flex: 0 0 auto; font-size: 8px; font-weight: 900; color: #14100a;
+    background: linear-gradient(180deg, #ffe6a6, var(--acc)); border-radius: 999px; padding: 4px 7px; white-space: nowrap; }
+  #screen-lobby.lobby4 #lp-go {
+    width: 100%; margin: 0; padding: 13px 14px; border-radius: 8px;
+    font-size: 14.5px; font-weight: 900; letter-spacing: 1px;
+    clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  }
+
+  /* 竖屏：角色 48% */
+  #screen-lobby.lobby4 .lb3-agent { height: 48vh; max-height: 430px; }
+  #screen-lobby.lobby4 .lb3-awrap { bottom: 20%; }
+  #screen-lobby.lobby4 .lb3-shadow { bottom: 18.6%; }
+  #screen-lobby.lobby4 .lb3-dial { bottom: 14%; }
+  #screen-lobby.lobby4 .lb3-ring { bottom: 14.8%; }
+  #screen-lobby.lobby4 .lb3-turnhint { bottom: 11.6%; }
+  #screen-lobby.lobby4 .lb3-hit { bottom: 13%; height: 56vh; }
+
+  /* ---------------- 横屏：PUBG 三段式 ---------------- */
+  @media (orientation: landscape) {
+    #screen-lobby.lobby4 .lb4-top { flex-wrap: nowrap; height: 46px; padding: 4px 16px 0; gap: 14px; }
+    #screen-lobby.lobby4 .lb4-tabs { order: 0; flex: 1 1 auto; justify-content: center; gap: 16px; margin: 0; min-width: 0; }
+    #screen-lobby.lobby4 .lb4-tab { font-size: 11px; padding: 0; }
+    #screen-lobby.lobby4 .lb4-tab.on::after { bottom: -13px; }
+
+    #screen-lobby.lobby4 .lb4-pass { left: 16px; top: 56px; padding: 7px 11px 7px 7px; }
+    #screen-lobby.lobby4 .lb4-pass svg { width: 46px; height: 46px; flex-basis: 46px; }
+    #screen-lobby.lobby4 .lb4-pass .pk-text { left: 7px; top: 7px; width: 46px; height: 46px; }
+    #screen-lobby.lobby4 .lb4-pass .pk-body b { font-size: 11px; }
+
+    #screen-lobby.lobby4 .lb4-console { left: 16px; bottom: 14px; width: 260px; }
+    #screen-lobby.lobby4 .lb4-wpill { display: none; }
+
+    #screen-lobby.lobby4 .lb4-weapon { left: 44%; top: 22%; width: 210px; }
+    #screen-lobby.lobby4 .lb4-weapon img { height: 84px; padding-bottom: 2px; }
+    #screen-lobby.lobby4 .lb4-beam { width: 150px; top: 2%; bottom: 22%; }
+
+    #screen-lobby.lobby4 .lb3-awrap { left: 59%; bottom: 14%; }
+    #screen-lobby.lobby4 .lb3-agent { height: 60%; max-height: 234px; }
+    #screen-lobby.lobby4 .lb3-shadow { left: 59%; bottom: 12.4%; }
+    #screen-lobby.lobby4 .lb3-dial { left: 59%; width: 200px; bottom: 8%; }
+    #screen-lobby.lobby4 .lb3-ring { left: 59%; width: 220px; bottom: 8.8%; }
+    #screen-lobby.lobby4 .lb3-turnhint { left: 59%; bottom: 5.6%; font-size: 8px; }
+    #screen-lobby.lobby4 .lb3-hit { left: 59%; width: 240px; height: 74%; bottom: 6%; }
+    #screen-lobby.lobby4 .lb4-plate { left: 59%; bottom: 52%; }
+
+    #screen-lobby.lobby4 .lb4-poster {
+      display: block; position: absolute; z-index: 7;
+      right: 16px; top: 56px; width: 230px; height: 96px;
+      padding: 9px 11px;
+      border-radius: 12px;
+      border: 1px solid rgba(245,185,66,0.28);
+      background: linear-gradient(150deg, rgba(38,26,10,0.9), rgba(8,14,20,0.92));
+      box-shadow: 0 10px 26px rgba(0,0,0,.45);
+    }
+    .lb4-poster b { display: block; font-size: 12px; font-weight: 900; color: #ffe6a6; }
+    .lb4-poster i { display: block; font-style: normal; font-size: 9px; color: rgba(220,236,246,0.66); margin-top: 5px; line-height: 1.4; }
+    .ps-dots { position: absolute; right: 10px; bottom: 8px; display: flex; gap: 4px; }
+    .ps-dots span { width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,0.24); }
+    .ps-dots span.on { background: var(--acc); box-shadow: 0 0 6px var(--acc); }
+
+    #screen-lobby.lobby4 .lb4-status {
+      display: block; position: absolute; z-index: 7;
+      right: 16px; top: 166px; text-align: right;
+    }
+    .lb4-status div { font-size: 9.5px; font-weight: 800; color: rgba(200,232,246,0.72); line-height: 1.7;
+      text-shadow: 0 1px 8px rgba(0,0,0,.8); }
+
+    #screen-lobby.lobby4 .lb4-dock4 { right: 16px; bottom: 14px; }
+    #screen-lobby.lobby4 .lb4-radio { max-width: 250px; }
+  }
+
+  /* 顶栏两处硬伤：全局 #vault-count 的绝对定位会压字；云同步文字不能竖排 */
+  #screen-lobby.lobby4 #vault-count { position: static !important; top: auto !important; right: auto !important; }
+  .lb4-ico.cloud span { white-space: nowrap; }
+  @media (orientation: landscape) {
+    #screen-lobby.lobby4 .lb4-ico.cloud { width: 30px; padding: 0; }
+    #screen-lobby.lobby4 .lb4-ico.cloud span { display: none; }
+  }
+
 </style>
 </head>
 <body>
@@ -5563,7 +5842,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v107</span>
+      <span class="splash-ver" id="splash-ver">v108</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -5574,99 +5853,127 @@
     </section>
 
     <!-- ================================================================
-         大厅 3.0：法老黑曜石军械殿堂
-         底层是 360° 可旋转全景，中间是木乃伊特工 + 悬浮武器，
-         顶部一条 HUD，左下是出击控制台，右侧是战备简报。
+         大厅 4.0：PUBG 武器展示厅架构
+         横屏 = 左 260 战备栏 / 中 双 C 位（武器 + 特工）/ 右 活动 + 电台 + 快捷
+         竖屏 = 两行顶栏 / 通透中景 / 底部电台-战区-出击
          ================================================================ -->
-    <section class="screen lobby3" id="screen-lobby">
-      <div class="lb3-sky" id="lb3-sky" aria-hidden="true">
-        <div class="lb3-sky-img" id="lb-bg"></div>
-      </div>
+    <section class="screen lobby3 lobby4" id="screen-lobby">
+      <div class="lb3-sky" id="lb3-sky" aria-hidden="true"><div class="lb3-sky-img" id="lb-bg"></div></div>
       <div class="lb3-veil" aria-hidden="true"></div>
       <div class="lb3-beams" aria-hidden="true"><i class="b1"></i><i class="b2"></i></div>
       <canvas class="lb3-fx" id="lb3-fx" aria-hidden="true"></canvas>
 
-      <header class="lb3-top">
-        <div class="lb3-left">
-          <div class="lb3-brand"><b>METRO</b><span>ESCAPE</span></div>
-          <div class="season-seg lb3-seasons" id="season-seg" data-season="s1" role="tablist" aria-label="赛季切换">
-            <button class="ss-btn on" data-season="s1" role="tab"><b>S1</b> 基础突围<i>1-6</i></button>
-            <button class="ss-btn" data-season="s2" role="tab"><b>S2</b> 电台进阶<i>7-12</i></button>
+      <header class="lb4-top">
+        <div class="lb4-left">
+          <div class="lb4-brand"><b>METRO</b><span>ESCAPE</span></div>
+          <div class="season-seg lb4-seasons" id="season-seg" data-season="s1" role="tablist">
+            <button class="ss-btn on" data-season="s1"><b>S1</b> 基础突围<i>1-6</i></button>
+            <button class="ss-btn" data-season="s2"><b>S2</b> 电台进阶<i>7-12</i></button>
           </div>
         </div>
 
-        <nav class="lb3-tabs">
-          <button class="lb3-tab on" data-tab="action">开始行动</button>
-          <button class="lb3-tab" id="btn-vault"><span>战利品词库</span><b id="vault-count">0/36</b></button>
-          <button class="lb3-tab" id="btn-shop">军火库<i id="shop-dot" class="lb-dot" aria-hidden="true"></i></button>
-          <button class="lb3-tab" id="btn-daily">每日空投<i id="daily-dot" class="lb-dot" aria-hidden="true"></i></button>
+        <nav class="lb4-tabs">
+          <button class="lb4-tab on" data-tab="action">开始行动</button>
+          <button class="lb4-tab" id="btn-vault"><span>战利品词库</span><b id="vault-count">0/36</b></button>
+          <button class="lb4-tab" id="btn-shop">军火库<i id="shop-dot" class="lb-dot" aria-hidden="true"></i></button>
+          <button class="lb4-tab" id="btn-daily">每日空投<i id="daily-dot" class="lb-dot" aria-hidden="true"></i></button>
         </nav>
 
-        <div class="lb3-tools">
-          <span class="lb3-coin">🪙 <b id="lb-coin">0</b></span>
-          <button class="lb3-ico cloud" id="btn-cloud" data-state="boot" aria-label="云同步">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M17.5 18a4 4 0 0 0 .3-8 6 6 0 0 0-11.6 1.6A3.6 3.6 0 0 0 6.6 18h10.9"/>
-            </svg>
+        <div class="lb4-tools">
+          <span class="lb4-coin">🪙 <b id="lb-coin">0</b></span>
+          <button class="lb4-ico" id="btn-cloud" data-state="boot" aria-label="同步">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M17.5 18a4 4 0 0 0 .3-8 6 6 0 0 0-11.6 1.6A3.6 3.6 0 0 0 6.6 18h10.9"/></svg>
             <span id="cloud-label">同步</span>
           </button>
-          <button class="lb3-ico" id="lb-full" aria-label="全屏">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>
-            </svg>
+          <button class="lb4-ico" id="lb-full" aria-label="全屏">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
           </button>
-          <button class="lb3-ico" id="lb-music" aria-label="音效">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>
-            </svg>
+          <button class="lb4-ico" id="lb-music" aria-label="音效">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
           </button>
         </div>
       </header>
 
+      <!-- 战备通行证（横屏左侧顶部 / 竖屏左上角徽章） -->
+      <button class="lb4-pass" id="lb-pass-card">
+        <svg viewBox="0 0 44 44" aria-hidden="true">
+          <circle cx="22" cy="22" r="18" class="pk-track"></circle>
+          <circle cx="22" cy="22" r="18" class="pk-fill" id="lb-pass-arc"></circle>
+        </svg>
+        <div class="pk-text"><b id="lb-pass-pct">0%</b><span id="lb-lv">Lv.1</span></div>
+        <div class="pk-body">
+          <b id="lb-season-name">S1 基础突围</b>
+          <i>下一张典藏卡</i>
+          <span class="pk-next" id="lb-next-card"></span>
+        </div>
+      </button>
+
+      <!-- 舞台：武器 + 特工 -->
       <div class="lb3-stage" id="lb3-stage">
+        <div class="lb4-beam" aria-hidden="true"></div>
+
+        <div class="lb4-weapon" id="lb-weapon-panel">
+          <img id="lb-weapon" alt="" draggable="false">
+          <div class="lb4-wname"><b id="lb-wname">制式 M416</b><i id="lb-wrare">标准</i></div>
+          <div class="lb3-slots" id="lb-slots"></div>
+        </div>
+
+        <div class="lb4-plate" id="lb4-plate"><b id="lb-plate-lv">Lv.7</b><span>冥河特工</span></div>
         <div class="lb3-shadow" aria-hidden="true"></div>
         <div class="lb3-dial" id="lb3-dial" aria-hidden="true"></div>
         <div class="lb3-ring" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        <div class="lb3-turnhint" id="lb3-turnhint">↔ 滑动旋转角色</div>
+        <div class="lb3-turnhint" id="lb3-turnhint">↔ 左右滑动旋转特工</div>
         <div class="lb3-awrap" id="lb3-awrap"><img class="lb3-agent" id="lb-agent" alt="木乃伊特工" draggable="false"></div>
         <div class="lb3-hit" id="lb3-hit" aria-hidden="true"></div>
-        <div class="lb3-weapon" id="lb-weapon-panel">
-          <div class="wp-head"><i aria-hidden="true"></i><span>战术武器架</span></div>
-          <img id="lb-weapon" alt="" draggable="false">
-          <div class="lb3-wbase" aria-hidden="true"></div>
-          <div class="lb3-wname"><b id="lb-wname">制式 M416</b><i id="lb-wrare">标准</i></div>
-          <div class="lb3-slots" id="lb-slots"></div>
+      </div>
+
+      <!-- 竖屏右上：换枪胶囊 -->
+      <button class="lb4-wpill" id="lb-wpill"><img id="lb-wpill-img" alt=""><span>换枪 ⇄</span></button>
+
+      <!-- 右侧：活动海报 + 状态行 -->
+      <div class="lb4-poster" id="lb4-poster">
+        <div class="ps-slide">
+          <b id="lb-poster-t">S2 电台短句挑战</b>
+          <i id="lb-poster-s">听句补词 · 通关拿传世大金</i>
+        </div>
+        <div class="ps-dots" id="lb-dots"><span class="on"></span><span></span></div>
+      </div>
+      <div class="lb4-status">
+        <div id="lb-status-1">● 冥河特工 · 备战就绪</div>
+        <div id="lb-status-2">● 装备武器 · 制式 M416</div>
+      </div>
+
+      <!-- 右下：电台条 + 快捷四键 -->
+      <div class="lb4-dock4">
+        <button class="lb4-radio" id="lb-radio">
+          <span class="rd-ico">📻</span>
+          <span class="rd-text" id="lb-radio-text">Run fast! 快跑！</span>
+          <span class="rd-say">🔊</span>
+        </button>
+        <div class="lb4-quick">
+          <button class="lb4-q" id="lb-q-map" aria-label="战区">🗺️</button>
+          <button class="lb4-q" id="lb-q-vault" aria-label="成就">🏆</button>
+          <button class="lb4-q" id="lb-q-voice" aria-label="语音">🎙️</button>
+          <button class="lb4-q" id="lb-q-set" aria-label="设置">⚙️</button>
         </div>
       </div>
 
-      <aside class="lb3-brief" id="lb3-brief">
-        <b class="br-title">战备简报</b>
-        <div class="br-row"><span>传世大金</span><b id="lb-gold">0</b></div>
-        <div class="br-row"><span>已通关</span><b id="lb-clear">0</b></div>
-        <div class="br-row"><span>词库掌握</span><b id="lb-mastery">0%</b></div>
-      </aside>
-
-      <aside class="lb3-dock">
+      <!-- 出击控制台 -->
+      <aside class="lb4-console">
+        <div class="mode-seg lb-mode" id="mode-seg" data-mode="parkour" role="tablist">
+          <button class="ms-btn on" data-mode="parkour">🏃 跑酷</button>
+          <button class="ms-btn" data-mode="gun">🎯 枪战</button>
+        </div>
         <div class="lb3-map" id="lb3-map-btn" role="button" tabindex="0">
           <span class="lm-thumb" id="lm-thumb"></span>
           <span class="lm-text">
             <i class="lm-badge" id="lm-badge">S1 基础赛季 · 单词模式</i>
             <b id="lm-name">第 1 关 · 荒岛地铁站</b>
           </span>
-          <span class="lm-switch">切换战区 ⇄</span>
+          <span class="lm-switch">切换 ⇄</span>
         </div>
+        <button id="lp-go" class="btn lp-go">⚡ 开始行动</button>
 
-        <div class="mode-seg lb-mode" id="mode-seg" data-mode="parkour" role="tablist" aria-label="玩法切换">
-          <button class="ms-btn on" data-mode="parkour" role="tab">🏃 跑酷</button>
-          <button class="ms-btn" data-mode="gun" role="tab">🎯 枪战</button>
-        </div>
-
-        <button id="lp-go" class="btn lp-go">⚡ 开始行动 · 第 1 关</button>
-
-        <!-- 兼容旧渲染逻辑的隐藏信息块（真正展示的是地图卡） -->
         <aside class="lobby-pick lb3-hidden" id="lobby-pick">
           <div class="lp-kicker">第 <b id="lp-no">01</b> 关 · 已解锁 <span id="lp-unlocked">6</span> 关</div>
           <h2 class="lp-title" id="lp-title">荒岛地铁站</h2>
@@ -5675,7 +5982,6 @@
           <div id="level-cards" hidden></div>
         </aside>
       </aside>
-
     </section>
 
     <!-- ================================================================ 战区作战中心（全屏） -->
@@ -6038,8 +6344,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=107"></script>
-<script src="js/engine.js?v=107"></script>
+<script src="js/audio.js?v=108"></script>
+<script src="js/engine.js?v=108"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {
