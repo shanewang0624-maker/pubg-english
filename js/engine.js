@@ -1205,8 +1205,8 @@
   /* ------------------------------------------------ 典藏卡（4:3 情景插画）
    * 只有真的入库的卡才发请求（CARD_HAVE），没入库的走原图标兜底，
    * 所以永远不会出现 404，也不会裂图。 */
-  var CARD_VER = 'card3';
-  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1, cat: 1, jump: 1, run: 1, red: 1, gold: 1, hat: 1, bat: 1, bike: 1, cake: 1, kite: 1 };
+  var CARD_VER = 'card4';
+  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1, cat: 1, jump: 1, run: 1, red: 1, gold: 1, hat: 1, bat: 1, bike: 1, cake: 1, kite: 1, rope: 1, ship: 1, star: 1, fish: 1, vest: 1 };
 
   /* 卡面清单：只请求清单里的词，缺图不会 404。补新卡 = 丢文件 + 改 manifest */
   function loadCardManifest() {
