@@ -8538,12 +8538,16 @@
       /* 微信 / iOS 的要求：音频必须由用户手势触发。
          开屏页第一次触摸就把 AudioContext 解锁并起 BGM，
          这样「一碰就有音乐」，点进战场时直接叠拉栓 + 低音重击。 */
+      /* 开屏自有 BGM：进页面先试着起（移动端多半会被自动播放策略拦下），
+         第一次触摸再正式起；进大厅时 playBgm('lobby') 会 300ms 交叉淡过去。 */
+      if (S.playBgm) S.playBgm('splash');
+
       var primed = false;
       function primeAudio() {
         if (primed) return;
         primed = true;
         S.unlock();
-        if (S.playBgm) S.playBgm('lobby'); else S.setMusicOn(true);
+        if (S.playBgm) S.playBgm('splash'); else S.setMusicOn(true);
       }
       ['pointerdown', 'touchstart', 'click'].forEach(function (ev) {
         sp.addEventListener(ev, primeAudio, { passive: true });

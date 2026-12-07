@@ -308,6 +308,7 @@ window.Sound = (function () {
    * 有文件就走文件 + 300ms 交叉淡化；没有就回落到上面的合成器。
    * 缺失结果缓存在 missingFile，一个文件一个会话只探一次，不会反复 404。 */
   var BGM_TRACKS = {
+    splash:  { file: 'splash',  vol: 0.30, loop: true },   // 开屏专用曲，单曲循环
     lobby:   { file: 'lobby',   vol: 0.28, loop: true },
     run:     { file: 'run',     vol: 0.25, loop: true },
     boss:    { file: 'boss',    vol: 0.28, loop: true },
@@ -335,6 +336,7 @@ window.Sound = (function () {
       if (i >= exts.length) { cb(null); return; }
       var a = new Audio();
       a.preload = 'auto';
+      a.__track = track.file;
       a.loop = !!track.loop;
       a.setAttribute('playsinline', '');
       a.src = av('assets/audio/bgm/' + track.file + '.' + exts[i++]);
@@ -349,7 +351,9 @@ window.Sound = (function () {
     if (!tr) return null;
 
     if (curName === name && curEl) {
-      if (curEl.paused && musicOn) { try { curEl.play(); } catch (e) {} }
+      if (curEl.paused && musicOn) {
+        try { var pr = curEl.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+      }
       return name;
     }
     if (missingFile['bgm:' + name]) { synthFor(name); return name; }
@@ -365,11 +369,19 @@ window.Sound = (function () {
       var old = curEl;
       curEl = el; curName = name;
       el.volume = 0;
-      if (musicOn) { try { el.play(); } catch (e) {} }
+      if (musicOn) {
+        try { var pp = el.play(); if (pp && pp.catch) pp.catch(function () {}); } catch (e) {}
+      }
       /* 切曲时如果正在报词/讲引导，淡入目标就是闪避电平，别盖住语音 */
       fadeTo(el, ducked ? DUCK_LEVEL : tr.vol, 300);
       if (old && old !== el) {
-        fadeTo(old, 0, 300, function () { try { old.pause(); } catch (e) {} });
+        fadeTo(old, 0, 300, function () {
+          try { old.pause(); } catch (e) {}
+          /* 开屏曲是大文件（~4MB），切走就别再占着带宽下完 */
+          if (old.__track === 'splash') {
+            try { old.removeAttribute('src'); old.load(); } catch (e2) {}
+          }
+        });
       }
       stopMusic();                 // 文件接管后合成器让位，避免两路齐响
     });
@@ -1167,6 +1179,17 @@ window.Sound = (function () {
       };
     },
     playBgm: playBgm,
+    /* 回归用：当前 BGM 轨道状态 */
+    bgmInfo: function () {
+      return {
+        track: curName,
+        src: curEl ? String(curEl.currentSrc || curEl.src).split('/').pop() : null,
+        paused: curEl ? curEl.paused : null,
+        loop: curEl ? !!curEl.loop : null,
+        vol: curEl ? +curEl.volume.toFixed(3) : null,
+        time: curEl ? +curEl.currentTime.toFixed(1) : null
+      };
+    },
     playSfx: playSfx,
     bgmName: function () { return curName; },
     setMusicOn: setMusicOn,
