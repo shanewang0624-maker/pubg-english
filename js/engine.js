@@ -1703,19 +1703,28 @@
     lb3BindDrag($('lb3-awrap'));
 
     var mapBtn = $('lb3-map-btn');
-    if (mapBtn) mapBtn.addEventListener('click', function () {
-      S.sfx.click();
-      $('lb3-drawer').classList.add('show');
-    });
-    var ldClose = $('ld-close');
-    if (ldClose) ldClose.addEventListener('click', function () {
-      S.sfx.click();
-      $('lb3-drawer').classList.remove('show');
-    });
-    var drawer = $('lb3-drawer');
-    if (drawer) drawer.addEventListener('click', function (e) {
-      if (e.target === drawer) drawer.classList.remove('show');
-    });
+    if (mapBtn) {
+      var openZones = function (e) {
+        e && e.stopPropagation();
+        S.sfx.click();
+        state.zoneSeason = state.season || 's1';
+        showScreen('screen-zones');
+        renderZones(state.zoneSeason);
+      };
+      mapBtn.addEventListener('click', openZones);
+      mapBtn.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') openZones(e); });
+    }
+    var znBack = $('zn-back');
+    if (znBack) znBack.addEventListener('click', function () { S.sfx.click(); showScreen('screen-lobby'); });
+    var znSeg = $('zn-seasons');
+    if (znSeg) {
+      znSeg.addEventListener('click', function (e) {
+        var b = e.target.closest('.zn-season');
+        if (!b) return;
+        S.sfx.click();
+        renderZones(b.getAttribute('data-s'));
+      });
+    }
 
     var full = $('lb-full');
     if (full) full.addEventListener('click', function () { var b = $('btn-full'); if (b) b.click(); });
@@ -1810,7 +1819,83 @@
     }
   }
 
+  /* ---------------------------------------------------------- 战区作战中心（全屏） */
+  function seasonProgress(season) {
+    var total = 0, got = 0, ph = 0;
+    LEVELS.forEach(function (lv) {
+      if ((lv.season || 's1') !== season) return;
+      (lv.words || []).forEach(function (w) {
+        total++;
+        var m = mastery[w.id];
+        if (m && (m.tier | 0) >= 1) got++;
+      });
+      ph += (lv.phrases || []).length;
+    });
+    return { total: total, got: got, ph: ph };
+  }
+
+  function renderZones(season) {
+    var grid = $('zn-grid');
+    if (!grid) return;
+    state.zoneSeason = season;
+    document.body.setAttribute('data-season', season);
+    var segs = document.querySelectorAll('#zn-seasons .zn-season');
+    for (var i = 0; i < segs.length; i++) {
+      segs[i].classList.toggle('on', segs[i].getAttribute('data-s') === season);
+    }
+    var p1 = seasonProgress('s1'), p2 = seasonProgress('s2');
+    if ($('zn-p1')) $('zn-p1').textContent = '已掌握 ' + p1.got + '/' + p1.total + ' 词 · 已开放 6 关';
+    if ($('zn-p2')) $('zn-p2').textContent = '已掌握 ' + p2.got + '/' + p2.total + ' 词 · ' + p2.ph + ' 句电台';
+    if ($('zn-coin')) $('zn-coin').textContent = state.coins;
+
+    grid.innerHTML = '';
+    LEVELS.forEach(function (lv) {
+      if ((lv.season || 's1') !== season) return;
+      var locked = levelLocked(lv);
+      var learned = 0;
+      (lv.words || []).forEach(function (w) { var m = mastery[w.id]; if (m && (m.tier | 0) >= 1) learned++; });
+      var card = document.createElement('article');
+      card.className = 'zn-card' + (locked ? ' locked' : '') + (state.pick === lv.id ? ' picked' : '');
+      var cover = lv.thumb
+        ? ('assets/' + lv.thumb + '.webp?v=' + (lv.ver || '8'))
+        : ('assets/thumb_level' + lv.id + '.webp');
+      var extra = (lv.phrases && lv.phrases.length) ? ' + ' + lv.phrases.length + ' 句电台' : '';
+      card.innerHTML =
+        '<div class="zc-cover" style="background-image:url(\'' + cover + '\')"></div>' +
+        '<div class="zc-veil"></div>' +
+        '<button class="zc-go">⚡ 立即出击</button>' +
+        '<div class="zc-body">' +
+          '<div class="zc-no">' + (lv.id < 10 ? '0' : '') + lv.id + (lv.season === 's2' ? ' · S2' : ' · S1') + '</div>' +
+          '<div class="zc-name">' + lv.name + '</div>' +
+          '<div class="zc-meta">' + (lv.words || []).length + ' 词' + extra + ' · 已掌握 ' + learned + '/' + (lv.words || []).length + '</div>' +
+        '</div>';
+      card.addEventListener('click', function (e) {
+        if (locked) { S.sfx.error(); toast('先通关第 ' + (lv.id - 1) + ' 关'); return; }
+        var go = e.target.closest('.zc-go');
+        S.sfx.click();
+        state.pick = lv.id;
+        state.season = lv.season || 's1';
+        if (go) { showScreen('screen-lobby'); startLevel(lv.id - 1); return; }
+        renderLobby();
+        showScreen('screen-lobby');
+      });
+      grid.appendChild(card);
+    });
+
+    (window.METRO_SOON || []).forEach(function (sp) {
+      if ((sp.season || 's2') !== season) return;
+      var c = document.createElement('article');
+      c.className = 'zn-card soon';
+      c.innerHTML = '<div class="zc-cover"></div><div class="zc-veil"></div>' +
+        '<div class="zc-body"><div class="zc-no">' + (sp.id < 10 ? '0' : '') + sp.id + ' · S2</div>' +
+        '<div class="zc-name">' + sp.name + '</div><div class="zc-meta">即将开放</div></div>';
+      grid.appendChild(c);
+    });
+  }
+
   function renderLobby() {
+    /* 赛季主题色跟着状态走：金 = S1，青 = S2 */
+    document.body.setAttribute('data-season', state.season === 's2' ? 's2' : 's1');
     stopRepeat();
     state.runCoins = 0;
     showScreen('screen-lobby');
@@ -1884,8 +1969,7 @@
         /* 统一成「先选中、再进场」：点卡只换舞台，出发按钮才开局 */
         state.pick = lv.id;
         renderPick();
-        var dr = $('lb3-drawer');
-        if (dr) dr.classList.remove('show');
+        showScreen('screen-lobby');
       });
       box.appendChild(card);
     });
@@ -1943,6 +2027,11 @@
     var el = $('lm-thumb');
     var nm = $('lm-name');
     if (nm) nm.textContent = '第 ' + lv.id + ' 关 · ' + lv.name;
+    var bg = $('lm-badge');
+    if (bg) {
+      var s2 = (lv.season || 's1') === 's2';
+      bg.textContent = s2 ? 'S2 进阶赛季 · 词句电台' : 'S1 基础赛季 · 单词模式';
+    }
     if (!el) return;
     var url = lv.thumb
       ? ('assets/' + lv.thumb + '.webp?v=' + (lv.ver || '8'))
