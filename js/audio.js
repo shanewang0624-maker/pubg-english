@@ -137,8 +137,13 @@ window.Sound = (function () {
         } catch (e) { a.muted = false; }
       });
     }
-    // 文件轨在加载中（bgmPending）就先等一下，别让合成器和它撞车
-    if (musicOn && !running && !curEl && !bgmPending) startMusic();
+    /* 只有在「明确没有文件轨」时才允许合成器接管。
+       以前这里无条件兜底，手机上文件被策略挡住时会直接放电子音，听起来就是“换了首歌”。 */
+    var wantName = curName || (typeof bgmWant === 'string' ? bgmWant : '');
+    var hasFileTrack = curEl || (wantName && trackPool[BGM_TRACKS[wantName] && BGM_TRACKS[wantName].file]);
+    if (musicOn && !running && !hasFileTrack && !bgmPending) {
+      if (!wantName || missingFile['bgm:' + wantName]) startMusic();
+    }
   }
 
   /* ------------------------------------------------------------------ 层 1 BGM */
@@ -365,9 +370,21 @@ window.Sound = (function () {
     a.loop = !!track.loop;
     a.setAttribute('playsinline', '');
     a.addEventListener('error', function () {
-      if (a.__triedOgg) { missingFile['bgm:' + track.file] = true; return; }
-      a.__triedOgg = true;
-      a.src = av('assets/audio/bgm/' + track.file + '.ogg');
+      var code = a.error && a.error.code;
+      /* 只有 4 = SRC_NOT_SUPPORTED 才认定「没有这个文件」。
+         网络类错误（code 2/3）在手机上很常见，重试同一首即可，
+         绝不能再回退到 ogg（我们根本没有 ogg，一 404 就会误判成缺文件→放合成器）。 */
+      if (code === 4) {
+        if (a.__retried) { missingFile['bgm:' + track.file] = true; return; }
+        a.__retried = true;
+      }
+      setTimeout(function () {
+        try {
+          a.src = av('assets/audio/bgm/' + track.file + '.mp3') + '&r=' + Date.now();
+          if (!a.paused) return;
+          if (curEl === a && musicOn) { var p2 = a.play(); if (p2 && p2.catch) p2.catch(function () {}); }
+        } catch (e) {}
+      }, 600);
     }, false);
     a.src = av('assets/audio/bgm/' + track.file + '.mp3');
     trackPool[track.file] = a;
@@ -386,7 +403,14 @@ window.Sound = (function () {
       }
       return name;
     }
-    if (missingFile['bgm:' + name]) { synthFor(name); return name; }
+    if (missingFile['bgm:' + name]) {
+      if ((missingFile.__try = (missingFile.__try || 0) + 1) <= 3) {
+        delete missingFile['bgm:' + name];      // 再给一次机会
+      } else {
+        synthFor(name);
+        return name;
+      }
+    }
 
     var el = trackEl(tr);
     bgmWant = name;
@@ -420,6 +444,9 @@ window.Sound = (function () {
 
   /* 没有文件时的程序化兜底：只按场景调 BPM，其余照旧 */
   function synthFor(name) {
+    /* 开屏曲与大厅曲是「指定曲目」，宁可静音也不放合成器：
+       以前这里会兜底播电子音，用户听到的就是“音乐又变了”。 */
+    if (name === 'splash' || name === 'lobby') return;
     bpm = (name === 'boss') ? 138 : 126;
     if (musicOn && !curEl) startMusic();
   }
