@@ -1358,6 +1358,7 @@
 
   .tm-zh { font-size: 13px; color: #b8ccd8; font-weight: 700; margin-top: 3px; }
   .tm-stars { font-size: 14px; color: var(--gold); letter-spacing: 2px; margin-top: 6px; }
+  .tm-stars .nw { white-space: nowrap; }
   .tm-zone { font-size: 10px; color: var(--muted); margin-top: 4px; }
 
   .tm-actions {
@@ -3817,6 +3818,8 @@
     align-items: center;
   }
   body.is-landscape .tm-art { aspect-ratio: 4 / 3; height: auto; }
+  /* 横屏右栏更窄：属性行收字号、去掉多余字距，段内不许断行 */
+  body.is-landscape .tm-stars { font-size: 12px; letter-spacing: .5px; }
   body.is-landscape .gc-card {
     width: min(66vw, 560px);
     display: grid;
@@ -3879,7 +3882,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v82</span>
+      <span class="splash-ver" id="splash-ver">v83</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -4262,7 +4265,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=75"></script>
 <script src="js/audio.js?v=82"></script>
-<script src="js/engine.js?v=82"></script>
+<script src="js/engine.js?v=83"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {

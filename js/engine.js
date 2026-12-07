@@ -1205,8 +1205,8 @@
   /* ------------------------------------------------ 典藏卡（4:3 情景插画）
    * 只有真的入库的卡才发请求（CARD_HAVE），没入库的走原图标兜底，
    * 所以永远不会出现 404，也不会裂图。 */
-  var CARD_VER = 'card2';
-  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1 };
+  var CARD_VER = 'card3';
+  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1, cat: 1, jump: 1, run: 1, red: 1, gold: 1, hat: 1, bat: 1, bike: 1, cake: 1, kite: 1 };
 
   /* 卡面清单：只请求清单里的词，缺图不会 404。补新卡 = 丢文件 + 改 manifest */
   function loadCardManifest() {
@@ -1336,8 +1336,10 @@
     $('tm-en').innerHTML = phonics(w.en);
     $('tm-zh').textContent = w.zh;
     var rec = mrec(w.id);
-    $('tm-stars').textContent = TIER_NAME[tierOf(w.id)] +
-      ' · 命中 ' + (rec.hits | 0) + ' · 拼对 ' + (rec.spells | 0);
+    $('tm-stars').innerHTML =
+      '<span class="nw">' + TIER_NAME[tierOf(w.id)] + '</span> · ' +
+      '<span class="nw">命中 ' + (rec.hits | 0) + '</span> · ' +
+      '<span class="nw">拼对 ' + (rec.spells | 0) + '</span>';
     var tr = state.trophies[w.id] || {};
     $('tm-zone').textContent = '第 ' + lv.id + ' 战区 · ' + lv.name +
       (isBounty(w.id) ? ' · 悬赏通缉中' : ((tr.wrong || 0) > 0 ? ' · 需巩固' : ''));
