@@ -28,7 +28,9 @@ window.Sound = (function () {
     open: 's2_1', find: 's2_1', look: 's2_1', hide: 's2_1',
     'p_open_box': 's2_1', 'p_find_map': 's2_1',
     go: 's2_2', stop: 's2_2', fast: 's2_2', safe: 's2_2',
-    'p_run_fast': 's2_2', 'p_stop_hide': 's2_2'
+    'p_run_fast': 's2_2', 'p_stop_hide': 's2_2',
+    big: 's2_3', hot: 's2_3', cold: 's2_3', good: 's2_3',
+    'p_big_bag': 's2_3', 'p_gold_star': 's2_3'
   };
   function wordUrl(name, ext) {
     var base = String(name).replace(/_slow$/, '');

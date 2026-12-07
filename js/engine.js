@@ -1093,45 +1093,45 @@
 
   function paintWordArt(rec, cardIm) {
     var g = rec.cv.getContext('2d'), S = 256;
+    var bandH = 92;                 // 底部词条占 36%：跑动中也要一眼读得出
+    var artH = S - bandH;
+
     g.clearRect(0, 0, S, S);
+    g.fillStyle = '#0e141a';
+    g.fillRect(0, 0, S, S);
+
     if (cardIm && cardIm.naturalWidth) {
+      /* 卡面 cover 裁进上方画面区（256×164），再压一层底部渐隐接缝 */
       var iw = cardIm.naturalWidth, ih = cardIm.naturalHeight;
-      var sc = Math.max(S / iw, S / ih) * 1.08;   // 多裁一圈，切掉卡面边缘的杂字
+      var sc = Math.max(S / iw, artH / ih) * 1.06;
       var dw = iw * sc, dh = ih * sc;
-      g.drawImage(cardIm, (S - dw) / 2, (S - dh) / 2 - S * 0.05, dw, dh);
+      g.drawImage(cardIm, (S - dw) / 2, (artH - dh) / 2 - artH * 0.04, dw, dh);
+      var fade = g.createLinearGradient(0, artH * 0.6, 0, artH);
+      fade.addColorStop(0, 'rgba(8,12,16,0)');
+      fade.addColorStop(1, 'rgba(8,12,16,0.92)');
+      g.fillStyle = fade;
+      g.fillRect(0, artH * 0.6, S, artH * 0.4);
     } else {
       g.fillStyle = '#f6e8cb';
-      g.fillRect(0, 0, S, S);
-      g.font = '120px "Segoe UI Emoji", sans-serif';
+      g.fillRect(0, 0, S, artH);
+      g.font = '104px "Segoe UI Emoji", sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(rec.word.emoji || '⭐', S / 2, S / 2 - 8);
+      g.fillText(rec.word.emoji || '⭐', S / 2, artH / 2);
     }
-    // 底部渐暗，先压住画面再放词条
-    var grad = g.createLinearGradient(0, S * 0.52, 0, S);
-    grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(0.5, 'rgba(0,0,0,0.55)');
-    grad.addColorStop(1, 'rgba(0,0,0,0.9)');
-    g.fillStyle = grad;
-    g.fillRect(0, S * 0.52, S, S * 0.48);
 
-    /* 词条做成实底小牌：不管卡面底部有什么纹理，字都是干净的 */
+    /* 词条底板：纯色深底，配金色细线，字才是视觉主体 */
+    g.fillStyle = '#0b1218';
+    g.fillRect(0, artH, S, bandH);
+    g.fillStyle = 'rgba(245,185,66,0.55)';
+    g.fillRect(0, artH, S, 3);
+
     var label = String(rec.word.en || '').toUpperCase();
-    g.font = '700 34px "Trebuchet MS", "Segoe UI", sans-serif';
+    g.font = '800 54px "Trebuchet MS", "Segoe UI", sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    var tw = Math.min(S - 24, g.measureText(label).width + 34);
-    var chipH = 46;
-    var chipY = S - chipH - 9;
-    g.save();
-    g.shadowColor = 'rgba(0,0,0,0.45)';
-    g.shadowBlur = 8;
-    g.fillStyle = 'rgba(10,14,18,0.72)';
-    roundRect(g, (S - tw) / 2, chipY, tw, chipH, chipH / 2);
-    g.fill();
-    g.restore();
     g.fillStyle = '#fff6e2';
-    g.fillText(label, S / 2, chipY + chipH / 2 + 1);
+    g.fillText(label, S / 2, artH + bandH / 2 + 3);
   }
 
   function wordArt(word) {
@@ -1348,11 +1348,12 @@
    * 只有真的入库的卡才发请求（CARD_HAVE），没入库的走原图标兜底，
    * 所以永远不会出现 404，也不会裂图。 */
   var CARD_VER = 'card6';        // S1 卡图指纹：没换图就不动，别让 24 张卡白重下
-  var MANIFEST_VER = 'card8';    // 清单指纹：加卡/删卡就升这个
+  var MANIFEST_VER = 'card9';    // 清单指纹：加卡/删卡就升这个
   /* S2 卡各自挂自己的批次版本：新图命中新号，S1 的 24 张和上一批 S2 卡都不重下 */
   var S2_CARDS = { open: 's2_1', find: 's2_1', look: 's2_1', hide: 's2_1',
-                   go: 's2_2', stop: 's2_2', fast: 's2_2', safe: 's2_2' };
-  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1, cat: 1, jump: 1, run: 1, red: 1, gold: 1, hat: 1, bat: 1, bike: 1, cake: 1, kite: 1, rope: 1, ship: 1, star: 1, fish: 1, vest: 1, mask: 1, chip: 1, win: 1, frog: 1, open: 1, find: 1, look: 1, hide: 1, go: 1, stop: 1, fast: 1, safe: 1 };
+                   go: 's2_2', stop: 's2_2', fast: 's2_2', safe: 's2_2',
+                   big: 's2_3', hot: 's2_3', cold: 's2_3', good: 's2_3' };
+  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1, cat: 1, jump: 1, run: 1, red: 1, gold: 1, hat: 1, bat: 1, bike: 1, cake: 1, kite: 1, rope: 1, ship: 1, star: 1, fish: 1, vest: 1, mask: 1, chip: 1, win: 1, frog: 1, open: 1, find: 1, look: 1, hide: 1, go: 1, stop: 1, fast: 1, safe: 1, big: 1, hot: 1, cold: 1, good: 1 };
 
   /* 卡面清单：只请求清单里的词，缺图不会 404。补新卡 = 丢文件 + 改 manifest */
   function loadCardManifest() {
@@ -1365,6 +1366,15 @@
         })
         .catch(function () {});
     } catch (e) {}
+  }
+
+  /* 按 id 在全部关卡里找词：电台句子的挖空可能落在别的关卡（A gold ____! 挖的是 star） */
+  function findWord(id) {
+    var key = String(id || '').toLowerCase(), hit = null;
+    LEVELS.forEach(function (lv) {
+      (lv.words || []).forEach(function (w) { if (!hit && w.id === key) hit = w; });
+    });
+    return hit;
   }
 
   function cardId(w) { return String(w && w.id ? w.id : w).toLowerCase(); }
@@ -3344,6 +3354,7 @@
 
     var th = this.level.theme;
     var hy = this.horizonY, by = H;
+    var isRoad = !!this.level.trackOverlay;
     /* 横屏把路面画满（不透明）：实拍图里的地面和我们的投影对不上，
        宁可让照片只当隧道墙，路面由引擎重新铺，箱子和铁轨才对得齐。 */
     var wide = this.landscape ? 2.15 : 1.62;
@@ -3356,6 +3367,11 @@
       g.addColorStop(0.22, 'rgba(6,13,19,0.42)');
       g.addColorStop(0.55, 'rgba(6,13,19,0.86)');
       g.addColorStop(1, 'rgba(6,13,19,0.97)');
+    } else if (isRoad) {
+      /* 公路关：从地平线透明淡入，别在背景上切一刀 */
+      g.addColorStop(0, 'rgba(24,19,13,0)');
+      g.addColorStop(0.13, 'rgba(24,19,13,0.72)');
+      g.addColorStop(1, th.floor[0]);
     } else {
       g.addColorStop(0, th.floor[1]);
       g.addColorStop(1, th.floor[0]);
@@ -3370,17 +3386,35 @@
     c.fill();
 
     /* 公路关（trackOverlay）不画枕木和铁轨：那会让高速公路看着像铁道 */
-    var isRoad = !!this.level.trackOverlay;
     if (isRoad) {
+      /* 路面是实色铺的，地平线处会有一道硬边：压一条薄雾带把它化开 */
+      var haze = c.createLinearGradient(0, hy - H * 0.05, 0, hy + H * 0.07);
+      haze.addColorStop(0, 'rgba(18,14,10,0)');
+      haze.addColorStop(0.5, 'rgba(18,14,10,0.55)');
+      haze.addColorStop(1, 'rgba(18,14,10,0)');
+      c.fillStyle = haze;
+      c.fillRect(0, hy - H * 0.05, W, H * 0.12);
+
       c.save();
-      /* 边线：实线；车道分隔：虚线。都朝灭点收敛，跟引擎的三车道同一套投影 */
+      /* 边线：实线；车道分隔：虚线。都朝灭点收敛，跟引擎的三车道同一套投影。
+         画笔用竖向渐变：远端透明、近端实，线条自己淡进背景，不会在某个高度被裁断。 */
+      var lineGrad = function (rgb) {
+        var lg = c.createLinearGradient(0, hy, 0, by);
+        lg.addColorStop(0, 'rgba(' + rgb + ',0)');
+        lg.addColorStop(0.22, 'rgba(' + rgb + ',0.22)');
+        lg.addColorStop(0.55, 'rgba(' + rgb + ',0.42)');
+        lg.addColorStop(1, 'rgba(' + rgb + ',0.62)');
+        return lg;
+      };
+      var gSolid = lineGrad('255,214,120');
+      var gDash = lineGrad('238,240,236');
       var laneX = [-1.5, -0.5, 0.5, 1.5];
       laneX.forEach(function (lx, li) {
         var solid = (li === 0 || li === 3);
         c.beginPath();
         c.setLineDash(solid ? [] : [14, 16]);
         c.lineWidth = solid ? 3 : 2.5;
-        c.strokeStyle = solid ? 'rgba(255,214,120,0.55)' : 'rgba(238,240,236,0.50)';
+        c.strokeStyle = solid ? gSolid : gDash;
         c.moveTo(this.cx + lx * this.laneW, by);
         c.lineTo(this.cx + lx * this.laneW * 0.055, hy);
         c.stroke();
@@ -6327,7 +6361,7 @@
     var plan = (this.plan && this.plan[this.idx]) || { type: 'word', word: this.roundWords[this.idx] };
     var isCloze = plan.type === 'cloze';
     var realWord = isCloze
-      ? (this.level.words.filter(function (w) { return w.id === phraseBlank(plan.phrase).id; })[0] || null)
+      ? findWord(phraseBlank(plan.phrase).id)
       : plan.word;
     /* 完形波的靶标是「动词块」：用真的动词词条，缺就现造一个，保证贴图/发音/label 都有 */
     var ask = realWord || { id: plan.word ? plan.word.id : 'word', en: '', zh: '', emoji: '🔤' };
@@ -7583,8 +7617,7 @@
       S.sfx.gold();
       if (S.sfx.cheer) S.sfx.cheer();
       buzz([15, 40, 15]);
-      var vw = null;
-      (state.level.words || []).forEach(function (w) { if (w.id === g.phrase.verb) vw = w; });
+      var vw = findWord(g.phrase.verb);
       if (vw) recordSpell(vw);
       agentShow('praise', 1600);
       toast('口令正确！' + g.phrase.en + ' · 直升机已呼叫');
@@ -8237,7 +8270,11 @@
         persist();
         S.sfx.tick();
         renderLobby();
-        toast(state.season === 's2' ? 'S2 进阶战区：电台短句 · 第 7 关开放' : 'S1 基础战区：六个战区');
+        var topS2 = 0;
+        LEVELS.forEach(function (lv) { if ((lv.season || 's1') === 's2') topS2 = Math.max(topS2, lv.id); });
+        toast(state.season === 's2'
+          ? 'S2 进阶战区 · 已开放到第 ' + (topS2 || 0) + ' 关'
+          : 'S1 基础战区：六个战区');
       });
     }
 

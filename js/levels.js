@@ -111,6 +111,18 @@
       pillar: '#180a0b',
       rim: 'rgba(255,106,90,0.34)'     // 机甲警报红
     },
+    /* S2 第 9 关：补给仓库 —— 铁皮厂房暖黄，混凝土地面 */
+    warehouse: {
+      sky: ['#1b1408', '#2a2113', '#3d3320'],
+      fog: 'rgba(255, 205, 140, 0.06)',
+      floor: ['#2f2a22', '#15120d'],
+      rail: '#d8b884',
+      light: '#ffc879',
+      accent: '#ffd166',
+      sleeper: 'rgba(230, 200, 160, 0.15)',
+      pillar: '#191307',
+      rim: 'rgba(216,184,132,0.30)'    // 厂房暖光
+    },
     /* S2 第 8 关：极速公路 —— 沙漠黄昏，橙沙配远山 */
     highway: {
       sky: ['#241206', '#3a1d0c', '#5c3013'],
@@ -376,6 +388,40 @@
           words: ['Stop', 'and', 'hide.'] }
       ],
       reward: { crate: 115, hit: 165, clear: 840 }
+    },
+
+    /* ------------------------------------------------------------------ 第 9 关（S2 第三关） */
+    {
+      id: 9,
+      season: 's2',
+      name: '补给仓库',
+      tagline: '电台短句 · 仓储突围',
+      bg: 'bg/zone9_warehouse',
+      thumb: 'bg/zone9_thumb',
+      ver: 's2_3',
+      bgDim: 0.22,            // 厂房本来就暖，只轻压
+      trackOverlay: true,     // 横图的中庭透视和引擎车道对不上，竖屏也叠路面
+      theme: THEMES.warehouse,
+      words: [
+        word('big', '大的', '🎒'),
+        word('hot', '热的', '🔥'),
+        word('cold', '冷的', '🧊'),
+        word('good', '好的', '👍')
+      ],
+      flow: ['loadout', 'parkour', 'scope', 'evac'],
+      parkour: {
+        waves: 6, twoCrateWaves: 2, barricades: 1, gold: false,
+        baseSpeed: 0.341, bulletTimeAt: 0.30
+      },
+      /* 挖空位置：It is a ____ bag.（big）/ A gold ____!（star） */
+      scope: { rounds: 4, options: 3, mix: ['word', 'word', 'cloze', 'cloze'] },
+      phrases: [
+        { id: 'p_big_bag', en: 'It is a big bag.', zh: '这是一个大背包。', verb: 'big', blankAt: 3,
+          words: ['It', 'is', 'a', 'big', 'bag.'] },
+        { id: 'p_gold_star', en: 'A gold star!', zh: '一颗金星！', verb: 'star', blankAt: 2,
+          words: ['A', 'gold', 'star!'] }
+      ],
+      reward: { crate: 120, hit: 170, clear: 860 }
     }
   ];
 
@@ -388,7 +434,6 @@
   /* S2 未开放关卡：只在大厅占位显示「敬请期待」，不进 LEVELS，
      所以不会参与解锁、词库、奖励、资源预载任何逻辑。 */
   window.METRO_SOON = [
-    { id: 9,  season: 's2', name: '补给仓库' },
     { id: 10, season: 's2', name: '秘密地堡' },
     { id: 11, season: 's2', name: '战地营房' },
     { id: 12, season: 's2', name: '空军基地' }
