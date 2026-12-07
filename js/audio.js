@@ -24,8 +24,11 @@ window.Sound = (function () {
   var WORD_VER = 'uk2';
   /* 电台短句（S2）：文件名统一 p_ 前缀，走自己的版本号 */
   var PHRASE_VER = 's2_1';
+  /* 第 7 关 4 个新词的录音也随 S2 一起挂 s2_1，S1 的 24 个词仍走 uk2 */
+  var S2_WORDS = { open: 1, find: 1, look: 1, hide: 1 };
   function wordUrl(name, ext) {
-    var v = /^p_/.test(name) ? PHRASE_VER : WORD_VER;
+    var base = String(name).replace(/_slow$/, '');
+    var v = (/^p_/.test(name) || S2_WORDS[base]) ? PHRASE_VER : WORD_VER;
     return 'assets/audio/' + name + '.' + ext + '?v=' + v;
   }
 

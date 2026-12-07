@@ -304,8 +304,10 @@
       season: 's2',
       name: '迷雾营地',
       tagline: '电台短句 · 完形射击',
-      bg: 'bg_level7',       // 暂无实拍背景：引擎按 noBg 走主题渐变，不发请求
-      noBg: true,
+      bg: 'bg/zone7_camp',   // 16:9 营地全景：跑酷/开镜当背景
+      thumb: 'bg/zone7_thumb', // 大厅窄条封面（480x270）
+      ver: 's2_1',             // 新素材统一版本号
+      bgDim: 0.34,             // 夕阳全景偏亮：跑酷时整体压暗一档，保住跑道对比
       theme: THEMES.camp,
       words: [
         word('open', '打开', '🔓'),
@@ -340,8 +342,11 @@
   /* S2 未开放关卡：只在大厅占位显示「敬请期待」，不进 LEVELS，
      所以不会参与解锁、词库、奖励、资源预载任何逻辑。 */
   window.METRO_SOON = [
-    { id: 8, season: 's2' }, { id: 9, season: 's2' }, { id: 10, season: 's2' },
-    { id: 11, season: 's2' }, { id: 12, season: 's2' }
+    { id: 8,  season: 's2', name: '极速公路' },
+    { id: 9,  season: 's2', name: '补给仓库' },
+    { id: 10, season: 's2', name: '秘密地堡' },
+    { id: 11, season: 's2', name: '战地营房' },
+    { id: 12, season: 's2', name: '空军基地' }
   ];
 
   /* 供引擎快速按 id 取关 */

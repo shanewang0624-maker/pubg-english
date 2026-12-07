@@ -957,9 +957,10 @@
   var ASSET_VER = '8';   // 素材版本号，改图后 +1 让微信不吃旧缓存
 
   /* 单个资源：webp -> png，结果写进 IMG（失败记 null，不重复请求） */
-  function loadOne(name, cb) {
+  function loadOne(name, cb, ver) {
     if (IMG[name] !== undefined) { if (cb) cb(); return; }
     var exts = ['webp', 'png'], i = 0;
+    var q = ver || ASSET_VER;
     (function go() {
       var im = new Image();
       im.onload = function () { IMG[name] = im; if (cb) cb(); };
@@ -967,7 +968,7 @@
         if (i < exts.length - 1) { i++; go(); }
         else { IMG[name] = null; if (cb) cb(); }
       };
-      im.src = 'assets/' + name + '.' + exts[i] + '?v=' + ASSET_VER;
+      im.src = 'assets/' + name + '.' + exts[i] + '?v=' + q;
     })();
   }
 
@@ -990,7 +991,7 @@
   /* 进关前确保本关背景 + 4 个单词图就位（防止孩子手快跳过暖场） */
   function ensureLevelAssets(lv) {
     if (!lv) return;
-    if (!lv.noBg && ASSET_SET[lv.bg]) loadOne(lv.bg);
+    if (!lv.noBg && lv.bg) loadOne(lv.bg, null, lv.ver);
     (lv.words || []).forEach(function (w) {
       var n = 'word_' + w.en;
       if (ASSET_SET[n]) loadOne(n);   // 没贴图的词走 wordTile 现画，不刷 404
@@ -1244,13 +1245,17 @@
   /* ------------------------------------------------ 典藏卡（4:3 情景插画）
    * 只有真的入库的卡才发请求（CARD_HAVE），没入库的走原图标兜底，
    * 所以永远不会出现 404，也不会裂图。 */
-  var CARD_VER = 'card6';
-  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1, cat: 1, jump: 1, run: 1, red: 1, gold: 1, hat: 1, bat: 1, bike: 1, cake: 1, kite: 1, rope: 1, ship: 1, star: 1, fish: 1, vest: 1, mask: 1, chip: 1, win: 1, frog: 1 };
+  var CARD_VER = 'card6';        // S1 卡图指纹：没换图就不动，别让 24 张卡白重下
+  var MANIFEST_VER = 'card7';    // 清单指纹：加卡/删卡就升这个
+  /* S2 卡单独挂 s2_1：新图直接命中新版本，不连累 S1 那 24 张重新下载 */
+  var S2_CARD_VER = 's2_1';
+  var S2_CARDS = { open: 1, find: 1, look: 1, hide: 1 };
+  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1, cat: 1, jump: 1, run: 1, red: 1, gold: 1, hat: 1, bat: 1, bike: 1, cake: 1, kite: 1, rope: 1, ship: 1, star: 1, fish: 1, vest: 1, mask: 1, chip: 1, win: 1, frog: 1, open: 1, find: 1, look: 1, hide: 1 };
 
   /* 卡面清单：只请求清单里的词，缺图不会 404。补新卡 = 丢文件 + 改 manifest */
   function loadCardManifest() {
     try {
-      fetch('assets/cards/manifest.json?v=' + CARD_VER, { cache: 'no-cache' })
+      fetch('assets/cards/manifest.json?v=' + MANIFEST_VER, { cache: 'no-cache' })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) {
           if (!d || !d.ids) return;
@@ -1262,7 +1267,11 @@
 
   function cardId(w) { return String(w && w.id ? w.id : w).toLowerCase(); }
   function hasCard(w) { return !!CARD_HAVE[cardId(w)]; }
-  function cardUrl(w, ext) { return 'assets/cards/' + cardId(w) + '.' + ext + '?v=' + CARD_VER; }
+  function cardUrl(w, ext) {
+    var id = cardId(w);
+    var v = S2_CARDS[id] ? S2_CARD_VER : CARD_VER;
+    return 'assets/cards/' + id + '.' + ext + '?v=' + v;
+  }
 
   /* 把 <img> 挂上卡面：webp 优先 → jpg 兜底 → 隐藏（返回 false 让调用方换图标） */
   function paintCard(img, w) {
@@ -1461,18 +1470,21 @@
       var th2 = lv.theme || {};
       var sky = th2.sky || ['#0b1a24', '#12303c'];
       card.style.background = 'linear-gradient(140deg,' + sky[1] + ' 0%,' + sky[0] + ' 100%)';
+      var bgQ = '?v=' + (lv.ver || '8');
       var step = 0;
       cardBg.addEventListener('error', function () {
         step++;
-        if (step === 1) { this.src = 'assets/' + lv.bg + '.webp'; return; }
-        if (step === 2) { this.src = 'assets/' + lv.bg + '.jpg'; return; }
-        if (step === 3) { this.src = 'assets/' + lv.bg + '.png'; return; }
+        if (step === 1) { this.src = 'assets/' + lv.bg + '.webp' + bgQ; return; }
+        if (step === 2) { this.src = 'assets/' + lv.bg + '.jpg' + bgQ; return; }
+        if (step === 3) { this.src = 'assets/' + lv.bg + '.png' + bgQ; return; }
         if (this.parentNode) this.parentNode.removeChild(this);
       });
-      if (!lv.noBg) {
+      if (lv.thumb) {
+        cardBg.src = 'assets/' + lv.thumb + '.webp' + bgQ;     // S2：16:9 全景的窄条封面
+      } else if (!lv.noBg) {
         cardBg.src = 'assets/thumb_level' + lv.id + '.webp';   // 注意 lv.bg 已是 bg_levelN，别再拼一次
       } else {
-        cardBg.parentNode.removeChild(cardBg);                 // S2 暂无实拍图：只留主题渐变，不发请求
+        cardBg.parentNode.removeChild(cardBg);                 // 没图就只留主题渐变，不发请求
       }
 
       card.addEventListener('click', function () {
@@ -1489,7 +1501,7 @@
     if (season === 's2') {
       (window.METRO_SOON || []).forEach(function (sIv) {
         var sc = document.createElement('button');
-        sc.className = 'level-card soon';
+        sc.className = 'level-card soon locked';
         var sn = ('0' + sIv.id).slice(-2);
         sc.innerHTML =
           '<div class="lc-body">' +
@@ -1497,11 +1509,14 @@
               '<span class="lc-num">' + sn + '</span>' +
               '<span class="lc-map-tag">SOON</span>' +
             '</div>' +
-            '<div class="lc-name">第 ' + sIv.id + ' 关 · 敬请期待</div>' +
-            '<div class="lc-tag">S2 正在开发</div>' +
+            '<div class="lc-name">第 ' + sIv.id + ' 关 · ' + (sIv.name || '敬请期待') + '</div>' +
+            '<div class="lc-tag">即将开放</div>' +
             '<div class="lc-go">待解锁</div>' +
           '</div>';
-        sc.addEventListener('click', function () { S.sfx.click(); toast('第 ' + sIv.id + ' 关还在开发，先把第 7 关打穿'); });
+        sc.addEventListener('click', function () {
+          S.sfx.click();
+          toast('第 ' + sIv.id + ' 关 · ' + (sIv.name || '') + ' 即将开放');
+        });
         box.appendChild(sc);
       });
     }
@@ -3050,6 +3065,12 @@
         c.translate(-this.cx, -vy);
         c.drawImage(bg, (W - bw) / 2, vy - bh * 0.48, bw, bh);
         c.restore();
+      }
+
+      /* 亮底图（S2 营地是夕阳全景）单独压一层，否则跑道与箱子在暖色背景里发飘 */
+      if (this.level.bgDim) {
+        c.fillStyle = 'rgba(6,13,11,' + this.level.bgDim + ')';
+        c.fillRect(0, 0, W, H);
       }
 
       // 顶部压暗（HUD 与泡泡要读得清）
