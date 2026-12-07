@@ -772,6 +772,30 @@
     setTimeout(function () { el.remove(); }, 2100);
   }
 
+  /* 晋升传世大金：金色流光典藏卡 + 庆祝立绘，2.4s 自动收，不抢点击 */
+  var gcTimer = null;
+
+  function closeGoldCard() {
+    clearTimeout(gcTimer);
+    var box = $('goldcard');
+    if (box) { box.classList.remove('show'); box.setAttribute('aria-hidden', 'true'); }
+  }
+
+  function openGoldCard(word, coins) {
+    var box = $('goldcard');
+    if (!box) return;
+    var im = $('gc-img');
+    if (im && !paintCard(im, word)) im.src = wordTile(word).src;
+    var en = $('gc-en'); if (en) en.textContent = word.en;
+    var zh = $('gc-zh'); if (zh) zh.textContent = word.zh;
+    var co = $('gc-coins'); if (co) co.textContent = coins ? '+' + coins + ' 金币' : '';
+    box.classList.add('show');
+    box.setAttribute('aria-hidden', 'false');
+    clearTimeout(gcTimer);
+    gcTimer = setTimeout(closeGoldCard, 2400);
+    agentShow('victory', 2400);
+  }
+
   function promoteGold(word, reason) {
     var r = mrec(word.id);
     if (r.tier < 3 || r.tier >= 4) return false;
@@ -786,6 +810,7 @@
       persist();
     }
     saveMastery();
+    openGoldCard(word, paid);
     tierPop(word, 4, paid, reason);
     toast('传世大金！' + word.en + (paid ? ' +800 金币' : ''));
     if (S.sfx.cheer2) S.sfx.cheer2();
@@ -1177,6 +1202,42 @@
     if (btn) btn.classList.toggle('fresh', (state.vaultNew || 0) > 0);
   }
 
+  /* ------------------------------------------------ 典藏卡（4:3 情景插画）
+   * 只有真的入库的卡才发请求（CARD_HAVE），没入库的走原图标兜底，
+   * 所以永远不会出现 404，也不会裂图。 */
+  var CARD_VER = 'card1';
+  var CARD_HAVE = { map: 1, bag: 1, box: 1, sun: 1, dog: 1 };
+
+  /* 卡面清单：只请求清单里的词，缺图不会 404。补新卡 = 丢文件 + 改 manifest */
+  function loadCardManifest() {
+    try {
+      fetch('assets/cards/manifest.json?v=' + CARD_VER, { cache: 'no-cache' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || !d.ids) return;
+          d.ids.forEach(function (id) { CARD_HAVE[String(id).toLowerCase()] = 1; });
+        })
+        .catch(function () {});
+    } catch (e) {}
+  }
+
+  function cardId(w) { return String(w && w.id ? w.id : w).toLowerCase(); }
+  function hasCard(w) { return !!CARD_HAVE[cardId(w)]; }
+  function cardUrl(w, ext) { return 'assets/cards/' + cardId(w) + '.' + ext + '?v=' + CARD_VER; }
+
+  /* 把 <img> 挂上卡面：webp 优先 → jpg 兜底 → 隐藏（返回 false 让调用方换图标） */
+  function paintCard(img, w) {
+    if (!img || !hasCard(w)) return false;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.onerror = function () {
+      img.onerror = function () { img.style.display = 'none'; };
+      img.src = cardUrl(w, 'jpg');
+    };
+    img.src = cardUrl(w, 'webp');
+    return true;
+  }
+
   function renderVault() {
     showScreen('screen-trophies');
     setHud('战利品');
@@ -1226,17 +1287,26 @@
         if (got) {
           card.innerHTML =
             (isBounty(w.id) ? '<span class="tc-bounty">悬赏</span>' : '') +
-            '<div class="tc-icon"><img alt=""></div>' +
+            '<div class="tc-art"><img alt=""></div>' +
             '<div class="tc-en">' + phonics(w.en) + '</div>' +
             '<div class="tc-zh">' + w.zh + '</div>' +
             '<div class="tc-tier"><i></i>' + TIER_NAME[tier] + '</div>';
-          card.querySelector('img').src = wordTile(w).src;
+          var art = card.querySelector('.tc-art img');
+          if (!paintCard(art, w)) {
+            art.parentNode.outerHTML =
+              '<div class="tc-art"><img alt="" src="' + wordTile(w).src + '"></div>';
+          }
           card.addEventListener('click', function () { openTrophy(w, lv); });
         } else {
+          /* 未解锁：有卡面就暗化剪影 + 锁；没卡面就只留锁，避免 404 */
           card.innerHTML =
-            '<div class="tc-icon">🔒</div>' +
+            '<div class="tc-art"><img alt=""><span class="tc-lock">🔒</span></div>' +
             '<div class="tc-en">• • •</div>' +
             '<div class="tc-zh">第 ' + lv.id + ' 关解锁</div>';
+          if (!paintCard(card.querySelector('.tc-art img'), w)) {
+            card.querySelector('.tc-art').outerHTML =
+              '<div class="tc-art-fallback">🔒</div>';
+          }
         }
         grid.appendChild(card);
       });
@@ -1259,7 +1329,10 @@
 
   function openTrophy(w, lv) {
     curTrophy = { word: w, level: lv };
-    $('tm-img').src = wordTile(w).src;
+    var artImg = $('tm-img');
+    if (!paintCard(artImg, w)) artImg.src = wordTile(w).src;
+    var kick = $('tm-kicker');
+    if (kick) kick.textContent = '第 ' + lv.id + ' 战区 · ' + TIER_NAME[tierOf(w.id)] + ' 典藏';
     $('tm-en').innerHTML = phonics(w.en);
     $('tm-zh').textContent = w.zh;
     var rec = mrec(w.id);
@@ -1436,7 +1509,9 @@
         '<div class="load-en">' + phonics(w.en) + '</div>' +
         '<div class="load-zh">' + w.zh + '</div>' +
         '<div class="load-hint">点击听音</div>';
-      card.querySelector('img').src = wordTile(w).src;
+      var thumb = card.querySelector('img');
+      if (paintCard(thumb, w)) thumb.classList.add('is-card');
+      else thumb.src = wordTile(w).src;
       card.addEventListener('click', function () {
         S.unlock();
         S.sfx.click();
@@ -7589,6 +7664,7 @@
     bindThumbPads();
     setupFullscreen();
     loadAllArt();          // 枪模/无人机大图后台加载，没加载完自动走矢量
+    loadCardManifest();    // 典藏卡清单（缺图不请求，杜绝 404）
     // 小特工四态预热（webp 优先，失败退 png）
     ['agent_listen', 'agent_praise', 'agent_retry', 'agent_victory'].forEach(function (n) {
       var im = new Image();
@@ -7932,6 +8008,15 @@
     getParkour: function () { return pk; },
     getScope: function () { return scopeStage; },
     getGun: function () { return gf; },
+    /* 回归专用：仅 ?debug=1 直接弹一次传世大金典藏卡 */
+    _gold: function (id) {
+      if (!/[?&]debug=1/.test(location.search)) return null;
+      var w = null;
+      LEVELS.forEach(function (lv) { (lv.words || []).forEach(function (x) { if (x.id === id) w = x; }); });
+      if (!w) return null;
+      openGoldCard(w, 800);
+      return true;
+    },
     /* 回归专用：仅 ?debug=1 可直接记一次答题，验证悬赏/升金闭环 */
     _mark: function (id, ok, ms) {
       if (!/[?&]debug=1/.test(location.search)) return null;

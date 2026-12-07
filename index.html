@@ -590,6 +590,15 @@
     filter: drop-shadow(0 3px 10px rgba(0,0,0,0.5));
   }
 
+  /* 4:3 情景卡：铺满方形缩略图，中心裁切，人物始终在画面里 */
+  .load-img-wrap img.is-card {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 0;
+    filter: none;
+  }
+
   /* 单词：深色内嵌胶囊，元音亮珊瑚红 / 辅音亮白 */
   .load-en {
     font-size: 22px;
@@ -1279,16 +1288,49 @@
   .tm-card {
     position: relative;
     width: 100%;
-    max-width: 300px;
-    padding: 20px 18px 16px;
+    max-width: 340px;
+    padding: 12px;
     border-radius: 20px;
     border: 1px solid rgba(255,255,255,0.14);
-    background: rgba(15,23,42,0.86);
+    background: rgba(15,23,42,0.9);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     box-shadow: 0 24px 60px rgba(0,0,0,0.6);
-    text-align: center;
+    text-align: left;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
     animation: tmIn .22s cubic-bezier(.2,.8,.3,1.15) both;
+  }
+
+  /* 4:3 情景大图 */
+  .tm-art {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #0a1116;
+  }
+  .tm-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .tm-info { padding: 0 6px 6px; }
+  .tm-kicker { font-size: 9.5px; letter-spacing: .2em; color: var(--gold); font-weight: 900; }
+
+  .tm-close {
+    position: absolute;
+    top: 8px; right: 10px;
+    z-index: 3;
+    width: 30px; height: 30px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(6,10,14,0.55);
+    color: #e6f0f8;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
   }
 
   @keyframes tmIn {
@@ -3694,6 +3736,96 @@
     50%      { box-shadow: 0 0 0 5px rgba(255,206,110,0.12); }
   }
 
+
+  /* ---------------------------------------------------------- 典藏卡：词库网格 */
+  .tc-art {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgba(255,255,255,0.05);
+  }
+  .tc-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .trophy-card.locked .tc-art img { filter: brightness(0.25) grayscale(1); }
+  .tc-lock {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.75);
+  }
+  .tc-art-fallback {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: var(--muted);
+    background: rgba(255,255,255,0.04);
+  }
+
+  /* ---------------------------------------------------------- 传世大金典藏卡 */
+  .goldcard {
+    position: fixed;
+    inset: 0;
+    z-index: 126;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: radial-gradient(60% 52% at 50% 46%, rgba(130,88,12,0.38), rgba(3,6,10,0.74));
+    pointer-events: none;      /* 局内不抢点击，孩子还能继续操作 */
+  }
+  .goldcard.show { display: flex; }
+  .gc-card {
+    position: relative;
+    width: min(84vw, 360px);
+    border-radius: 18px;
+    overflow: hidden;
+    border: 2px solid rgba(255,214,120,0.92);
+    background: #0b1116;
+    box-shadow: 0 0 0 1px rgba(255,236,180,0.42), 0 24px 70px rgba(255,170,40,0.34);
+    animation: gcIn .32s cubic-bezier(.2,.9,.3,1.2) both;
+  }
+  .gc-art img { width: 100%; height: 100%; object-fit: cover; display: block; aspect-ratio: 4 / 3; }
+  .gc-body { padding: 12px 16px 15px; text-align: center; }
+  .gc-kicker { font-size: 9.5px; letter-spacing: .22em; color: #ffe6ad; font-weight: 900; }
+  .gc-en { font: 900 25px/1.1 "Trebuchet MS", sans-serif; color: #fff3cf; margin-top: 5px; }
+  .gc-zh { font-size: 12px; color: #cfe0ec; margin-top: 3px; }
+  .gc-coins { margin-top: 7px; font-weight: 900; color: #ffd479; font-size: 13px; }
+  .gc-shine {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(105deg, transparent 36%, rgba(255,244,208,0.5) 48%, transparent 62%);
+    transform: translateX(-120%);
+    animation: gcShine 1.5s ease-in-out .12s 2;
+  }
+  @keyframes gcShine { to { transform: translateX(120%); } }
+  @keyframes gcIn { from { opacity: 0; transform: translateY(12px) scale(.94); } to { opacity: 1; transform: none; } }
+
+  /* 横屏：弹窗左右分栏，不滚动 */
+  body.is-landscape .tm-card {
+    max-width: 760px;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 14px;
+    align-items: center;
+  }
+  body.is-landscape .tm-art { aspect-ratio: 4 / 3; height: auto; }
+  body.is-landscape .gc-card {
+    width: min(66vw, 560px);
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    align-items: stretch;
+  }
+  body.is-landscape .gc-body { display: flex; flex-direction: column; justify-content: center; text-align: left; }
+  body.is-landscape .vg-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+
 </style>
 </head>
 <body>
@@ -3747,7 +3879,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v81</span>
+      <span class="splash-ver" id="splash-ver">v82</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -3866,16 +3998,33 @@
 
     <div id="trophy-modal" class="trophy-modal">
       <div class="tm-card">
-        <div class="tm-icon"><img id="tm-img" alt=""></div>
-        <div class="tm-en" id="tm-en"></div>
-        <div class="tm-zh" id="tm-zh"></div>
-        <div class="tm-stars" id="tm-stars"></div>
-        <div class="tm-zone" id="tm-zone"></div>
-        <div class="tm-actions">
-          <button id="tm-say" class="tm-btn">🔊 朗读</button>
-          <button id="tm-slow" class="tm-btn ghost">🐢 慢速拼读</button>
+        <button id="tm-close" class="tm-close" aria-label="关闭">×</button>
+        <div class="tm-art"><img id="tm-img" alt=""></div>
+        <div class="tm-info">
+          <div class="tm-kicker" id="tm-kicker">典藏卡</div>
+          <div class="tm-en" id="tm-en"></div>
+          <div class="tm-zh" id="tm-zh"></div>
+          <div class="tm-stars" id="tm-stars"></div>
+          <div class="tm-zone" id="tm-zone"></div>
+          <div class="tm-actions">
+            <button id="tm-say" class="tm-btn">🔊 常速</button>
+            <button id="tm-slow" class="tm-btn ghost">🐢 慢速拼读</button>
+          </div>
         </div>
-        <button id="tm-close" class="tm-close">关闭</button>
+      </div>
+    </div>
+
+    <!-- 晋升传世大金：金色流光典藏卡 -->
+    <div id="goldcard" class="goldcard" aria-hidden="true">
+      <div class="gc-card">
+        <div class="gc-art"><img id="gc-img" alt=""></div>
+        <div class="gc-shine"></div>
+        <div class="gc-body">
+          <div class="gc-kicker">传世大金 · 典藏解锁</div>
+          <div class="gc-en" id="gc-en"></div>
+          <div class="gc-zh" id="gc-zh"></div>
+          <div class="gc-coins" id="gc-coins"></div>
+        </div>
       </div>
     </div>
 
@@ -4112,8 +4261,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=75"></script>
-<script src="js/audio.js?v=81"></script>
-<script src="js/engine.js?v=81"></script>
+<script src="js/audio.js?v=82"></script>
+<script src="js/engine.js?v=82"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {
