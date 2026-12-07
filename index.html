@@ -4613,6 +4613,12 @@
     -webkit-tap-highlight-color: transparent;
   }
   .lb3-ico svg { width: 16px; height: 16px; }
+  .lb3-ico.off { opacity: .42; }
+  .lb3-ico.off::after {
+    content: ''; position: absolute; left: 8px; right: 8px; top: 50%;
+    height: 1.5px; background: #ff9d8a; transform: rotate(-32deg); border-radius: 2px;
+  }
+  .lb3-ico { position: relative; }
   .lb3-ico.cloud { width: auto; padding: 0 8px; gap: 4px; display: flex; }
   .lb3-ico.cloud span { font-size: 9px; font-weight: 800; }
   @media (max-width: 430px) {
@@ -5557,7 +5563,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v104</span>
+      <span class="splash-ver" id="splash-ver">v107</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -6032,8 +6038,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=104"></script>
-<script src="js/engine.js?v=104"></script>
+<script src="js/audio.js?v=107"></script>
+<script src="js/engine.js?v=107"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {

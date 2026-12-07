@@ -1615,6 +1615,8 @@
     var cEl = $('lb-clear'); if (cEl) cEl.textContent = Math.max(0, state.unlocked - 1);
     var mEl = $('lb-mastery'); if (mEl) mEl.textContent = pct + '%';
     var coin = $('lb-coin'); if (coin) coin.textContent = state.coins;
+    var mb = $('lb-music');
+    if (mb && S.isMusicOn) mb.classList.toggle('off', !S.isMusicOn());
   }
 
   function lb3PreloadTurns() {
@@ -1726,10 +1728,29 @@
       });
     }
 
+    /* 兜底：任何一次触摸若发现 BGM 还停着（被自动播放策略挂起），立刻恢复 */
+    document.addEventListener('pointerdown', function () {
+      try {
+        if (document.body.getAttribute('data-screen') !== 'screen-lobby') return;
+        var info = S.bgmInfo && S.bgmInfo();
+        if (info && info.paused && S.isMusicOn && S.isMusicOn() && S.playBgm) {
+          S.playBgm('lobby');
+        }
+      } catch (e) {}
+    }, { capture: true, passive: true });
+
     var full = $('lb-full');
     if (full) full.addEventListener('click', function () { var b = $('btn-full'); if (b) b.click(); });
     var mus = $('lb-music');
-    if (mus) mus.addEventListener('click', function () { var b = $('btn-music'); if (b) b.click(); });
+    if (mus) {
+      mus.addEventListener('click', function () {
+        S.toggleMusic();
+        var on = S.isMusicOn();
+        mus.classList.toggle('off', !on);
+        mus.setAttribute('aria-label', on ? '关闭音效' : '开启音效');
+        toast(on ? '音乐已开启' : '音乐已关闭');
+      });
+    }
   }
 
   function lb3Resize() {
@@ -8958,11 +8979,13 @@
       /* 开屏 BGM：一进页面就试着起。被自动播放策略拦下时，
          下载完成/页面可见/任何一次手势都会再试，直到真的出声为止。
          同一个轨名重复调用是幂等的，不会叠出第二条音轨。 */
+      var leavingSplash = false;
       function splashLive() {
         var el = $('screen-splash');
         return !!(el && el.classList.contains('active'));
       }
       function startSplashBgm() {
+        if (leavingSplash) return;          // 已经点了进入，别再往回切歌
         if (!splashLive()) return;
         if (S.playBgm) S.playBgm('splash');
       }
@@ -8979,6 +9002,7 @@
 
       var primed = false;
       function primeAudio() {
+        if (leavingSplash) return;
         if (primed) return;
         if (!splashLive()) { S.unlock(); primed = true; return; }
         primed = true;
@@ -9007,9 +9031,12 @@
       btn.addEventListener('click', function () {
         if (entering) return;
         entering = true;
+        leavingSplash = true;
 
-        // 微信必须在用户手势里解锁音频，这一次点击是唯一可靠的机会
+        // 微信/iOS 必须在用户手势里解锁并起播，这一次点击是唯一可靠的机会。
+        // 大厅曲已预载完毕，playBgm 会在手势内同步 play()，不能拖到 780ms 的动画回调里
         S.unlock();
+        if (S.playBgm) S.playBgm('lobby');
         S.sfx.bolt();
         setTimeout(function () { S.sfx.subDrop(); }, 85);
 
