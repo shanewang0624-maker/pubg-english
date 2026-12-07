@@ -21,6 +21,29 @@
   /* 任何作答/切页都先掐掉复读，防止切页后后台还在念 */
   function stopRepeat() { if (S && S.stopWordRepeat) S.stopWordRepeat(); }
 
+  /* ---------------------------------------------------------- 电台短句
+     key = 音频文件名（p_ 前缀），text 给 TTS 兜底用，绝不会把文件名念出来。 */
+  function speakPhrase(ph, mode) {
+    if (!ph) return false;
+    var key = typeof ph === 'string' ? ph : ph.id;
+    var text = typeof ph === 'string' ? '' : ph.en;
+    if (!key) return false;
+    if (S.speakPhrase) return S.speakPhrase(key, { mode: mode || 'normal', text: text });
+    if (S.speakWord) return S.speakWord(key, { mode: mode || 'normal' });
+    return false;
+  }
+
+  /* 电台播报时让小特工「倾听呼吸」重新起一口气（同一 animation 重触发） */
+  function agentListenPulse() {
+    if (!agentRefs()) return;
+    agentShow('listen');
+    if (agentImg) {
+      agentImg.style.animation = 'none';
+      void agentImg.offsetWidth;
+      agentImg.style.animation = '';
+    }
+  }
+
   /* ================================================================ 小特工立绘
    * 一个节点四态复用：listen 常驻、praise/retry 停留 1.6s 自动收起、victory 常驻。
    * webp 优先、png 兜底；再失败就只剩空白（不抛错、不挡任何操作）。 */
@@ -424,7 +447,8 @@
     goldBonus: 0,     // 本局升传世大金的奖励合计
     cleanRun: false,  // 本局零失误 -> 1.5 倍加成
     spellDone: false, // 撤离口令是否已过（每局重置）
-    daily: false      // 当前是否在「每日空投」里
+    daily: false,     // 当前是否在「每日空投」里
+    season: 's1'      // 大厅当前赛季分区：s1（1-6）/ s2（7-12）
   };
 
   function loadSave() {
@@ -433,10 +457,16 @@
       if (!raw) return;
       var d = JSON.parse(raw);
       state.coins = d.coins || 0;
-      state.unlocked = clamp(d.unlocked || 1, 1, LEVELS.length);
+      /* S1 时代上限是 6：老存档打到 6 就是「全通关」，
+         现在扩到 7，等于自动把 S2 第 7 关的钥匙交给他们，不必重打一遍第 6 关 */
+      var un = d.unlocked || 1;
+      if (un >= 6) un = Math.max(un, 7);
+      state.unlocked = clamp(un, 1, LEVELS.length);
       state.equip = d.equip || 1;
       state.weak = Array.isArray(d.weak) ? d.weak : [];
       state.trophies = (d.trophies && typeof d.trophies === 'object') ? d.trophies : {};
+      /* 赛季分区：老存档没有这个字段，默认落 S1，进度一点不动 */
+      state.season = d.season === 's2' ? 's2' : 's1';
     } catch (e) {}
 
     try {
@@ -451,7 +481,8 @@
         unlocked: state.unlocked,
         equip: state.equip,
         weak: state.weak,
-        trophies: state.trophies
+        trophies: state.trophies,
+        season: state.season || 's1'
       }));
     } catch (e) {}
 
@@ -918,6 +949,10 @@
   /* ================================================================ 资源 */
 
   var IMG = {};
+  /* 清单里的资源名（主角/道具/背景/24 词图）：不在清单里的一律不发请求，
+     S2 新词还没有贴图，靠这层挡住 404 */
+  var ASSET_SET = {};
+  (window.METRO_ASSET_LIST || []).forEach(function (n) { ASSET_SET[n] = 1; });
   var assetsReady = false;
   var ASSET_VER = '8';   // 素材版本号，改图后 +1 让微信不吃旧缓存
 
@@ -955,8 +990,11 @@
   /* 进关前确保本关背景 + 4 个单词图就位（防止孩子手快跳过暖场） */
   function ensureLevelAssets(lv) {
     if (!lv) return;
-    loadOne(lv.bg);
-    (lv.words || []).forEach(function (w) { loadOne('word_' + w.en); });
+    if (!lv.noBg && ASSET_SET[lv.bg]) loadOne(lv.bg);
+    (lv.words || []).forEach(function (w) {
+      var n = 'word_' + w.en;
+      if (ASSET_SET[n]) loadOne(n);   // 没贴图的词走 wordTile 现画，不刷 404
+    });
   }
 
   function loadAssets(done) {
@@ -1187,6 +1225,7 @@
   /* ================================================================ 战利品词库 UI */
 
   var vaultFilter = 'all';
+  var vaultSeason = 's1';   // 词库分区：S1（24 词）/ S2（第 7 关 4 词）
 
   function stars3(n) {
     var out = '';
@@ -1244,13 +1283,29 @@
     state.vaultNew = 0;
     updateVaultPill();
 
-    var t = trophyTotals();
-    $('vault-progress').textContent = t.got + ' / ' + t.total;
+    /* 进度按当前分区统计：S1 24 词、S2 4 词，别混成一个分母 */
+    var sTot = 0, sGot = 0;
+    LEVELS.forEach(function (lv) {
+      if ((lv.season || 's1') !== vaultSeason) return;
+      (lv.words || []).forEach(function (w) {
+        sTot++;
+        if (state.trophies[w.id] && state.trophies[w.id].got) sGot++;
+      });
+    });
+    $('vault-progress').textContent = sGot + ' / ' + sTot;
+
+    var vs = $('vault-season');
+    if (vs) {
+      [].slice.call(vs.querySelectorAll('.vf-chip')).forEach(function (b) {
+        b.classList.toggle('on', b.getAttribute('data-s') === vaultSeason);
+      });
+    }
 
     var list = $('vault-list');
     list.innerHTML = '';
 
     LEVELS.forEach(function (lv) {
+      if ((lv.season || 's1') !== vaultSeason) return;
       var gotN = 0;
       lv.words.forEach(function (w) {
         if (state.trophies[w.id] && state.trophies[w.id].got) gotN++;
@@ -1321,7 +1376,7 @@
 
     // 顶部进度后面带上当前筛选结果数，翻长列表时心里有数
     var shown = document.querySelectorAll('.trophy-card').length;
-    $('vault-progress').textContent = t.got + ' / ' + t.total +
+    $('vault-progress').textContent = sGot + ' / ' + sTot +
       (vaultFilter === 'all' ? '' : ' · 本类 ' + shown);
   }
 
@@ -1369,9 +1424,20 @@
     if (leEl) leEl.textContent = 'Lv.' + state.equip;
     updateVaultPill();
 
+    /* 赛季切换器状态：S1 = 1-6 关，S2 = 7-12 关（12 关里目前只有 7 可玩） */
+    var season = state.season === 's2' ? 's2' : 's1';
+    var seg = $('season-seg');
+    if (seg) {
+      seg.setAttribute('data-season', season);
+      [].slice.call(seg.querySelectorAll('.ss-btn')).forEach(function (b) {
+        b.classList.toggle('on', b.getAttribute('data-season') === season);
+      });
+    }
+
     var box = $('level-cards');
     box.innerHTML = '';
     LEVELS.forEach(function (lv, i) {
+      if ((lv.season || 's1') !== season) return;   // 赛季分区：另一季的关卡不进本列表
       var locked = lv.id > state.unlocked;
       var card = document.createElement('button');
       card.className = 'level-card' + (locked ? ' locked' : '');
@@ -1403,7 +1469,11 @@
         if (step === 3) { this.src = 'assets/' + lv.bg + '.png'; return; }
         if (this.parentNode) this.parentNode.removeChild(this);
       });
-      cardBg.src = 'assets/thumb_level' + lv.id + '.webp';   // 注意 lv.bg 已是 bg_levelN，别再拼一次
+      if (!lv.noBg) {
+        cardBg.src = 'assets/thumb_level' + lv.id + '.webp';   // 注意 lv.bg 已是 bg_levelN，别再拼一次
+      } else {
+        cardBg.parentNode.removeChild(cardBg);                 // S2 暂无实拍图：只留主题渐变，不发请求
+      }
 
       card.addEventListener('click', function () {
         if (locked) { S.sfx.error(); toast('先通关第 ' + (lv.id - 1) + ' 关才能解锁'); return; }
@@ -1414,6 +1484,27 @@
       });
       box.appendChild(card);
     });
+
+    /* S2 未开放关卡：纯占位卡，点了只提示，不参与解锁与资源预载 */
+    if (season === 's2') {
+      (window.METRO_SOON || []).forEach(function (sIv) {
+        var sc = document.createElement('button');
+        sc.className = 'level-card soon';
+        var sn = ('0' + sIv.id).slice(-2);
+        sc.innerHTML =
+          '<div class="lc-body">' +
+            '<div class="lc-top">' +
+              '<span class="lc-num">' + sn + '</span>' +
+              '<span class="lc-map-tag">SOON</span>' +
+            '</div>' +
+            '<div class="lc-name">第 ' + sIv.id + ' 关 · 敬请期待</div>' +
+            '<div class="lc-tag">S2 正在开发</div>' +
+            '<div class="lc-go">待解锁</div>' +
+          '</div>';
+        sc.addEventListener('click', function () { S.sfx.click(); toast('第 ' + sIv.id + ' 关还在开发，先把第 7 关打穿'); });
+        box.appendChild(sc);
+      });
+    }
 
     if (!state.pick) state.pick = state.unlocked;
     renderPick();
@@ -1496,8 +1587,30 @@
     agentShow('listen');              // 倾听态常驻：不挡卡片，贴左下安全角
 
     var read = {};
+    var readPh = {};                   // S2 电台短句：点过就算预习
     var grid = $('loadout-cards');
     grid.innerHTML = '';
+
+    /* 出发条件：4 张词卡听完；S2 还要两句电台口令都点过（点即算，不等音频结束，避免卡死） */
+    function updGo() {
+      var go = $('btn-loadout-go');
+      if (!go) return;
+      var wDone = Object.keys(read).length, wNeed = lv.words.length;
+      var phs = lv.phrases || [];
+      var pDone = Object.keys(readPh).length, pNeed = phs.length;
+      if (wDone >= wNeed && pDone >= pNeed) {
+        if (go.disabled) S.sfx.gold();
+        go.disabled = false;
+        go.textContent = '⚡ 装弹完毕 · 出发突围';
+        go.classList.add('ready');
+      } else {
+        go.disabled = true;
+        go.classList.remove('ready');
+        go.textContent = pNeed
+          ? '单词 ' + wDone + '/' + wNeed + ' · 电台口令 ' + pDone + '/' + pNeed
+          : '请先听完单词 (' + wDone + '/' + wNeed + ')';
+      }
+    }
 
     lv.words.forEach(function (w) {
       var card = document.createElement('button');
@@ -1526,23 +1639,47 @@
         void card.offsetWidth;
         card.classList.add('read', 'pulse');
 
-        var done = Object.keys(read).length;
-        var total = lv.words.length;
         card.querySelector('.load-hint').textContent = '';
-
-        var go = $('btn-loadout-go');
-        if (done >= total) {
-          go.disabled = false;
-          go.textContent = '⚡ 装弹完毕 · 出发突围';
-          go.classList.add('ready');
-          S.sfx.gold();
-        } else {
-          go.textContent = '请先听完单词 (' + done + '/' + total + ')';
-        }
+        updGo();
         if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
       });
       grid.appendChild(card);
     });
+
+    /* ---- S2：本局电台口令条（整句英式发音 + 小特工倾听呼吸） ---- */
+    var rbar = $('radio-bar');
+    if (rbar) {
+      rbar.innerHTML = '';
+      var phs2 = lv.phrases || [];
+      if (phs2.length) {
+        var head = document.createElement('div');
+        head.className = 'rb-head';
+        head.innerHTML = '📻 本局电台口令<b>' + phs2.length + ' 句 · 点开听整句</b>';
+        rbar.appendChild(head);
+        phs2.forEach(function (ph) {
+          var it = document.createElement('button');
+          it.className = 'rb-item';
+          it.innerHTML = '<span class="rb-play">▶</span>' +
+            '<span class="rb-text"><span class="rb-en">' + ph.en + '</span>' +
+            '<span class="rb-zh">' + ph.zh + '</span></span>' +
+            '<span class="rb-tick">✓</span>';
+          it.addEventListener('click', function () {
+            S.unlock();
+            S.sfx.click();
+            speakPhrase(ph, 'normal');
+            it.classList.add('read', 'on');
+            setTimeout(function () { if (it) it.classList.remove('on'); }, 900);
+            readPh[ph.id] = true;
+            updGo();
+          });
+          rbar.appendChild(it);
+        });
+        rbar.classList.add('show');
+      } else {
+        rbar.classList.remove('show');
+      }
+    }
+    updGo();
 
     $('btn-loadout-go').onclick = function () {
       S.sfx.bolt();
@@ -5945,6 +6082,20 @@
     this.roundWords = [];
     for (var i = 0; i < this.cfg.rounds; i++) this.roundWords.push(order[i % order.length]);
 
+    /* 回合计划：默认每波一个单词；cfg.mix 里标了 cloze 的波次改成「电台完形」。
+       S2 第 7 关 = 2 波单词 + 2 波完形。 */
+    var mix = this.cfg.mix || [];
+    var phrases = level.phrases || [];
+    var clozeN = 0;
+    this.plan = [];
+    for (var ri = 0; ri < this.cfg.rounds; ri++) {
+      if (mix[ri] === 'cloze' && phrases.length) {
+        this.plan.push({ type: 'cloze', phrase: phrases[clozeN++ % phrases.length] });
+      } else {
+        this.plan.push({ type: 'word', word: this.roundWords[ri] });
+      }
+    }
+
     this.resize();
     var self = this;
     window.addEventListener('resize', function () { if (!self.dead) self.resize(); });
@@ -6019,7 +6170,13 @@
 
   ScopeStage.prototype.setupRound = function () {
     stopRepeat();
-    var ask = this.roundWords[this.idx];
+    var plan = (this.plan && this.plan[this.idx]) || { type: 'word', word: this.roundWords[this.idx] };
+    var isCloze = plan.type === 'cloze';
+    var realWord = isCloze
+      ? (this.level.words.filter(function (w) { return w.id === plan.phrase.verb; })[0] || null)
+      : plan.word;
+    /* 完形波的靶标是「动词块」：用真的动词词条，缺就现造一个，保证贴图/发音/label 都有 */
+    var ask = realWord || { id: plan.word ? plan.word.id : 'word', en: '', zh: '', emoji: '🔤' };
     var isGold = this.cfg.goldRound && this.idx === this.cfg.goldRound;
     var nOpt = Math.max(2, this.cfg.options);
     var others = shuffle(this.level.words.filter(function (w) { return w.id !== ask.id; })).slice(0, nOpt - 1);
@@ -6030,6 +6187,14 @@
     this.tracer = null;
     this.parts = [];
     this.currentAsk = ask;
+    this.askWord = ask;
+    this.roundType = isCloze ? 'cloze' : 'word';
+    this.roundPhrase = isCloze ? plan.phrase : null;
+
+    /* 上一波命中的词气泡会残留 1.5 秒，正好压住新一波的挖空提示 —— 换波先收掉 */
+    clearTimeout(this._bt);
+    var wb = $('word-bubble');
+    if (wb) wb.classList.remove('show');
 
     $('scope-progress').textContent = (this.idx + 1) + '/' + this.cfg.rounds;
 
@@ -6051,12 +6216,19 @@
     if (rp) rp.classList.add('show');
     $('scope-title').textContent = this.cfg.boss
       ? '重装守卫机甲'
-      : (this.cfg.night ? '热成像索敌' : (isGold ? '大金机器人' : '巡逻机器人'));
-    $('scope-tip').textContent = this.cfg.boss
-      ? '听发音，点击对应弱点护盾开火 · 剩余 ' + (this.cfg.rounds - this.idx) + ' 处'
-      : (this.cfg.night
-        ? '夜视已开启 · 热源发亮的就是目标'
-        : '拖动准星瞄准，点一下开火');
+      : (isCloze ? '📻 电台完形'
+        : (this.cfg.night ? '热成像索敌' : (isGold ? '大金机器人' : '巡逻机器人')));
+    if (isCloze) {
+      var ph = plan.phrase;
+      var blank = '____ ' + ph.words.slice(1).join(' ');
+      $('scope-tip').innerHTML = '<b>' + blank + '</b> · 听整句，击中正确动词补全';
+    } else {
+      $('scope-tip').textContent = this.cfg.boss
+        ? '听发音，点击对应弱点护盾开火 · 剩余 ' + (this.cfg.rounds - this.idx) + ' 处'
+        : (this.cfg.night
+          ? '夜视已开启 · 热源发亮的就是目标'
+          : '拖动准星瞄准，点一下开火');
+    }
 
     // 机器人只占镜片中间一段，别贴到圆边上被镜筒裁掉
     var W = this.W;
@@ -6073,7 +6245,7 @@
         y: this.cy + this.H * (this.landscape ? 0.03 : 0.055) + (Math.random() - 0.5) * this.H * 0.04,
         r: Math.min(this.W, this.H) * (this.landscape ? 0.072 : 0.098),
         alive: true,
-        gold: isGold && w.id === this.roundWords[this.idx].id,
+        gold: isGold && w.id === this.askWord.id,
         hit: 0, miss: 0, born: 0
       };
     }, this);
@@ -6094,6 +6266,14 @@
     }
 
     var self = this;
+    if (isCloze) {
+      setTimeout(function () {
+        if (self.dead || self.currentAsk !== ask) return;
+        speakPhrase(plan.phrase, 'normal');
+        agentListenPulse();
+      }, 240);
+      return;
+    }
     setTimeout(function () {
       if (self.dead || self.currentAsk !== ask) return;
       if (!S.startWordRepeat) { S.speak(ask.en, 0.96); return; }
@@ -6222,7 +6402,7 @@
     var bot = this.bots[best];
     this.tracer = { x2: bot.x, y2: bot.y, t: 0, hit: true };
 
-    var ask = this.roundWords[this.idx];
+    var ask = this.askWord || this.roundWords[this.idx];
     if (bot.word.id === ask.id) {
       stopRepeat();
       this.locked = true;
@@ -6230,14 +6410,21 @@
       bot.alive = false;
       markWord(ask, true);
       S.sfx.gold();
-      S.speak(ask.en, 1.0);
+      if (this.roundType === 'cloze' && this.roundPhrase) {
+        speakPhrase(this.roundPhrase, 'normal');   // 补全后整句再念一遍，句子才算真的进耳朵
+        agentShow('praise', 1400);
+      } else {
+        S.speak(ask.en, 1.0);
+      }
       this.bubbleHint(ask);
 
       var gain = bot.gold ? this.level.reward.goldHit : this.level.reward.hit;
       if (this.cfg.boss) gain *= 2;   // 终局 BOSS：双倍大金
       state.runCoins += gain;
       setHud('开镜');
-      $('scope-tip').textContent = '命中！+' + gain;
+      $('scope-tip').textContent = (this.roundType === 'cloze' && this.roundPhrase)
+        ? this.roundPhrase.en + ' ✓ 句子补全 +' + gain
+        : '命中！+' + gain;
 
       // 金色补给盒爆开 + 金币飞散
       for (var k = 0; k < 14; k++) {
@@ -6292,8 +6479,14 @@
   ScopeStage.prototype.bubbleHint = function (ask) {
     var b = $('word-bubble');
     if (!b) return;
-    b.querySelector('.wb-en').innerHTML = phonics(ask.en);
-    b.querySelector('.wb-zh').textContent = ask.zh;
+    var ph = this.roundPhrase;
+    if (ph) {
+      b.querySelector('.wb-en').textContent = ph.en;
+      b.querySelector('.wb-zh').textContent = ph.zh;
+    } else {
+      b.querySelector('.wb-en').innerHTML = phonics(ask.en);
+      b.querySelector('.wb-zh').textContent = ask.zh;
+    }
     b.classList.add('show');
     clearTimeout(this._bt);
     this._bt = setTimeout(function () { b.classList.remove('show'); }, 1500);
@@ -7141,6 +7334,153 @@
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
+  /* ================================================================ 电台组句（S2 撤离）
+   * 把打乱的词块按顺序点成整句才放行。点错只抖一下 + 慢速重念整句，
+   * 三次之后自动带过 —— 撤离口绝不卡死孩子。 */
+  var phraseGate = null;
+
+  function openPhraseGate(phrase, onDone) {
+    if (!phrase) { onDone(); return; }
+    var words = (phrase.words || []).slice();
+    var chips = shuffle(words.map(function (w, i) { return { w: w, k: i, used: false }; }));
+
+    phraseGate = {
+      phrase: phrase, words: words, chips: chips, filled: [],
+      fails: 0, locked: false, onDone: onDone
+    };
+
+    $('pw-zh').textContent = phrase.zh;
+    $('pw-hint').textContent = '听整句，按顺序点词块，把口令拼完整';
+
+    var slotBox = $('pw-slots');
+    slotBox.innerHTML = '';
+    words.forEach(function (w, i) {
+      var sl = document.createElement('button');
+      sl.className = 'pw-slot';
+      sl.setAttribute('data-i', i);
+      sl.addEventListener('click', function () { phraseRemoveAt(i); });
+      slotBox.appendChild(sl);
+    });
+
+    var chipBox = $('pw-chips');
+    chipBox.innerHTML = '';
+    chips.forEach(function (c) {
+      var b = document.createElement('button');
+      b.className = 'pw-chip';
+      b.textContent = c.w;
+      b.setAttribute('data-k', c.k);
+      b.addEventListener('click', function () { phraseTap(c.k); });
+      c.el = b;
+      chipBox.appendChild(b);
+    });
+
+    $('phrase-modal').setAttribute('data-phrase', phrase.en);
+    $('phrase-modal').classList.add('show');
+    S.enterLearn();
+    stopRepeat();
+    speakPhrase(phrase, 'normal');
+    agentListenPulse();
+  }
+
+  function phraseSlots() { return [].slice.call($('pw-slots').children); }
+
+  function phraseTap(k) {
+    var g = phraseGate;
+    if (!g || g.locked) return;
+    var c = g.chips.filter(function (x) { return x.k === k; })[0];
+    if (!c || c.used) return;
+    if (g.filled.length >= g.words.length) return;
+
+    c.used = true;
+    c.el.classList.add('used');
+    g.filled.push(c);
+    var slots = phraseSlots();
+    var pos = g.filled.length - 1;
+    slots[pos].textContent = c.w;
+    slots[pos].classList.add('fill');
+    S.sfx.tick();
+    phraseCheck();
+  }
+
+  function phraseRemoveAt(i) {
+    var g = phraseGate;
+    if (!g || g.locked) return;
+    if (i >= g.filled.length) return;
+    var c = g.filled[i];
+    c.used = false;
+    c.el.classList.remove('used');
+    g.filled.splice(i, 1);
+    var slots = phraseSlots();
+    for (var j = 0; j < slots.length; j++) {
+      var f = g.filled[j];
+      slots[j].textContent = f ? f.w : '';
+      slots[j].classList.toggle('fill', !!f);
+    }
+    S.sfx.click();
+  }
+
+  function phraseCheck() {
+    var g = phraseGate;
+    if (!g) return;
+    if (g.filled.length < g.words.length) return;
+
+    var got = g.filled.map(function (c) { return c.w; }).join(' ');
+    if (got === g.phrase.en) {
+      g.locked = true;
+      S.sfx.gold();
+      if (S.sfx.cheer) S.sfx.cheer();
+      buzz([15, 40, 15]);
+      var vw = null;
+      (state.level.words || []).forEach(function (w) { if (w.id === g.phrase.verb) vw = w; });
+      if (vw) recordSpell(vw);
+      agentShow('praise', 1600);
+      toast('口令正确！' + g.phrase.en + ' · 直升机已呼叫');
+      setTimeout(closePhraseGate, 760);
+      return;
+    }
+
+    /* 拼错：抖、慢速重念整句、清空重来；三次自动放行 */
+    g.locked = true;
+    g.fails++;
+    S.sfx.error();
+    agentShow('retry', 1600);
+    var card = document.querySelector('#phrase-modal .pw-card');
+    if (card) {
+      card.classList.remove('shake');
+      void card.offsetWidth;
+      card.classList.add('shake');
+    }
+    speakPhrase(g.phrase, 'slow');
+    var self = g;
+    setTimeout(function () {
+      if (phraseGate !== self) return;
+      for (var i = 0; i < self.filled.length; i++) {
+        self.filled[i].used = false;
+        self.filled[i].el.classList.remove('used');
+      }
+      self.filled = [];
+      var slots = phraseSlots();
+      for (var j = 0; j < slots.length; j++) {
+        slots[j].textContent = '';
+        slots[j].classList.remove('fill');
+      }
+      self.locked = false;
+      if (self.fails >= 3) {
+        toast('口令已带过：' + self.phrase.en);
+        setTimeout(closePhraseGate, 700);
+      }
+    }, 1100);
+  }
+
+  function closePhraseGate() {
+    var g = phraseGate;
+    phraseGate = null;
+    stopRepeat();
+    $('phrase-modal').classList.remove('show');
+    S.exitLearn();
+    if (g && g.onDone) g.onDone();
+  }
+
   function openSpellGate(word, onDone) {
     if (!word) { onDone(); return; }
     var lv = state.level;
@@ -7644,6 +7984,12 @@
     /* 撤离前的拼读口令：只拦一次，拼完直接进结算（不再 ++stage） */
     if (nx === 'evac' && !state.spellDone) {
       state.spellDone = true;
+      /* S2：电台组句（整句拼装）；S1：单词拼读口令，老逻辑一字不动 */
+      var phs = state.level.phrases || [];
+      if (phs.length) {
+        openPhraseGate(pick(phs), function () { runStage('evac'); });
+        return;
+      }
       var word = pickSpellWord();
       if (word) {
         openSpellGate(word, function () { runStage('evac'); });
@@ -7718,6 +8064,27 @@
         renderModeSeg();
         renderPick();
         toast(m === 'gun' ? '枪战模式：8 波掩体点射' : '跑酷突围：听音切道');
+      });
+    }
+
+    /* ---- 赛季切换：S1 基础战区 / S2 进阶战区 ---- */
+    var sseg = $('season-seg');
+    if (sseg) {
+      sseg.addEventListener('click', function (e) {
+        var b = e.target;
+        while (b && b !== sseg && !(b.className && String(b.className).indexOf('ss-btn') >= 0)) b = b.parentNode;
+        if (!b || b === sseg) return;
+        var sn = b.getAttribute('data-season');
+        if (!sn || sn === state.season) return;
+        state.season = sn === 's2' ? 's2' : 's1';
+        /* 横屏左栏跟着切到本季第一个战区，别让选关台还挂着上一季的详情 */
+        var first = null;
+        LEVELS.forEach(function (lv) { if (!first && (lv.season || 's1') === state.season) first = lv; });
+        if (first) state.pick = first.id;
+        persist();
+        S.sfx.tick();
+        renderLobby();
+        toast(state.season === 's2' ? 'S2 进阶战区：电台短句 · 第 7 关开放' : 'S1 基础战区：六个战区');
       });
     }
 
@@ -7863,7 +8230,7 @@
       renderLobby();
     });
 
-    var chips = document.querySelectorAll('.vf-chip');
+    var chips = document.querySelectorAll('.vault-filters:not(.vault-season) .vf-chip');
     for (var ci = 0; ci < chips.length; ci++) {
       chips[ci].addEventListener('click', function () {
         S.sfx.click();
@@ -7872,6 +8239,33 @@
         renderVault();
       });
     }
+
+    var vsBox = $('vault-season');
+    if (vsBox) {
+      var vsChips = vsBox.querySelectorAll('.vf-chip');
+      for (var vi = 0; vi < vsChips.length; vi++) {
+        vsChips[vi].addEventListener('click', function () {
+          S.sfx.click();
+          vaultSeason = this.getAttribute('data-s') === 's2' ? 's2' : 's1';
+          renderVault();
+        });
+      }
+    }
+
+    var pwSay = $('pw-say');
+    if (pwSay) pwSay.addEventListener('click', function () {
+      if (!phraseGate) return;
+      S.sfx.click();
+      speakPhrase(phraseGate.phrase, 'normal');
+      agentListenPulse();
+    });
+    var pwSlow = $('pw-slow');
+    if (pwSlow) pwSlow.addEventListener('click', function () {
+      if (!phraseGate) return;
+      S.sfx.click();
+      speakPhrase(phraseGate.phrase, 'slow');
+      agentListenPulse();
+    });
 
     $('tm-say').addEventListener('click', function () {
       if (!curTrophy) return;

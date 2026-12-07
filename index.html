@@ -3113,6 +3113,20 @@
   body.is-landscape .sec-sub { font-size: 11px; margin: 2px 0 6px; }
   body.is-landscape #btn-loadout-go { max-width: 340px; width: 100%; margin: 6px auto 0; padding: 10px 16px; font-size: 14px; }
 
+  /* 短横屏（844×330 这类）：把单词卡与口令条再压一档，别让卡被容器裁掉 */
+  @media (max-height: 380px) {
+    body.is-landscape #loadout-cards { gap: 7px; padding-bottom: 2px; }
+    body.is-landscape .load-card { padding: 6px 5px 5px; gap: 2px; }
+    body.is-landscape .load-img-wrap { width: 44px; height: 44px; }
+    body.is-landscape .load-en { font-size: 15px; padding: 2px 5px; }
+    body.is-landscape .load-hint { display: none; }
+    body.is-landscape .sec-title { font-size: 14px; }
+    body.is-landscape .sec-sub { margin: 0 0 4px; }
+    body.is-landscape .radio-bar { padding: 6px 9px 7px; }
+    body.is-landscape .rb-en { font-size: 12px; }
+    body.is-landscape #btn-loadout-go { padding: 8px 14px; font-size: 13px; margin-top: 4px; }
+  }
+
   /* ---------------------------------------------------------- 跑酷：拇指区 */
   body.is-landscape #screen-parkour .thumb-pad {
     display: flex;
@@ -3829,6 +3843,207 @@
   body.is-landscape .gc-body { display: flex; flex-direction: column; justify-content: center; text-align: left; }
   body.is-landscape .vg-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 
+  /* ================================================================ S2 赛季
+   * 1) 大厅 S1/S2 胶囊切换器  2) 装弹页电台口令条
+   * 3) 撤离「电台组句」弹窗    4) 敬请期待占位卡 */
+
+  .season-seg {
+    position: relative;
+    display: flex;
+    width: min(330px, 92%);
+    padding: 3px;
+    margin: 8px auto 0;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(9,17,24,0.55);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    z-index: 2;
+    flex: 0 0 auto;
+  }
+  .ss-thumb {
+    position: absolute;
+    top: 3px; left: 3px;
+    width: calc(50% - 3px);
+    height: calc(100% - 6px);
+    border-radius: 999px;
+    background: linear-gradient(180deg, #ffeab0, #e6a52a 58%, #c98a1e);
+    box-shadow: 0 4px 14px rgba(245,185,66,0.32);
+    transition: transform .22s cubic-bezier(.3,1.3,.5,1), background .22s;
+  }
+  .season-seg[data-season="s2"] .ss-thumb {
+    transform: translateX(100%);
+    background: linear-gradient(180deg, #d6f3c2, #5aa86e 58%, #3d7d52);
+    box-shadow: 0 4px 14px rgba(90,168,110,0.34);
+  }
+  .ss-btn {
+    position: relative;
+    z-index: 2;
+    flex: 1 1 0;
+    border: none;
+    background: none;
+    padding: 6px 4px;
+    border-radius: 999px;
+    color: rgba(226,240,248,0.72);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: .2px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    line-height: 1.15;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .ss-btn i { font-style: normal; font-size: 9px; font-weight: 600; opacity: .75; }
+  .ss-btn.on { color: #1a1206; }
+  .season-seg[data-season="s2"] .ss-btn.on { color: #0d1a12; }
+
+  /* 敬请期待占位卡：不进 LEVELS，纯展示 */
+  .level-card.soon {
+    cursor: default;
+    border-style: dashed;
+    border-color: rgba(255,255,255,0.14);
+    background: linear-gradient(140deg, #101a15 0%, #0a1210 100%) !important;
+    opacity: .78;
+  }
+  .level-card.soon .lc-bg { display: none; }
+  .level-card.soon .lc-name { color: rgba(226,240,248,0.72); }
+  .level-card.soon .lc-go { font-size: 10px; color: rgba(255,207,107,0.75); }
+
+  /* ---------------- 装弹页电台口令条 ---------------- */
+  .radio-bar {
+    display: none;
+    /* 竖屏：左边 74px 留给小特工，口令条整体右移，避免立绘压住播报按钮 */
+    width: min(560px, calc(100% - 74px));
+    margin: 14px 0 8px 74px;
+    padding: 10px 12px 11px;
+    border-radius: 16px;
+    border: 1px solid rgba(245,185,66,0.28);
+    background: linear-gradient(180deg, rgba(17,29,23,0.94), rgba(7,13,10,0.96));
+    box-shadow: 0 8px 24px rgba(0,0,0,0.32);
+  }
+  .radio-bar.show { display: block; }
+  .rb-head {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 800; letter-spacing: .6px;
+    color: #ffcf6b; margin-bottom: 8px;
+  }
+  .rb-head b { margin-left: auto; font-size: 10px; font-weight: 700; color: #9fb6a6; }
+  .rb-item {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 9px 10px; border-radius: 12px; text-align: left;
+    border: 1px solid rgba(255,255,255,0.10);
+    background: rgba(255,255,255,0.04);
+    color: #e8f4ea; font: inherit; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: border-color .18s, box-shadow .18s, transform .12s;
+  }
+  .rb-item + .rb-item { margin-top: 8px; }
+  .rb-item:active { transform: scale(.985); }
+  .rb-item.on {
+    border-color: rgba(245,185,66,0.62);
+    box-shadow: 0 0 0 1px rgba(245,185,66,0.28), 0 6px 18px rgba(0,0,0,0.34);
+  }
+  .rb-play {
+    flex: 0 0 30px; width: 30px; height: 30px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: linear-gradient(180deg, #ffeab0, #e6a52a 60%, #c98a1e);
+    color: #241503; font-size: 13px; line-height: 1;
+  }
+  .rb-text { min-width: 0; flex: 1 1 auto; }
+  .rb-en { font-size: 15px; font-weight: 800; letter-spacing: .2px; }
+  .rb-zh { font-size: 11px; color: #a8c0b0; margin-top: 2px; }
+  .rb-tick { flex: 0 0 auto; font-size: 11px; color: #ffcf6b; opacity: 0; }
+  .rb-item.read .rb-tick { opacity: 1; }
+
+  /* ---------------- 撤离：电台组句弹窗 ---------------- */
+  #phrase-modal {
+    position: fixed; inset: 0; z-index: 132;
+    display: none; place-items: center;
+    padding: 16px;
+    background: rgba(4,8,10,0.74);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  #phrase-modal.show { display: grid; }
+  .pw-card {
+    width: min(460px, 94vw);
+    border-radius: 20px;
+    border: 1px solid rgba(245,185,66,0.34);
+    background: linear-gradient(180deg, #111c16, #070d0a);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+    padding: 16px;
+    color: #e9f2ea;
+  }
+  .pw-card.shake { animation: pwShake .38s; }
+  @keyframes pwShake {
+    0%,100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    50% { transform: translateX(5px); }
+    75% { transform: translateX(-3px); }
+  }
+  .pw-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: 1.1px; color: #ffcf6b; }
+  .pw-zh { font-size: 14.5px; font-weight: 800; margin: 8px 0 2px; }
+  .pw-hint { font-size: 11.5px; color: #9fb6a6; margin-bottom: 12px; line-height: 1.45; }
+  .pw-slots { display: flex; gap: 7px; flex-wrap: wrap; }
+  .pw-slot {
+    flex: 1 1 0; min-width: 62px; min-height: 46px;
+    border-radius: 12px; border: 1.5px dashed rgba(255,255,255,0.22);
+    background: rgba(255,255,255,0.03);
+    display: grid; place-items: center;
+    font-size: 15px; font-weight: 800; color: #fff; padding: 0 6px;
+  }
+  .pw-slot.fill {
+    border-style: solid; border-color: rgba(245,185,66,0.72);
+    background: rgba(245,185,66,0.14);
+  }
+  .pw-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .pw-chip {
+    flex: 1 1 28%; min-width: 84px;
+    padding: 11px 6px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.06);
+    color: #eaf3ec; font: inherit; font-weight: 800; font-size: 14px;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .pw-chip:active { transform: scale(.97); }
+  .pw-chip.used { opacity: .3; }
+  .pw-tools { display: flex; gap: 8px; margin-top: 12px; }
+  .pw-tool {
+    flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 9px 8px; border-radius: 11px;
+    border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(255,255,255,0.05);
+    color: #dcebe0; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .pw-tool svg { width: 15px; height: 15px; }
+
+  body.is-landscape .season-seg { width: 300px; margin-top: 6px; }
+  body.is-landscape .ss-btn { font-size: 10.5px; padding: 5px 4px; }
+  /* 横屏：立绘在左下、口令条居中，两句话并排一行，把高度还给词卡 */
+  body.is-landscape .radio-bar {
+    width: min(560px, 100%);
+    margin: 8px auto 0;
+    padding: 7px 10px 8px;
+    display: none;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+  body.is-landscape .radio-bar.show { display: grid; }
+  body.is-landscape .rb-head { grid-column: 1 / -1; margin-bottom: 2px; }
+  body.is-landscape .rb-item { padding: 6px 9px; }
+  body.is-landscape .rb-item + .rb-item { margin-top: 0; }
+  body.is-landscape .rb-en { font-size: 13px; }
+  body.is-landscape .rb-zh { font-size: 9.5px; }
+  body.is-landscape .rb-play { flex: 0 0 26px; width: 26px; height: 26px; font-size: 11px; }
+  body.is-landscape .rb-tick { display: none; }
+  body.is-landscape .pw-card { width: min(430px, 62vw); padding: 13px 15px 12px; }
+  body.is-landscape .pw-slot { min-height: 40px; font-size: 14px; }
+  body.is-landscape .pw-chip { padding: 9px 6px; font-size: 13px; }
+
 </style>
 </head>
 <body>
@@ -3882,7 +4097,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v86</span>
+      <span class="splash-ver" id="splash-ver">v87</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -3943,6 +4158,13 @@
           <button class="ms-btn on" data-mode="parkour" role="tab">🎽 跑酷突围</button>
           <button class="ms-btn" data-mode="gun" role="tab">🔫 枪战模式</button>
         </div>
+
+        <!-- 赛季切换：S1 基础战区（1-6） / S2 进阶战区（7-12） -->
+        <div class="season-seg" id="season-seg" data-season="s1" role="tablist" aria-label="赛季切换">
+          <span class="ss-thumb" aria-hidden="true"></span>
+          <button class="ss-btn on" data-season="s1" role="tab">S1 基础战区<i>1-6 关</i></button>
+          <button class="ss-btn" data-season="s2" role="tab">S2 进阶战区<i>7-12 关</i></button>
+        </div>
       </div>
 
       <!-- 横屏左栏：当前战区详情 + 主按钮（竖屏隐藏） -->
@@ -3970,6 +4192,10 @@
         <button class="vf-chip" data-f="got">已缴获</button>
         <button class="vf-chip" data-f="weak">需巩固</button>
         <button class="vf-chip bounty-chip" data-f="bounty"><i aria-hidden="true"></i>悬赏中</button>
+      </div>
+      <div class="vault-filters vault-season" id="vault-season">
+        <button class="vf-chip on" data-s="s1">S1 基础 · 24 词</button>
+        <button class="vf-chip" data-s="s2">S2 进阶 · 4 词</button>
       </div>
       <div id="vault-list"></div>
     </section>
@@ -4036,6 +4262,8 @@
       <div class="sec-title" id="loadout-title">战前装弹</div>
       <div class="sec-sub" id="loadout-sub">点开每张卡听真人发音</div>
       <div id="loadout-cards"></div>
+      <!-- S2：本局电台口令（听整句，联动小特工倾听态） -->
+      <div id="radio-bar" class="radio-bar"></div>
       <button id="flare-chip" class="flare-chip">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -4240,6 +4468,29 @@
       </div>
     </div>
 
+    <!-- S2 撤离：电台组句（按顺序点词块，拼出整句呼叫直升机） -->
+    <div id="phrase-modal" class="spell-modal" role="dialog" aria-label="电台组句核验">
+      <div class="pw-card">
+        <div class="pw-kicker">📻 撤离电台 · 组句呼叫直升机</div>
+        <div class="pw-zh" id="pw-zh">—</div>
+        <div class="pw-hint" id="pw-hint">听整句，按顺序点词块，把口令拼完整</div>
+        <div class="pw-slots" id="pw-slots"></div>
+        <div class="pw-chips" id="pw-chips"></div>
+        <div class="pw-tools">
+          <button id="pw-say" class="pw-tool">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+            再听整句
+          </button>
+          <button id="pw-slow" class="pw-tool">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M12 8v4.4l2.8 1.8"/></svg>
+            慢速
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- 启动遮罩 -->
     <div id="boot">
       <div class="boot-logo">🚇</div>
@@ -4264,8 +4515,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=75"></script>
-<script src="js/audio.js?v=82"></script>
-<script src="js/engine.js?v=86"></script>
+<script src="js/audio.js?v=87"></script>
+<script src="js/engine.js?v=87"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {

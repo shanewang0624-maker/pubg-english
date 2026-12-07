@@ -22,8 +22,11 @@ window.Sound = (function () {
   })();
   /* 单词发音包单独一套版本号：换了英式录音就升这个，不必动整页指纹 */
   var WORD_VER = 'uk2';
+  /* 电台短句（S2）：文件名统一 p_ 前缀，走自己的版本号 */
+  var PHRASE_VER = 's2_1';
   function wordUrl(name, ext) {
-    return 'assets/audio/' + name + '.' + ext + '?v=' + WORD_VER;
+    var v = /^p_/.test(name) ? PHRASE_VER : WORD_VER;
+    return 'assets/audio/' + name + '.' + ext + '?v=' + v;
   }
 
   function av(url) {
@@ -876,6 +879,12 @@ window.Sound = (function () {
     }
 
     var onlineFallback = function (rate) {
+      /* 电台短句没有「在线单词包」这一层，直接朗读整句文本 */
+      if (opts.ttsText) {
+        speakTTS(opts.ttsText, 'en-GB', mode === 'slow' ? 0.62 : 0.86, 1.12,
+                 { priority: pri, onEnded: finish });
+        return;
+      }
       var a = pool[key];
       if (!a) {
         a = new Audio();
@@ -898,7 +907,8 @@ window.Sound = (function () {
     if (wordBad[k]) {
       if (mode === 'slow' && !wordBad[key]) {
         return speakWord(key, {
-          mode: 'normal', rate: 0.72, priority: pri, onEnded: opts.onEnded
+          mode: 'normal', rate: 0.72, priority: pri, onEnded: opts.onEnded,
+          ttsText: opts.ttsText
         });
       }
       onlineFallback(mode === 'slow' ? 0.72 : 1);
@@ -914,7 +924,8 @@ window.Sound = (function () {
         wordBad[k] = true;
         if (mode === 'slow' && !wordBad[key]) {
           speakWord(key, {
-            mode: 'normal', rate: 0.72, priority: pri, onEnded: opts.onEnded
+            mode: 'normal', rate: 0.72, priority: pri, onEnded: opts.onEnded,
+            ttsText: opts.ttsText
           });
           return;
         }
@@ -922,6 +933,20 @@ window.Sound = (function () {
       }
     });
     return true;
+  }
+
+  /* 电台短句：key 为音频文件名（p_ 前缀），其余链路与单词一致；
+     文件缺失时用 ttsText 朗读整句，绝不会把文件名念出来。 */
+  function speakPhrase(key, opts) {
+    opts = opts || {};
+    if (!key) return false;
+    var o = {
+      mode: opts.mode === 'slow' ? 'slow' : 'normal',
+      priority: opts.priority == null ? PRI_WORD : opts.priority,
+      onEnded: opts.onEnded
+    };
+    if (opts.text) o.ttsText = opts.text;
+    return speakWord(String(key), o);
   }
 
   /* ---------------------------------------------------------- 未作答自动复读
@@ -1105,6 +1130,7 @@ window.Sound = (function () {
     preload: preload,
     speak: speak,
     speakWord: speakWord,
+    speakPhrase: speakPhrase,
     replayLast: replayLast,
     stopVoices: stopVoices,
     letter: letter,

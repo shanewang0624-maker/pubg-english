@@ -110,6 +110,18 @@
       sleeper: 'rgba(240, 150, 130, 0.15)',
       pillar: '#180a0b',
       rim: 'rgba(255,106,90,0.34)'     // 机甲警报红
+    },
+    /* S2 第 7 关：迷雾营地 —— 灰绿雾 + 探照灯暖黄，和 S1 六关都拉开 */
+    camp: {
+      sky: ['#0d1512', '#16241d', '#24382c'],
+      fog: 'rgba(180, 220, 190, 0.075)',
+      floor: ['#1b2620', '#080e0b'],
+      rail: '#9fc4a8',
+      light: '#cfe8b8',
+      accent: '#ffcf6b',
+      sleeper: 'rgba(170, 210, 180, 0.16)',
+      pillar: '#101a15',
+      rim: 'rgba(207,232,184,0.30)'    // 营地雾绿
     }
   };
 
@@ -284,7 +296,52 @@
         rewardCoins: 900
       },
       reward: { crate: 120, gold: 600, hit: 180, goldHit: 600, clear: 1000 }
+    },
+
+    /* ------------------------------------------------------------------ 第 7 关（S2 第一关） */
+    {
+      id: 7,
+      season: 's2',
+      name: '迷雾营地',
+      tagline: '电台短句 · 完形射击',
+      bg: 'bg_level7',       // 暂无实拍背景：引擎按 noBg 走主题渐变，不发请求
+      noBg: true,
+      theme: THEMES.camp,
+      words: [
+        word('open', '打开', '🔓'),
+        word('find', '找到', '🔍'),
+        word('look', '看', '👀'),
+        word('hide', '躲藏', '🫣')
+      ],
+      flow: ['loadout', 'parkour', 'scope', 'evac'],
+      parkour: {
+        waves: 6, twoCrateWaves: 2, barricades: 1, gold: false,
+        baseSpeed: 0.337, bulletTimeAt: 0.30
+      },
+      /* mix：前 2 波听单词打靶，后 2 波电台完形（挖空句子 + 动词靶标） */
+      scope: { rounds: 4, options: 3, mix: ['word', 'word', 'cloze', 'cloze'] },
+      /* 电台短句：复现 S1 旧词 box / map，动词取本关新词 */
+      phrases: [
+        { id: 'p_open_box', en: 'Open the box.', zh: '打开箱子。', verb: 'open',
+          words: ['Open', 'the', 'box.'] },
+        { id: 'p_find_map', en: 'Find the map.', zh: '找到地图。', verb: 'find',
+          words: ['Find', 'the', 'map.'] }
+      ],
+      reward: { crate: 110, hit: 160, clear: 820 }
     }
+  ];
+
+  /* ---------------- 赛季分区：大厅按它切「S1 / S2」两套战区列表 ---------------- */
+  window.METRO_SEASONS = [
+    { id: 's1', name: 'S1 基础战区', range: '1-6关' },
+    { id: 's2', name: 'S2 进阶战区', range: '7-12关' }
+  ];
+
+  /* S2 未开放关卡：只在大厅占位显示「敬请期待」，不进 LEVELS，
+     所以不会参与解锁、词库、奖励、资源预载任何逻辑。 */
+  window.METRO_SOON = [
+    { id: 8, season: 's2' }, { id: 9, season: 's2' }, { id: 10, season: 's2' },
+    { id: 11, season: 's2' }, { id: 12, season: 's2' }
   ];
 
   /* 供引擎快速按 id 取关 */
