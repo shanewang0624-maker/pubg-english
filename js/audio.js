@@ -624,7 +624,7 @@ window.Sound = (function () {
   var ZH_VER = 'zh1';
   function zhUrl(name) { return 'assets/audio/zh/' + name + '.mp3?v=' + ZH_VER; }
 
-  var DUCK_LEVEL = 0.045, DUCK_IN_MS = 90, DUCK_HOLD_MS = 260, DUCK_OUT_MS = 320;
+  var DUCK_LEVEL = 0.012, DUCK_IN_MS = 70, DUCK_HOLD_MS = 240, DUCK_OUT_MS = 340;
 
   var activeVoice = null;    // { el, pri, tag }
   var activeUtter = null;    // TTS 兜底
@@ -909,7 +909,7 @@ window.Sound = (function () {
    * 单词卡/拼读面板里是「看词 + 听音 + 逐字母拼读」，
    * 进入时把 BGM 常驻退到 8%，退出再回到该场景默认音量。
    * 与语音闪避互不干扰：ducked 为真时保持 0.06，谁先结束都不会硬拉。 */
-  var LEARN_BGM = 0.09;
+  var LEARN_BGM = 0.06;
   var learnHold = false;
 
   function setBgmLevel(target, ms) {
