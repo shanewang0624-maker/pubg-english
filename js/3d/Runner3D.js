@@ -7,7 +7,8 @@
  * ================================================================ */
 import { THREE_, bus } from './SceneManager.js';
 import { loadManifest, modelPath, loadModel, proceduralMotion, crossFade } from './ModelLoader.js';
-import { makeMummy, poseMummy } from './Factory.js';
+import { makeMummy, poseMummy } from './MummyRig.js';
+import { Board } from './Board.js';
 
 const THEMES = {
   metro:   { fog: 0x0b1218, ground: 0x1a222a, line: 0x6fe3ff, light: 0xbfe6ff, amb: 0x4a6170 },
@@ -98,14 +99,13 @@ export default class Runner3D {
         new THREE_.MeshBasicMaterial({ transparent: true }));
       label.position.z = 0.76;
       m.add(label);
-      /* 远处也能读清：加一枚始终朝向镜头的单词牌 */
-      const plate = new THREE_.Sprite(new THREE_.SpriteMaterial({ transparent: true }));
-      plate.scale.set(1.5, 1.5, 1);
-      plate.position.set(0, 1.55, 0);
-      m.add(plate);
+      /* 独立大词牌：宽 2.6（明显宽于 1.5 的木箱），悬浮在箱体上方 1.6 单位 */
+      const board = new Board(2.6);
+      board.mesh.position.set(0, 2.6, 0);
+      m.add(board.mesh);
       m.visible = false;
       m.userData.label = label;
-      m.userData.plate = plate;
+      m.userData.board = board;
       this.group.add(m);
       this.crates.push(m);
     }
@@ -223,10 +223,25 @@ export default class Runner3D {
       if (tex && m.userData.label.material.map !== tex) {
         m.userData.label.material.map = tex;
         m.userData.label.material.needsUpdate = true;
-        m.userData.plate.material.map = tex;
-        m.userData.plate.material.needsUpdate = true;
       }
+      m.userData.board.setWord(o.word, !!o.isAsk);
+      m.userData.isAsk = !!o.isAsk;
+      m.userData.board.mesh.material.color.set(o.isAsk ? 0xfff0c0 : 0xffffff);
       if (o.isAsk && (!near || o.z < near.z)) near = { o, m };
+    }
+
+    /* 词牌朝向相机 + 目标词脉冲；按距离放大，远处也能一眼读清 */
+    const cam = this.sm.camera;
+    const now = performance.now() / 1000;
+    for (let i = 0; i < this.crates.length; i++) {
+      const m = this.crates[i];
+      if (!m.visible || !m.userData.board) continue;
+      const d = m.position.distanceTo(cam.position);
+      const far = Math.max(1, Math.min(6, d / 6));   // 近似恒定屏幕尺寸
+      m.userData.board.update(cam, now, m.userData.isAsk, pk.btWave >= 0);
+      m.userData.board.mesh.scale.multiplyScalar(far / (m.userData.far || 1));
+      m.userData.board.mesh.position.y = 2.6 + (far - 1) * 0.45;
+      m.userData.far = far;
     }
 
     /* 子弹时间：目标箱光圈 + 相机推进 */

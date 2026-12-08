@@ -5855,6 +5855,14 @@
   }
   body.has3d #screen-parkour .thumb-pad { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 
+  /* 3D 靶场 / 撤离：让 2D 画布与底色让位 */
+  body.has3d #screen-scope,
+  body.has3d #screen-gunfight,
+  body.has3d #screen-evac { background: transparent !important; }
+  body.has3d #screen-scope canvas,
+  body.has3d #screen-gunfight canvas { opacity: 0; }
+  body.has3d #screen-evac .evac-wrap { background: transparent !important; }
+
 </style>
 </head>
 <body>
@@ -5910,7 +5918,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v116</span>
+      <span class="splash-ver" id="splash-ver">v117</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -6412,9 +6420,9 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=116"></script>
-<script src="js/engine.js?v=116"></script>
-<script type="module" src="js/3d/main3d.js?v=116"></script>
+<script src="js/audio.js?v=117"></script>
+<script src="js/engine.js?v=117"></script>
+<script type="module" src="js/3d/main3d.js?v=117"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {

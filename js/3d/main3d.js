@@ -8,6 +8,8 @@
 import SceneManager, { bus } from './SceneManager.js';
 import Lobby3D from './Lobby3D.js';
 import Runner3D from './Runner3D.js';
+import Shooting3D from './Shooting3D.js';
+import Evac3D from './Evac3D.js';
 
 const LOBBY_SCREENS = ['screen-lobby', 'screen-zones', 'screen-trophies', 'screen-shop', 'screen-loadout'];
 const RUN_SCREENS = ['screen-parkour', 'screen-cipher', 'screen-scope', 'screen-gunfight'];
@@ -22,18 +24,31 @@ function boot() {
 
   const lobby = new Lobby3D(sm);
   const runner = new Runner3D(sm);
+  const shooting = new Shooting3D(sm);
+  const evac = new Evac3D(sm);
   sm.register('lobby', lobby);
   sm.register('runner', runner);
+  sm.register('shooting', shooting);
+  sm.register('evac', evac);
 
   /* 上层（engine.js）通过 window.Game3D.setScreen 告诉 3D 层当前屏幕 */
   const api = {
-    sm, lobby, runner, bus, enabled: true,
+    sm, lobby, runner, shooting, evac, bus, enabled: true,
     setScreen(id) {
       if (!api.enabled) return;
       if (LOBBY_SCREENS.indexOf(id) >= 0) {
         sm.scene.fog = null;
         sm.setActive('lobby');
         document.body.classList.add('has3d');
+      } else if (id === 'screen-evac') {
+        sm.scene.fog = null;
+        sm.setActive('evac');
+        document.body.classList.add('has3d');
+      } else if (id === 'screen-scope' || id === 'screen-gunfight') {
+        sm.setActive('shooting');
+        document.body.classList.add('has3d');
+        const lv = window.__getLevel ? window.__getLevel() : null;
+        if (lv) shooting.setTheme(lv.id <= 6 ? 'metro' : (lv.id === 8 ? 'highway' : 'camp'));
       } else if (RUN_SCREENS.indexOf(id) >= 0) {
         sm.setActive('runner');
         document.body.classList.add('has3d');
@@ -67,6 +82,9 @@ function boot() {
     if (sm.active === 'runner' && window.__getParkour) {
       const pk = window.__getParkour();
       if (pk) runner.sync(pk);
+    } else if (sm.active === 'shooting' && window.__getShooting) {
+      const st = window.__getShooting();
+      if (st) shooting.sync(st);
     }
     requestAnimationFrame(pull);
   };

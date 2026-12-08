@@ -1,0 +1,221 @@
+/* ================================================================
+ * Shooting3D —— 3D 开镜打无人机靶场（只读对接现有 Shooting / Gunfight 判定）
+ *  · 场景：随关卡主题切换的纵深掩体 + 探照灯 + 警戒线
+ *  · 靶标：四旋翼无人机（旋翼高速旋转 + 指示灯），下方挂高清单词牌
+ *  · 枪械：屏幕中下方第一人称枪管，随准星微摆；命中发曳光 + 火花 + 坠落残骸 + 金币
+ * 数据全部来自 window.__getShooting()（scopeStage 或 gunfight 实例），只读不改。
+ * ================================================================ */
+import { THREE_, bus } from './SceneManager.js';
+import { Board } from './Board.js';
+import { makeWeapon } from './WeaponFactory3D.js';
+
+const THEMES = {
+  metro:   { fog: 0x0b1218, wall: 0x141c24, accent: 0x6fe3ff },
+  camp:    { fog: 0x0e1410, wall: 0x1a241a, accent: 0x9be28a },
+  highway: { fog: 0x1c120a, wall: 0x241a12, accent: 0xf5b942 }
+};
+
+export default class Shooting3D {
+  constructor(sm) {
+    this.sm = sm;
+    this.group = new THREE_.Group();
+    this.theme = THEMES.metro;
+    this.drones = [];
+    this.seen = {};
+    this.tracers = [];
+    this.debris = [];
+    this._build();
+  }
+
+  _build() {
+    const th = this.theme;
+    this.fog = new THREE_.Fog(th.fog, 20, 90);
+
+    const floor = new THREE_.Mesh(new THREE_.PlaneGeometry(60, 90),
+      new THREE_.MeshStandardMaterial({ color: 0x101820, roughness: 0.9 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.z = -30;
+    this.group.add(floor);
+
+    // 纵深掩体
+    this.wallMat = new THREE_.MeshStandardMaterial({ color: th.wall, roughness: 0.8, metalness: 0.2 });
+    for (let i = 0; i < 6; i++) {
+      for (const sx of [-1, 1]) {
+        const b = new THREE_.Mesh(new THREE_.BoxGeometry(3.2, 2.2 + (i % 2), 1.2), this.wallMat);
+        b.position.set(sx * (6 + (i % 3) * 1.4), 1.1, -8 - i * 9);
+        this.group.add(b);
+      }
+    }
+    // 警戒线
+    this.lineMat = new THREE_.MeshBasicMaterial({ color: th.accent });
+    const line = new THREE_.Mesh(new THREE_.PlaneGeometry(40, 0.12), this.lineMat);
+    line.rotation.x = -Math.PI / 2; line.position.set(0, 0.02, -6);
+    this.group.add(line);
+
+    // 探照灯
+    this.spot = new THREE_.SpotLight(0xcfefff, 40, 60, 0.5, 0.6, 1.1);
+    this.spot.position.set(0, 12, 6);
+    this.group.add(this.spot);
+    this.group.add(new THREE_.AmbientLight(0x55707f, 1.1));
+
+    // 第一人称枪管
+    this.gun = makeWeapon(window.__gunSkin ? window.__gunSkin() : '');
+    this.gun.scale.setScalar(0.9);
+    this.gun.position.set(0.35, -0.55, 0);
+    this.group.add(this.gun);
+
+    // 无人机池
+    for (let i = 0; i < 6; i++) this.drones.push(this._makeDrone());
+
+    // 曳光与残骸池
+    for (let i = 0; i < 4; i++) {
+      const t = new THREE_.Mesh(new THREE_.CylinderGeometry(0.03, 0.03, 1, 6),
+        new THREE_.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9 }));
+      t.visible = false;
+      this.group.add(t);
+      this.tracers.push({ mesh: t, life: 0 });
+    }
+    const N = 60, geo = new THREE_.BufferGeometry();
+    geo.setAttribute('position', new THREE_.BufferAttribute(new Float32Array(N * 3), 3));
+    this.sparks = new THREE_.Points(geo, new THREE_.PointsMaterial({
+      size: 0.2, color: 0xffc94a, transparent: true, opacity: 0.95 }));
+    this.sparkVel = [];
+    for (let i = 0; i < N; i++) this.sparkVel.push(new THREE_.Vector3());
+    this.sparkLife = 0;
+    this.group.add(this.sparks);
+  }
+
+  _makeDrone() {
+    const g = new THREE_.Group();
+    const body = new THREE_.Mesh(new THREE_.BoxGeometry(0.9, 0.28, 0.9),
+      new THREE_.MeshStandardMaterial({ color: 0x26323c, metalness: 0.6, roughness: 0.4 }));
+    const lamp = new THREE_.Mesh(new THREE_.SphereGeometry(0.12, 10, 10),
+      new THREE_.MeshBasicMaterial({ color: 0xff5a4a }));
+    lamp.position.y = -0.2;
+    g.add(body, lamp);
+    const rotors = [];
+    for (let i = 0; i < 4; i++) {
+      const arm = new THREE_.Mesh(new THREE_.BoxGeometry(1.5, 0.06, 0.08),
+        new THREE_.MeshStandardMaterial({ color: 0x1b252c }));
+      arm.rotation.y = (i * Math.PI) / 4 + Math.PI / 8;
+      g.add(arm);
+      const r = new THREE_.Mesh(new THREE_.BoxGeometry(0.9, 0.02, 0.09),
+        new THREE_.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.7 }));
+      const sx = i < 2 ? 0.55 : -0.55, sz = i % 2 ? 0.55 : -0.55;
+      r.position.set(sx, 0.12, sz);
+      g.add(r);
+      rotors.push(r);
+    }
+    const board = new Board(2.6);
+    board.mesh.position.y = -1.35;
+    g.add(board.mesh);
+    g.userData = { rotors, board, lamp, seed: Math.random() * 6 };
+    g.visible = false;
+    this.group.add(g);
+    return g;
+  }
+
+  setTheme(name) {
+    const th = THEMES[name] || THEMES.metro;
+    this.theme = th;
+    this.fog.color.setHex(th.fog);
+    this.wallMat.color.setHex(th.wall);
+    this.lineMat.color.setHex(th.accent);
+  }
+
+  onEnter() {
+    const cam = this.sm.camera, p = this.sm.portrait;
+    cam.position.set(0, p ? 3.0 : 2.4, p ? 6.4 : 5.6);
+    cam.lookAt(0, 2.6, -16);
+    this.sm.scene.fog = this.fog;
+    this.seen = {};
+  }
+  onResize() { this.onEnter(); }
+
+  /* 把 2D 画布坐标映射到 3D 空间 */
+  _project(st, o) {
+    const W = st.W || window.innerWidth, H = st.H || window.innerHeight;
+    const nx = (o.x / W - 0.5) * 16;
+    const ny = (1 - o.y / H) * 7.5 + 1.0;
+    return { x: nx, y: ny };
+  }
+
+  sync(st) {
+    if (!st) return;
+    const list = st.targets || st.bots || [];
+    const ask = st.askWord || (st.currentAsk) || null;
+    for (let i = 0; i < this.drones.length; i++) {
+      const d = this.drones[i], o = list[i];
+      if (!o) { d.visible = false; continue; }
+      const dead = o.alive === false || o.dead || o.gone || o.resolved;
+      const key = i + ':' + (o.word ? o.word.id : '');
+      if (dead) {
+        if (!this.seen[key]) {
+          this.seen[key] = 1;
+          this._explode(d.position);
+          this._tracer(d.position);
+          bus.emit('shooting:hit', { word: o.word });
+        }
+        d.visible = false; continue;
+      }
+      d.visible = true;
+      const p = this._project(st, o);
+      const bob = Math.sin(performance.now() / 420 + d.userData.seed) * 0.35;
+      d.position.set(p.x, p.y + bob, -16 - (i % 3) * 2.4);
+      d.userData.board.setWord(o.word, !!(ask && o.word && ask.id === o.word.id));
+    }
+    // 枪口随准星摆动
+    const gx = (st.gunX == null ? 0.5 : st.gunX) - 0.5;
+    this.gun.position.x = 0.35 + gx * 1.4;
+    this.gun.rotation.y = gx * 0.5;
+    this.gun.position.y = -0.55 + Math.sin(performance.now() / 260) * 0.015;
+  }
+
+  _tracer(to) {
+    const t = this.tracers.find((x) => x.life <= 0);
+    if (!t) return;
+    const from = new THREE_.Vector3(this.gun.position.x, this.gun.position.y + 0.2, 0);
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    t.mesh.scale.set(1, len, 1);
+    t.mesh.position.copy(from).addScaledVector(dir, 0.5);
+    t.mesh.quaternion.setFromUnitVectors(new THREE_.Vector3(0, 1, 0), dir.normalize());
+    t.mesh.visible = true;
+    t.life = 0.12;
+  }
+
+  _explode(pos) {
+    const arr = this.sparks.geometry.attributes.position.array;
+    for (let i = 0; i < this.sparkVel.length; i++) {
+      arr[i * 3] = pos.x; arr[i * 3 + 1] = pos.y; arr[i * 3 + 2] = pos.z;
+      this.sparkVel[i].set((Math.random() - 0.5) * 8, Math.random() * 6, (Math.random() - 0.5) * 8);
+    }
+    this.sparkLife = 0.7;
+    this.sparks.geometry.attributes.position.needsUpdate = true;
+  }
+
+  update(dt, t) {
+    const cam = this.sm.camera;
+    this.drones.forEach((d) => {
+      if (!d.visible) return;
+      d.userData.rotors.forEach((r, i) => { r.rotation.y = t * (i % 2 ? 26 : -26); });
+      d.userData.board.update(cam, t, false, false);
+      d.rotation.z = Math.sin(t * 1.3 + d.userData.seed) * 0.08;
+    });
+
+    this.tracers.forEach((tr) => {
+      if (tr.life > 0) { tr.life -= dt; tr.mesh.material.opacity = Math.max(0, tr.life / 0.12); if (tr.life <= 0) tr.mesh.visible = false; }
+    });
+
+    if (this.sparkLife > 0) {
+      this.sparkLife -= dt;
+      const arr = this.sparks.geometry.attributes.position.array;
+      for (let i = 0; i < this.sparkVel.length; i++) {
+        const v = this.sparkVel[i];
+        arr[i * 3] += v.x * dt; arr[i * 3 + 1] += v.y * dt; arr[i * 3 + 2] += v.z * dt;
+        v.y -= 9.8 * dt;
+      }
+      this.sparks.geometry.attributes.position.needsUpdate = true;
+      this.sparks.material.opacity = Math.max(0, this.sparkLife);
+    }
+  }
+}

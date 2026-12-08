@@ -4571,6 +4571,8 @@
   window.__getParkour = function () { return pk; };
   window.__getLevel = function () { return state.level; };
   window.__getSeason = function () { return state.season; };
+  window.__getShooting = function () { return scopeStage || window.__gf || null; };
+  window.__gunSkin = function () { return (armory && armory.equipped && armory.equipped.gunSkin) || ''; };
 
   function bindParkourInput() {
     var canvas = $('pk-canvas');
