@@ -3,7 +3,7 @@
  * ================================================================ */
 import { THREE_, bus } from './SceneManager.js';
 import { loadManifest, modelPath, loadModel, proceduralMotion, crossFade, playOnce } from './ModelLoader.js';
-import { makeMummy, poseMummy, makeWeapon } from './Factory.js';
+import { makeMummy, poseMummy, makeWeapon, GUN_SPEC } from './Factory.js';
 import { RoomEnvironment } from './RoomEnvironment.js';
 
 const ACCENT = { s1: 0xf59e0b, s2: 0x38bdf8 };
@@ -15,7 +15,10 @@ export default class Lobby3D {
     this.sm = sm;
     this.group = new THREE_.Group();
     this.angle = 0; this.spin = 0; this.drag = null; this.moved = 0;
-    this.season = 's1'; this.wave = 0; this.gunId = ''; this.onceUntil = 0; this.funTimer = 0;
+    this.season = 's1'; this.wave = 0; this.onceUntil = 0; this.funTimer = 0;
+    /* ?gun=xxx 可临时预览任意枪型，不写存档、不影响正常流程 */
+    try { this.gunId = new URLSearchParams(location.search).get('gun') || ''; }
+    catch (e) { this.gunId = ''; }
     this.zoomK = 0; this.zoomTarget = 0; this.zoomKind = null; this.spinBoost = 0; this.ripples = [];
     this.accents = [];
     this.model = null;
@@ -216,6 +219,8 @@ export default class Lobby3D {
         this.model = m;
         this.model.current = null;
         if (m.actions.idle) crossFade(m, 'idle', 0.2);
+        /* 骨骼到手了，把枪从「悬浮展示位」挪进右手 */
+        this._handGun();
       });
     });
   }
@@ -252,6 +257,8 @@ export default class Lobby3D {
   }
 
   _setWeaponMesh(id) {
+    /* 有右手挂点就直接握在手里；没有（模型还没到）才退回悬浮位 */
+    if (this.model && this.model.socket) { this._handGun(); return; }
     while (this.weapon.children.length) this.weapon.remove(this.weapon.children[0]);
     this.weaponMesh = makeWeapon(id);
     this.weapon.add(this.weaponMesh);
@@ -266,18 +273,64 @@ export default class Lobby3D {
     });
   }
 
+  /* 把当前枪挂到右手骨骼：缩放/转角在这里统一校准 */
+  _handGun() {
+    if (!this.model || !this.model.socket) return;
+    const sk = this.model.socket;
+    while (sk.children.length) {
+      const old = sk.children[0];
+      sk.remove(old);
+      old.traverse && old.traverse((o) => {
+        if (o.isMesh && o.geometry) o.geometry.dispose();
+      });
+    }
+    const gun = makeWeapon(this.gunId || '');
+    /* 骨骼轴：X 沿手臂、Y 沿骨骼、Z 朝前。实测这组角度枪口正好前下方 30° */
+    gun.scale.setScalar(0.58);
+    gun.rotation.set(-0.95, 0, Math.PI / 2);
+    gun.position.set(0.02, -0.03, 0.05);
+    sk.add(gun);
+    this.handGun = gun;
+    if (this.weapon) this.weapon.visible = false;
+    if (this.pad) this.pad.visible = false;
+    if (this.pad2) this.pad2.visible = false;
+    if (this.beam) this.beam.visible = false;
+    this._handPulse();
+  }
+
+  /* 换枪瞬间在手上爆一圈青金脉冲 */
+  _handPulse() {
+    if (!this.model || !this.model.socket) return;
+    const wp = new THREE_.Vector3();
+    const ws = new THREE_.Vector3();
+    this.model.socket.getWorldPosition(wp);
+    this.model.socket.getWorldScale(ws);
+    const local = this.group.worldToLocal(wp.clone());
+    const mat = new THREE_.MeshBasicMaterial({
+      color: this.season === 's2' ? 0x8fe6ff : 0xffd27a, transparent: true, opacity: 0.95,
+      blending: THREE_.AdditiveBlending, depthWrite: false
+    });
+    const ball = new THREE_.Mesh(new THREE_.SphereGeometry(0.18, 14, 10), mat);
+    ball.position.copy(local);
+    ball.renderOrder = 6;
+    this.group.add(ball);
+    (this.ripples = this.ripples || []).push({ mesh: ball, t: 0, r: 3.0, base: 1 });
+  }
+
   _buildPedestals() {
     this.pickables = [];
     GUNS.forEach((id, i) => {
       const p = new THREE_.Group();
-      const disc = new THREE_.Mesh(new THREE_.CylinderGeometry(0.42, 0.46, 0.1, 24),
+      const disc = new THREE_.Mesh(new THREE_.CylinderGeometry(0.34, 0.38, 0.09, 24),
         new THREE_.MeshStandardMaterial({ color: 0x0d141b, metalness: 0.9, roughness: 0.25 }));
-      const halo = new THREE_.Mesh(new THREE_.TorusGeometry(0.52, 0.035, 8, 32),
+      const halo = new THREE_.Mesh(new THREE_.TorusGeometry(0.40, 0.030, 8, 32),
         new THREE_.MeshBasicMaterial({ color: i === 1 ? 0xf5b942 : 0x6fe3ff }));
       halo.rotation.x = Math.PI / 2; halo.position.y = 0.08;
       const mini = makeWeapon(id);
-      mini.scale.setScalar(0.36);
-      mini.position.y = 0.3;
+      /* 只做「这一格是哪把枪」的图钉，不要喧宾夺主 */
+      mini.scale.setScalar(0.15);
+      mini.position.y = 0.16;
+      mini.rotation.y = Math.PI / 2;
       p.add(disc, halo, mini);
       p.userData.halo = halo;
       p.position.set(-2.9 + i * 1.1, 0.05, 2.6);
@@ -302,7 +355,7 @@ export default class Lobby3D {
     if (!rc) return null;
     const list = [];
     if (this.mummy) list.push({ role: 'agent', obj: this.mummy });
-    if (this.weapon) list.push({ role: 'weapon', obj: this.weapon });
+    if (this.weapon && this.weapon.visible) list.push({ role: 'weapon', obj: this.weapon });
     (this.pedestals || []).forEach((pd) => {
       list.push({ role: 'base', obj: pd, gunId: pd.userData.gunId, pd: pd });
     });
@@ -491,6 +544,10 @@ export default class Lobby3D {
     if (this.gunId === id) return;
     this.gunId = id || '';
     this._setWeaponMesh(this.gunId);
+    /* 名称直接在 3D 侧写：2D 的 lb3SyncStage 只认 armory 存档，预览枪不在里面 */
+    const nm = document.getElementById('lb-wname');
+    const spec = GUN_SPEC[this.gunId];
+    if (nm && spec) nm.textContent = spec.name;
     bus.emit('lobby:weaponChanged', { id: this.gunId });
   }
 
@@ -533,8 +590,9 @@ export default class Lobby3D {
     /* 地面三个切枪底座：竖屏横向错开，横屏靠右一字排开 */
     if (this.pedestals) {
       this.pedestals.forEach((pd, i) => {
-        if (p) pd.position.set(-1.05 + i * 0.7, 0.05, 1.35);
-        else pd.position.set(-2.6 + i * 1.05, 0.05, 2.2);
+        /* 竖屏：往角色脚前收（z 0.25），别贴在底部电台条下沿，否则点不到 */
+        if (p) pd.position.set(-1.15 + i * 0.90, 0.06, 0.25);
+        else pd.position.set(-1.80 + i * 1.00, 0.06, 1.10);   // 横屏拉开间距，避免圆盘互压
       });
     }
     /* 特写机位依赖当前布局，转屏后要跟着重算 */
@@ -594,9 +652,9 @@ export default class Lobby3D {
     if (this.ripples && this.ripples.length) {
       for (let i = this.ripples.length - 1; i >= 0; i--) {
         const r = this.ripples[i];
-        r.t += dt * 1.7;
-        const k = 1 + r.t * 4.6;
-        r.mesh.scale.set(k, k, 1);
+        r.t += dt * (r.r ? 3.6 : 1.7);
+        const k = 1 + r.t * (r.r || 4.6);
+        r.mesh.scale.set(k, k, r.r ? k : 1);
         r.mesh.material.opacity = Math.max(0, 1 - r.t * r.t);
         if (r.t >= 1) {
           this.group.remove(r.mesh);

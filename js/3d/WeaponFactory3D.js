@@ -13,7 +13,10 @@ export const GUN_SPEC = {
   gun_frost: { name: '冰霜 98K',  type: 'snp', barrel: 2.5, body: 0.22, stock: 0.72, mag: 0.14, scope: 1, color: 0x8fe0fa, glow: 0x0f4a5c },
   akm:      { name: 'AKM',      type: 'ar',  barrel: 1.6, body: 0.32, stock: 0.58, mag: 0.5,  scope: 0, color: 0x7a5a3c, glow: 0 },
   awm:      { name: 'AWM',      type: 'snp', barrel: 2.7, body: 0.24, stock: 0.8,  mag: 0.14, scope: 1, color: 0x4f6b4a, glow: 0 },
-  smg:      { name: '冲锋枪',    type: 'smg', barrel: 0.85, body: 0.30, stock: 0.28, mag: 0.5,  scope: 0, color: 0x9aa7b3, glow: 0 }
+  smg:      { name: '冲锋枪',    type: 'smg', barrel: 0.85, body: 0.30, stock: 0.28, mag: 0.5,  scope: 0, color: 0x9aa7b3, glow: 0 },
+  /* 法老能量手枪：沙鹰原型 + 贯穿滑套的绿色能量瓶 + 金色符文饰条 */
+  gun_energy: { name: '法老能量手枪', type: 'pistol', barrel: 0.62, body: 0.17, stock: 0, mag: 0.1,
+                scope: 0, color: 0x232a31, glow: 0x0f2a1e }
 };
 
 export function makeWeapon(id) {
@@ -25,6 +28,103 @@ export function makeWeapon(id) {
     emissive: spec.glow || 0x000000, emissiveIntensity: spec.glow ? 1.0 : 0
   });
   const dark = new THREE_.MeshStandardMaterial({ color: 0x232c35, metalness: 0.85, roughness: 0.25, envMapIntensity: 1.6 });
+
+  /* ---------- 手枪：短滑套 + 能量瓶 + 斜握把 ---------- */
+  if (spec.type === 'pistol') {
+    const gold = new THREE_.MeshStandardMaterial({
+      color: 0xd6a648, metalness: 0.96, roughness: 0.22, envMapIntensity: 1.7,
+      emissive: 0x3a2508, emissiveIntensity: 0.35
+    });
+    const steel = new THREE_.MeshStandardMaterial({
+      color: 0x2b333b, metalness: 0.94, roughness: 0.28, envMapIntensity: 1.7
+    });
+    const energy = new THREE_.MeshStandardMaterial({
+      color: 0x38ffa8, emissive: 0x18ff92, emissiveIntensity: 1.9,
+      metalness: 0.15, roughness: 0.12, transparent: true, opacity: 0.94
+    });
+
+    // 滑套主体
+    const slide = new THREE_.Mesh(new THREE_.BoxGeometry(0.76, 0.155, 0.145), steel);
+    slide.position.set(0.16, 0.10, 0);
+    g.add(slide);
+
+    // 滑套侧面能量瓶（横向圆柱，前后各一个金属封头）
+    const bottle = new THREE_.Mesh(new THREE_.CylinderGeometry(0.052, 0.052, 0.44, 20), energy);
+    bottle.rotation.z = Math.PI / 2;
+    bottle.position.set(0.15, 0.105, 0.074);
+    const capF = new THREE_.Mesh(new THREE_.CylinderGeometry(0.058, 0.058, 0.05, 16), gold);
+    capF.rotation.z = Math.PI / 2; capF.position.set(0.39, 0.105, 0.074);
+    const capB = capF.clone(); capB.position.x = -0.09;
+    g.add(bottle, capF, capB);
+
+    // 能量瓶下方的金色符文条
+    const trim = new THREE_.Mesh(new THREE_.BoxGeometry(0.66, 0.02, 0.012), gold);
+    trim.position.set(0.14, 0.032, 0.076);
+    const trim2 = new THREE_.Mesh(new THREE_.BoxGeometry(0.66, 0.02, 0.012), gold);
+    trim2.position.set(0.14, 0.176, 0.076);
+    g.add(trim, trim2);
+
+    // 枪管 + 枪口制退器（带散热槽）
+    const bar = new THREE_.Mesh(new THREE_.CylinderGeometry(0.033, 0.033, 0.18, 14), steel);
+    bar.rotation.z = Math.PI / 2; bar.position.set(0.60, 0.10, 0);
+    const comp = new THREE_.Mesh(new THREE_.BoxGeometry(0.17, 0.125, 0.15), steel);
+    comp.position.set(0.65, 0.10, 0);
+    g.add(bar, comp);
+    for (let i = 0; i < 3; i++) {
+      const slot = new THREE_.Mesh(new THREE_.BoxGeometry(0.012, 0.07, 0.155), dark);
+      slot.position.set(0.60 + i * 0.045, 0.10, 0);
+      g.add(slot);
+    }
+
+    // 顶部战术导轨
+    for (let i = 0; i < 5; i++) {
+      const rib = new THREE_.Mesh(new THREE_.BoxGeometry(0.055, 0.014, 0.10), steel);
+      rib.position.set(-0.06 + i * 0.075, 0.185, 0);
+      g.add(rib);
+    }
+
+    // 击锤
+    const hammer = new THREE_.Mesh(new THREE_.BoxGeometry(0.07, 0.09, 0.06), steel);
+    hammer.position.set(-0.24, 0.155, 0); hammer.rotation.z = 0.35;
+    g.add(hammer);
+
+    // 握把（后倾）+ 弹匣井 + 金色圆徽
+    const grip = new THREE_.Mesh(new THREE_.BoxGeometry(0.17, 0.44, 0.115), steel);
+    grip.position.set(-0.25, -0.20, 0); grip.rotation.z = 0.20;
+    const well = new THREE_.Mesh(new THREE_.BoxGeometry(0.155, 0.06, 0.10), gold);
+    well.position.set(-0.31, -0.44, 0); well.rotation.z = 0.20;
+    const badge = new THREE_.Mesh(new THREE_.CircleGeometry(0.048, 18), gold);
+    badge.position.set(-0.28, -0.20, 0.062);
+    g.add(grip, well, badge);
+
+    // 扳机护圈 + 扳机
+    const guard = new THREE_.Mesh(new THREE_.TorusGeometry(0.085, 0.013, 8, 22, Math.PI), steel);
+    guard.position.set(-0.055, -0.075, 0); guard.rotation.z = Math.PI;
+    const trig = new THREE_.Mesh(new THREE_.BoxGeometry(0.018, 0.062, 0.028), gold);
+    trig.position.set(-0.045, -0.085, 0); trig.rotation.z = 0.18;
+    g.add(guard, trig);
+
+    // 准星 / 照门
+    const front = new THREE_.Mesh(new THREE_.BoxGeometry(0.02, 0.03, 0.03), gold);
+    front.position.set(0.52, 0.205, 0);
+    const rear = new THREE_.Mesh(new THREE_.BoxGeometry(0.03, 0.028, 0.07), gold);
+    rear.position.set(-0.18, 0.205, 0);
+    g.add(front, rear);
+
+    /* 能量瓶中央的辉光，让它在暗厅里自己发亮 */
+    const halo = new THREE_.Mesh(
+      new THREE_.SphereGeometry(0.16, 16, 12),
+      new THREE_.MeshBasicMaterial({ color: 0x35ffa0, transparent: true, opacity: 0.16,
+        blending: THREE_.AdditiveBlending, depthWrite: false })
+    );
+    halo.position.set(0.15, 0.105, 0.074);
+    halo.scale.set(1.6, 0.9, 1);
+    g.add(halo);
+
+    g.userData.pistol = true;
+    return g;
+  }
+
   const half = spec.barrel * 0.5;
 
   // 枪管（狙击枪明显更长更粗）

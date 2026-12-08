@@ -100,11 +100,34 @@ export function loadModel(path, targetHeight) {
         o.frustumCulled = false;   // 骨骼动画会撑出原包围盒
       });
 
+      /* ---------- 右手挂点：让武器跟着骨骼动（含所有彩蛋动作） ---------- */
+      const RIGHT = /^(r_hand|righthand|hand_r|handr|bip01_r_hand|right_hand)$/i;
+      let handBone = null;
+      obj.traverse((o) => {
+        if (handBone || !o.isBone) return;
+        const nm = (o.name || '').replace(/[\s\-]/g, '_');
+        if (RIGHT.test(nm)) handBone = o;
+      });
+      let socket = null;
+      if (handBone) {
+        socket = new THREE_.Group();
+        socket.name = 'rightHandSocket';
+        /* 骨骼常带 0.01 之类的世界缩放，先把它抵消掉，
+           否则挂上去的枪会缩成针尖大小 */
+        handBone.updateWorldMatrix(true, false);
+        const ws = new THREE_.Vector3();
+        handBone.getWorldScale(ws);
+        const inv = 1 / (ws.x || 1);
+        socket.scale.setScalar(inv);
+        handBone.add(socket);
+      }
+
       const mixer = gltf.animations && gltf.animations.length ? new THREE_.AnimationMixer(obj) : null;
       const clips = mixer ? pickClips(gltf.animations) : {};
       const actions = {};
       Object.keys(clips).forEach((k) => { if (k.charAt(0) !== '_') actions[k] = mixer.clipAction(clips[k]); });
-      resolve({ object: obj, mixer, actions, hasClips: !!mixer, fun: clips.__fun || [] });
+      resolve({ object: obj, mixer, actions, hasClips: !!mixer, fun: clips.__fun || [],
+                socket: socket, handBone: handBone });
     }, undefined, (err) => {
       /* 失败静默降级（用占位体），只留一条 warn 便于排查，不算 pageerror */
       try { console.warn('[ModelLoader] load failed:', path, (err && err.message) || err); } catch (e) {}
