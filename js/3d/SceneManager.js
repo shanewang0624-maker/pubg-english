@@ -49,6 +49,9 @@ class SceneManager {
     /* 性能：pixelRatio 上限 2，避免手机上 3x 屏把填充率打爆 */
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    /* 没有色调映射时，聚光灯打在白色绷带上会直接削顶成纯白（细节全丢） */
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);

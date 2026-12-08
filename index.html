@@ -5873,9 +5873,16 @@
     writing-mode: horizontal-tb !important;
   }
   /* 窄屏直接只留图标，避免顶栏被挤 */
-  @media (max-width: 430px) {
+  /* 竖屏窄屏：右上角「登录同步」收成纯云朵图标，不再挤压全屏/音量 */
+  @media (max-width: 600px) {
     #screen-lobby #cloud-label { display: none !important; }
-    #screen-lobby .lb4-ico.cloud { width: 30px !important; padding: 0 !important; }
+    #screen-lobby .lb4-ico.cloud {
+      width: 30px !important; min-width: 30px !important;
+      padding: 0 !important; flex: 0 0 30px !important;
+    }
+    #screen-lobby .lb4-tools { gap: 4px; }
+    #screen-lobby .lb4-ico { flex: 0 0 30px; }
+    #screen-lobby .lb4-coin { flex: 0 0 auto; }
   }
   /* 2) 竖屏：电台口令条挪到「开始行动」正上方独立一行，不被金色按钮压住 */
   @media (orientation: portrait) {
@@ -5947,7 +5954,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v119</span>
+      <span class="splash-ver" id="splash-ver">v121</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -5986,7 +5993,7 @@
 
         <div class="lb4-tools">
           <span class="lb4-coin">🪙 <b id="lb-coin">0</b></span>
-          <button class="lb4-ico" id="btn-cloud" data-state="boot" aria-label="同步">
+          <button class="lb4-ico cloud" id="btn-cloud" data-state="boot" aria-label="登录同步" title="登录同步">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M17.5 18a4 4 0 0 0 .3-8 6 6 0 0 0-11.6 1.6A3.6 3.6 0 0 0 6.6 18h10.9"/></svg>
             <span id="cloud-label">同步</span>
           </button>
@@ -6449,9 +6456,9 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=119"></script>
-<script src="js/engine.js?v=119"></script>
-<script type="module" src="js/3d/main3d.js?v=119"></script>
+<script src="js/audio.js?v=121"></script>
+<script src="js/engine.js?v=121"></script>
+<script type="module" src="js/3d/main3d.js?v=121"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {

@@ -8,10 +8,15 @@
  * ================================================================ */
 import { THREE_ } from './SceneManager.js';
 import { GLTFLoader } from './GLTFLoader.js';
+import { MeshoptDecoder } from './meshopt_decoder.module.js';
 
 const MANIFEST_URL = 'assets/models/manifest.json?v=1';
-const KEY = { idle: ['idle', 'stand', 'breathe', 'wait'], run: ['run', 'jog', 'sprint', 'walk'],
-              jump: ['jump', 'hop', 'leap'], victory: ['victory', 'cheer', 'celebrat', 'wave', 'dance'] };
+const KEY = { idle: ['idle', '待机', 'stand', 'breathe'], run: ['run', '跑步', 'jog', 'sprint', 'walk'],
+              jump: ['jump', '跳跃', 'hop', 'leap'],
+              victory: ['victory', '胜利', 'cheer', 'celebrat', 'wave'] };
+/* 大厅点击彩蛋：从这些轨道里随机抽一段完整播放 */
+const FUN_KEYS = ['舞蹈_', 'dance', '拳击', 'box', '施法', 'cast', '运球', 'crossover',
+                  '大笑', 'laugh', '愤怒', 'angry', '开火', 'fire'];
 
 let manifestPromise = null;
 const cache = {};
@@ -27,6 +32,9 @@ export function loadManifest() {
 
 /* 归一化：脚底中心 -> 原点；按 targetHeight 等比缩放 */
 export function normalize(obj, targetHeight) {
+  /* 先更新世界矩阵：GLB 的根节点常带缩放/位移，矩阵没更新时
+     setFromObject 会算成局部包围盒，高度偏小 -> 缩放过头（曾把模型放大 3.6 倍） */
+  obj.updateMatrixWorld(true);
   const box = new THREE_.Box3().setFromObject(obj);
   const size = new THREE_.Vector3(), center = new THREE_.Vector3();
   box.getSize(size); box.getCenter(center);
@@ -51,6 +59,7 @@ function pickClips(clips) {
     if (hit) out[k] = hit.c;
   });
   if (!out.idle && clips.length) out.idle = clips[0];
+  out.__fun = lower.filter((x) => FUN_KEYS.some((w) => x.n.indexOf(w) >= 0)).map((x) => x.c);
   return out;
 }
 
@@ -63,16 +72,44 @@ export function loadModel(path, targetHeight) {
   if (cache[key]) return cache[key];
   const p = new Promise((resolve) => {
     let loader;
-    try { loader = new GLTFLoader(); } catch (e) { resolve(null); return; }
+    try {
+      loader = new GLTFLoader();
+      /* Tripo 导出的 glb 用 EXT_meshopt_compression 压缩，必须装解码器 */
+      if (MeshoptDecoder && loader.setMeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder);
+    } catch (e) { resolve(null); return; }
     loader.load(path, (gltf) => {
       const obj = gltf.scene;
+      /* 根节点常带导入时的小倾斜，清零后再统一朝向，避免人物歪着站 */
+      obj.rotation.x = 0;
+      obj.rotation.z = 0;
+      /* Tripo 模型默认朝 +X（侧身对镜头），绕 Y 转 -90° 才正脸 */
+      obj.rotation.y = targetHeight === 2.2 ? -Math.PI / 2 : 0;
       normalize(obj, targetHeight);
+      /* RoomEnvironment 的强反射会把白绷带打成死白，压低环境光贡献 */
+      obj.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (!m) continue;
+          if ('envMapIntensity' in m) m.envMapIntensity = 0.35;
+          if ('roughness' in m && (m.roughness == null || m.roughness < 0.55)) m.roughness = 0.8;
+          if ('metalness' in m) m.metalness = Math.min(m.metalness || 0, 0.1);
+          m.needsUpdate = true;
+        }
+        o.frustumCulled = false;   // 骨骼动画会撑出原包围盒
+      });
+
       const mixer = gltf.animations && gltf.animations.length ? new THREE_.AnimationMixer(obj) : null;
       const clips = mixer ? pickClips(gltf.animations) : {};
       const actions = {};
-      Object.keys(clips).forEach((k) => { actions[k] = mixer.clipAction(clips[k]); });
-      resolve({ object: obj, mixer, actions, hasClips: !!mixer });
-    }, undefined, () => resolve(null));   // 失败也静默
+      Object.keys(clips).forEach((k) => { if (k.charAt(0) !== '_') actions[k] = mixer.clipAction(clips[k]); });
+      resolve({ object: obj, mixer, actions, hasClips: !!mixer, fun: clips.__fun || [] });
+    }, undefined, (err) => {
+      /* 失败静默降级（用占位体），只留一条 warn 便于排查，不算 pageerror */
+      try { console.warn('[ModelLoader] load failed:', path, (err && err.message) || err); } catch (e) {}
+      resolve(null);
+    });
   });
   cache[key] = p;
   return p;
@@ -103,6 +140,33 @@ export function proceduralMotion(obj, state, t) {
     obj.position.y = base + Math.sin(t * 1.6) * 0.03;   // 呼吸
     obj.rotation.x += (0 - obj.rotation.x) * 0.12;
   }
+}
+
+/* 完整播一段（LoopOnce），结束后回调；用于大厅点击彩蛋 */
+export function playOnce(model, clip, onDone, fade) {
+  if (!model || !model.mixer || !clip) return 0;
+  const dur = fade == null ? 0.2 : fade;
+  const act = model.mixer.clipAction(clip);
+  /* 先停掉当前动作，只留这一路权重，避免两段动作互相干扰 */
+  Object.keys(model.actions).forEach((k) => {
+    const a = model.actions[k];
+    if (a && a.isRunning()) a.stop();
+  });
+  act.reset();
+  act.setLoop(THREE_.LoopOnce, 1);
+  act.clampWhenFinished = true;
+  act.setEffectiveWeight(1);
+  act.play();
+  model.onceMode = true;
+  model.current = '__once';
+  const h = (e) => {
+    if (e.action !== act) return;
+    model.mixer.removeEventListener('finished', h);
+    model.onceMode = false;
+    if (onDone) onDone();
+  };
+  model.mixer.addEventListener('finished', h);
+  return act.getClip().duration || 1;
 }
 
 /* 动作切换：0.2s 交叉淡入淡出 */
