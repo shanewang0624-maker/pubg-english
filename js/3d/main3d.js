@@ -75,6 +75,14 @@ function boot() {
     const order = ['', 'gun_gold', 'gun_frost'];
     const i = order.indexOf(p.id);
     if (slots[i]) slots[i].click();   // 复用 2D 的装备与提示逻辑
+    /* 2D 那边只改存档与 DOM，3D 的枪得自己换（否则点了底座画面不动） */
+    const owns = !p.id || (() => {
+      try {
+        const a = JSON.parse(localStorage.getItem('pubg_armory_v1') || '{}');
+        return (a.owned || []).indexOf(p.id) >= 0;
+      } catch (e) { return false; }
+    })();
+    if (owns) lobby.setWeapon(p.id || '');
   });
 
   /* 跑酷：每帧从现有 Parkour 实例取状态来画 */

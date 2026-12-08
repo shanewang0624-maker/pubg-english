@@ -16,6 +16,7 @@ export default class Lobby3D {
     this.group = new THREE_.Group();
     this.angle = 0; this.spin = 0; this.drag = null; this.moved = 0;
     this.season = 's1'; this.wave = 0; this.gunId = ''; this.onceUntil = 0; this.funTimer = 0;
+    this.zoomK = 0; this.zoomTarget = 0; this.zoomKind = null; this.spinBoost = 0; this.ripples = [];
     this.accents = [];
     this.model = null;
     this.state = 'idle';
@@ -287,39 +288,196 @@ export default class Lobby3D {
     });
   }
 
+  /* ============================================================ 3D 空间交互
+   * 射线拾取 + 悬停高亮 + 点击分流（角色 / 武器 / 底座）+ 双击特写。
+   * 画布本身 pointer-events:none，所以监听 document，并让开所有 2D 控件。 */
+  _sfx(k) {
+    try { const S = window.Sound; if (S && S.sfx && S.sfx[k]) S.sfx[k](); } catch (e) {}
+  }
+
+  /* 命中最靠前的可交互物：agent / weapon / base */
+  _hit(cx, cy) {
+    if (!this.group.visible) return null;
+    const rc = this.sm.ray(cx, cy);
+    if (!rc) return null;
+    const list = [];
+    if (this.mummy) list.push({ role: 'agent', obj: this.mummy });
+    if (this.weapon) list.push({ role: 'weapon', obj: this.weapon });
+    (this.pedestals || []).forEach((pd) => {
+      list.push({ role: 'base', obj: pd, gunId: pd.userData.gunId, pd: pd });
+    });
+    let best = null;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      const hits = rc.intersectObject(t.obj, true);
+      for (let j = 0; j < hits.length; j++) {
+        const h = hits[j];
+        if (h.object && h.object.userData && h.object.userData.__noPick) continue;
+        if (!best || h.distance < best.distance) {
+          best = { role: t.role, gunId: t.gunId, pd: t.pd, object: h.object, distance: h.distance };
+        }
+      }
+    }
+    return best;
+  }
+
+  /* 触碰高亮：只动 emissive，不改基础色，松开即还原 */
+  _hl(obj, on, color) {
+    if (!obj) return;
+    obj.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i];
+        if (!m || m.emissive === undefined) continue;
+        if (on) {
+          if (m.__e0 === undefined) {
+            m.__e0 = m.emissive.getHex();
+            m.__ei0 = m.emissiveIntensity;
+          }
+          m.emissive.setHex(color || 0x2f6f8a);
+          m.emissiveIntensity = 0.6;
+        } else if (m.__e0 !== undefined) {
+          m.emissive.setHex(m.__e0);
+          m.emissiveIntensity = m.__ei0;
+          m.__e0 = undefined;
+        }
+      }
+    });
+  }
+
+  _hlTarget(hit, on) {
+    if (!hit) return;
+    const c = this.season === 's2' ? 0x2f6f8a : 0x6a4a12;
+    if (hit.role === 'agent') this._hl(this.mummy, on, c);
+    else if (hit.role === 'weapon') this._hl(this.weapon, on, c);
+    else if (hit.pd) this._hl(hit.pd, on, c);
+  }
+
+  /* 脚下能量波纹 */
+  _ripple(x, color) {
+    const mat = new THREE_.MeshBasicMaterial({
+      color: color || 0xa8f0ff, transparent: true, opacity: 1,
+      side: THREE_.DoubleSide, depthWrite: false, blending: THREE_.AdditiveBlending
+    });
+    const ring = new THREE_.Mesh(new THREE_.RingGeometry(0.5, 0.72, 56), mat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x || 0, 0.09, 0);
+    ring.renderOrder = 5;
+    this.group.add(ring);
+    (this.ripples = this.ripples || []).push({ mesh: ring, t: 0 });
+  }
+
+  /* 双击特写：agent 半身 / weapon 枪身 */
+  _zoomTo(kind) {
+    const p = this.sm.portrait;
+    if (kind === 'agent') {
+      const x = p ? 0.55 : 0.85;
+      /* 头顶到腰带：视口高约 1.45 单位，相机贴到 1.2 */
+      this._zPos = new THREE_.Vector3(x, 1.62, 1.20);
+      this._zLook = new THREE_.Vector3(x, 1.56, 0);
+    } else {
+      const w = this.weapon.position;
+      this._zPos = new THREE_.Vector3(w.x, w.y + 0.06, w.z + 1.35);
+      this._zLook = new THREE_.Vector3(w.x, w.y, w.z);
+    }
+    this.zoomKind = kind;
+    this.zoomTarget = 1;
+  }
+
+  _zoomReset() { this.zoomTarget = 0; this.zoomKind = null; }
+
+  _tap(hit) {
+    if (!hit) { this._zoomReset(); return; }
+    if (hit.role === 'base') {
+      bus.emit('lobby:weapon', { id: hit.gunId });
+      this._sfx('metal');
+      if (hit.pd) hit.pd.userData.flash = 1;
+      this.spinBoost = 2.2;          // 上方主武器快速转一圈
+      return;
+    }
+    if (hit.role === 'weapon') {
+      this.spinBoost = 3.4;
+      this._sfx('bolt');             // 机械上膛
+      setTimeout(() => this._sfx('metal'), 150);
+      return;
+    }
+    // 角色
+    this.wave = 1.8;
+    this.playFun();
+    this._ripple(this.sm.portrait ? 0.55 : 0.85);
+    bus.emit('lobby:agentTap', {});
+  }
+
   _bindInput() {
     const UI = 'button, .lb3-map, .lb4-console, .lb4-top, .lb4-dock4, .lb4-pass, .lb4-poster, .lb4-wpill, .lb3-hit, .lb4-tabs';
-    document.addEventListener('pointerdown', (e) => {
+    const onUI = (e) => !!(e.target && e.target.closest && e.target.closest(UI));
+    const doc = document;
+
+    let hoverTimer = 0, hoverObj = null;
+
+    doc.addEventListener('pointerdown', (e) => {
       if (!this.group.visible) return;
-      if (e.target && e.target.closest && e.target.closest(UI)) return;
+      if (onUI(e)) return;
       this.drag = { x: e.clientX, id: e.pointerId };
-      this.moved = 0; this.spin = 0;
+      this.moved = 0;
+      this.spin = 0;
+      /* 按下即高亮：手感上「摸到了」 */
+      const hit = this._hit(e.clientX, e.clientY);
+      this._downHit = hit;
+      if (hit) this._hlTarget(hit, true);
     });
-    document.addEventListener('pointermove', (e) => {
-      if (!this.drag || e.pointerId !== this.drag.id) return;
-      const dx = e.clientX - this.drag.x;
-      this.drag.x = e.clientX;
-      this.moved += Math.abs(dx);
-      this.angle += dx * 0.45;
-      this.spin = dx * 0.45 * 60;
+
+    doc.addEventListener('pointermove', (e) => {
+      if (this.drag && e.pointerId === this.drag.id) {
+        const dx = e.clientX - this.drag.x;
+        this.drag.x = e.clientX;
+        this.moved += Math.abs(dx);
+        this.angle += dx * 0.45;
+        this.spin = dx * 0.45 * 60;
+        return;
+      }
+      /* 鼠标悬停高亮：节流 90ms，避免每帧射线 */
+      if (e.pointerType !== 'mouse' || onUI(e)) return;
+      const now = performance.now();
+      if (now - hoverTimer < 90) return;
+      hoverTimer = now;
+      const hit = this._hit(e.clientX, e.clientY);
+      const same = hoverObj && hit && hoverObj.object === hit.object;
+      if (!same) {
+        if (hoverObj) this._hlTarget(hoverObj, false);
+        if (hit) this._hlTarget(hit, true);
+        hoverObj = hit;
+        doc.body.style.cursor = hit ? 'pointer' : '';
+      }
     });
+
     const up = (e) => {
       if (!this.drag || (e && e.pointerId !== this.drag.id)) return;
       const tap = this.moved < 8;
+      const downHit = this._downHit;
       this.drag = null;
+      this._downHit = null;
+      if (downHit) this._hlTarget(downHit, false);
       if (!tap) return;
-      const hit = this.sm.pick(e.clientX, e.clientY, this.pickables);
-      if (hit) {
-        let o = hit;
-        while (o && o.userData.gunId === undefined) o = o.parent;
-        if (o) { bus.emit('lobby:weapon', { id: o.userData.gunId }); return; }
+
+      const hit = this._hit(e.clientX, e.clientY) || downHit;
+      const role = hit ? hit.role : null;
+      /* 双击：320ms 内同一目标 -> 特写 / 收回 */
+      const now = performance.now();
+      const last = this._lastTap;
+      this._lastTap = { t: now, role: role };
+      if (last && last.role === role && role && now - last.t < 320) {
+        this._lastTap = null;
+        if (this.zoomTarget === 1 && this.zoomKind === role) this._zoomReset();
+        else this._zoomTo(role);
+        this._sfx('click');
+        return;
       }
-      this.wave = 1.8;
-      this.playFun();
-      bus.emit('lobby:agentTap', {});
+      this._tap(hit);
     };
-    document.addEventListener('pointerup', up);
-    document.addEventListener('pointercancel', up);
+    doc.addEventListener('pointerup', up);
+    doc.addEventListener('pointercancel', up);
   }
 
   setSeason(s) {
@@ -338,8 +496,15 @@ export default class Lobby3D {
 
   onEnter() {
     const p = this.sm.portrait, cam = this.sm.camera;
-    if (p) { cam.position.set(0, 2.25, 5.0); cam.lookAt(0, 1.2, 0); }
-    else { cam.position.set(0, 2.0, 5.9); cam.lookAt(0, 1.05, 0); }
+    const bp = p ? [0, 2.25, 5.0] : [0, 2.0, 5.9];
+    const bl = p ? [0, 1.2, 0] : [0, 1.05, 0];
+    cam.position.set(bp[0], bp[1], bp[2]);
+    cam.lookAt(bl[0], bl[1], bl[2]);
+    /* 双击特写用：基准机位随时可回退 */
+    this._basePos = new THREE_.Vector3(bp[0], bp[1], bp[2]);
+    this._baseLook = new THREE_.Vector3(bl[0], bl[1], bl[2]);
+    this._lookTmp = new THREE_.Vector3().copy(this._baseLook);
+    this.zoomK = this.zoomK || 0;
     if (this.envReady) this.sm.scene.environment = this.envRT.texture;
     this.sm.scene.fog = this.fog;
     this.layout();
@@ -372,6 +537,8 @@ export default class Lobby3D {
         else pd.position.set(-2.6 + i * 1.05, 0.05, 2.2);
       });
     }
+    /* 特写机位依赖当前布局，转屏后要跟着重算 */
+    if (this.zoomTarget === 1 && this.zoomKind) this._zoomTo(this.zoomKind);
   }
 
   onResize() { this.layout(); }
@@ -407,11 +574,48 @@ export default class Lobby3D {
     this.ringB.rotation.z = -t * 0.18;
     const wb = this.weaponBaseY == null ? 1.95 : this.weaponBaseY;
     this.weapon.position.y = wb + Math.sin(t * 1.1) * 0.09;
-    this.weapon.rotation.y += dt * 0.5;                 // 慢速自转
+    /* 点击会注入 spinBoost：快速转一圈再回到常速慢转 */
+    this.spinBoost = (this.spinBoost || 0) * Math.pow(0.94, dt * 60);
+    if (this.spinBoost < 0.02) this.spinBoost = 0;
+    this.weapon.rotation.y += dt * (0.5 + this.spinBoost);
     if (this.pad) { this.pad.rotation.z = t * 0.8; this.pad2.rotation.z = -t * 1.2; }
     this.pedestals && this.pedestals.forEach((p, i) => {
-      if (p.userData.halo) p.userData.halo.scale.setScalar(1 + Math.sin(t * 3 + i) * 0.06);
+      if (!p.userData.halo) return;
+      const fl = p.userData.flash || 0;
+      if (fl > 0) p.userData.flash = Math.max(0, fl - dt * 1.6);
+      p.userData.halo.scale.setScalar(1 + Math.sin(t * 3 + i) * 0.06 + fl * 0.5);
+      if (p.userData.halo.material) {
+        p.userData.halo.material.opacity = fl > 0 ? 1 : 1;
+        p.userData.halo.material.color.setHex(fl > 0 ? 0xffffff : (i === 1 ? 0xf5b942 : 0x6fe3ff));
+      }
     });
+
+    /* 脚下波纹：向外扩散一圈后自毁 */
+    if (this.ripples && this.ripples.length) {
+      for (let i = this.ripples.length - 1; i >= 0; i--) {
+        const r = this.ripples[i];
+        r.t += dt * 1.7;
+        const k = 1 + r.t * 4.6;
+        r.mesh.scale.set(k, k, 1);
+        r.mesh.material.opacity = Math.max(0, 1 - r.t * r.t);
+        if (r.t >= 1) {
+          this.group.remove(r.mesh);
+          r.mesh.geometry.dispose();
+          r.mesh.material.dispose();
+          this.ripples.splice(i, 1);
+        }
+      }
+    }
+
+    /* 双击特写：相机在基准位与特写位之间 lerp */
+    const zt = this.zoomTarget ? 1 : 0;
+    this.zoomK = (this.zoomK || 0) + (zt - (this.zoomK || 0)) * Math.min(1, dt * 5.5);
+    if (this.zoomK > 0.002 && this._zPos && this._basePos) {
+      const cam = this.sm.camera;
+      cam.position.lerpVectors(this._basePos, this._zPos, this.zoomK);
+      this._lookTmp.lerpVectors(this._baseLook, this._zLook, this.zoomK);
+      cam.lookAt(this._lookTmp);
+    }
     this.cone.material.opacity = 0.05 + Math.sin(t * 0.9) * 0.02;
 
     const arr = this.points.geometry.attributes.position.array;

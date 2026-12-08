@@ -125,6 +125,19 @@ class SceneManager {
   }
 
   /* 屏幕坐标 -> 射线拾取（给底座槽位用） */
+  /* 返回 Raycaster：调用方自己 intersectObjects 拿 distance 排序 */
+  ray(clientX, clientY) {
+    if (!this.ok) return null;
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - r.left) / r.width) * 2 - 1,
+      -((clientY - r.top) / r.height) * 2 + 1
+    );
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(ndc, this.camera);
+    return rc;
+  }
+
   pick(clientX, clientY, objects) {
     if (!this.ok) return null;
     const r = this.canvas.getBoundingClientRect();
