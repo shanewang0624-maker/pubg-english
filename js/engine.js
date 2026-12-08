@@ -1311,6 +1311,9 @@
     var track = BGM_FOR_SCREEN[id];
     if (track && S && S.playBgm) S.playBgm(track);
 
+    /* 3D 层：告诉它现在该显示哪个场景（没加载成功时这个对象不存在，2D 照常） */
+    if (window.Game3D) window.Game3D.setScreen(id);
+
     /* 教学/关卡页把 BGM 常驻压到 9%，把声音让给单词与引导；
        回大厅/选关页恢复。语音播放时另有更深的闪避（4.5%）。 */
     if (S && S.enterLearn && S.exitLearn) {
@@ -2155,6 +2158,10 @@
     updateShopDot();
     lb3SyncStage();
     lb3Start();
+    if (window.Game3D) {
+      window.Game3D.setSeason(state.season);
+      window.Game3D.setWeapon(gunSkin() || '');
+    }
     updateDailyDot();
   }
 
@@ -4560,6 +4567,10 @@
 
   var pk = null;
   var scopeStage = null;
+  /* 3D 表现层每帧从这里取跑酷状态（只读，不改任何玩法数据） */
+  window.__getParkour = function () { return pk; };
+  window.__getLevel = function () { return state.level; };
+  window.__getSeason = function () { return state.season; };
 
   function bindParkourInput() {
     var canvas = $('pk-canvas');

@@ -5789,10 +5789,36 @@
     #screen-lobby.lobby4 .lb4-ico.cloud span { display: none; }
   }
 
+  /* ================================================================ 3D 层
+   * 画布固定铺底（z-index 0），所有 .screen 在其上；HUD 与玩法逻辑不变。 */
+  #game-3d-canvas {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    z-index: 0; display: block; pointer-events: none;
+    background: #070a0d;
+  }
+  body.has3d #screen-lobby .lb3-sky,
+  body.has3d #screen-lobby .lb3-veil,
+  body.has3d #screen-lobby .lb3-beams,
+  body.has3d #screen-lobby .lb3-fx,
+  body.has3d #screen-lobby .lb3-stage,
+  body.has3d #screen-lobby .lb4-beam { display: none; }
+  body.has3d #screen-lobby,
+  body.has3d #screen-parkour { background: transparent !important; }
+  /* 窄屏隐藏云同步文字，避免顶栏被挤成竖排 */
+  @media (max-width: 430px) {
+    #screen-lobby .lb4-ico.cloud span { display: none; }
+    #screen-lobby .lb4-ico.cloud { width: 30px; padding: 0; }
+  }
+  body.has3d #pk-canvas { opacity: 0; }
+  /* 跑酷页的 .pk-wrap 自带深色底，会把 3D 画布整个盖住 */
+  body.has3d #screen-parkour .pk-wrap { background: transparent !important; }
+
 </style>
 </head>
 <body>
 <div id="app">
+
+  <canvas id="game-3d-canvas" aria-hidden="true"></canvas>
 
   <header class="hud">
     <div class="hud-left">
@@ -5842,7 +5868,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v114</span>
+      <span class="splash-ver" id="splash-ver">v115</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -6344,8 +6370,9 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=114"></script>
-<script src="js/engine.js?v=114"></script>
+<script src="js/audio.js?v=115"></script>
+<script src="js/engine.js?v=115"></script>
+<script type="module" src="js/3d/main3d.js?v=115"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {
