@@ -5813,6 +5813,48 @@
   /* 跑酷页的 .pk-wrap 自带深色底，会把 3D 画布整个盖住 */
   body.has3d #screen-parkour .pk-wrap { background: transparent !important; }
 
+  /* ================================================================ 3D 跑酷 HUD 重排
+   * 顶部只留「目标词提示 + 进度 + 暂停」，道具与再听收到左右下角，
+   * 中间车道与角色身体区域完全不放控件，避免误触变道。 */
+  body.has3d #screen-parkour .pk-hud {
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    left: 50%; transform: translateX(-50%);
+    padding: 5px 10px; border-radius: 999px;
+    background: rgba(6,12,17,0.46);
+    border: 1px solid rgba(255,255,255,0.08);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  body.has3d #screen-parkour #pk-hint {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    left: 50%; transform: translateX(-50%);
+    max-width: 78%;
+    padding: 4px 12px; border-radius: 999px;
+    background: rgba(6,12,17,0.42);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    font-size: 11px;
+  }
+  body.has3d #screen-parkour #pk-replay {
+    white-space: nowrap;
+    width: auto; min-width: 64px; height: auto;
+    padding: 8px 14px; border-radius: 999px;
+    right: 16px;
+    right: 12px; left: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    top: auto;
+    background: rgba(6,12,17,0.5);
+    border: 1px solid rgba(255,255,255,0.10);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  body.has3d #screen-parkour #pk-thermal {
+    left: 12px; right: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    top: auto;
+    background: rgba(6,12,17,0.5);
+    border: 1px solid rgba(255,255,255,0.10);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  body.has3d #screen-parkour .thumb-pad { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+
 </style>
 </head>
 <body>
@@ -5868,7 +5910,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v115</span>
+      <span class="splash-ver" id="splash-ver">v116</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -6370,9 +6412,9 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=115"></script>
-<script src="js/engine.js?v=115"></script>
-<script type="module" src="js/3d/main3d.js?v=115"></script>
+<script src="js/audio.js?v=116"></script>
+<script src="js/engine.js?v=116"></script>
+<script type="module" src="js/3d/main3d.js?v=116"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {
