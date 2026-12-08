@@ -319,6 +319,8 @@
       desc: '暗金枪身 + 亮金曳光 + 金色枪口焰' },
     { id: 'gun_frost', cat: 'style', name: '冰霜 98K', price: 12000, icon: 'rifle',
       desc: '冰蓝枪身 + 冰蓝激光 + 命中冰晶碎裂' },
+    { id: 'gun_energy', cat: 'style', name: '法老能量手枪', price: 9000, icon: 'rifle',
+      desc: '沙鹰枪身 + 贯穿滑套的绿色能量瓶 + 金色符文饰条' },
     { id: 'trail_aurora', cat: 'style', name: '极光划屏光轨', price: 5000, icon: 'trail',
       desc: '青紫极光双层流光' },
     { id: 'trail_flame', cat: 'style', name: '烈焰划屏光轨', price: 9000, icon: 'trail',
@@ -379,7 +381,7 @@
       var k = armory.equipped.gear.indexOf(id);
       if (k >= 0) armory.equipped.gear.splice(k, 1);
       else armory.equipped.gear.push(id);
-    } else if (id === 'gun_gold' || id === 'gun_frost') {
+    } else if (id === 'gun_gold' || id === 'gun_frost' || id === 'gun_energy') {
       armory.equipped.gunSkin = armory.equipped.gunSkin === id ? '' : id;
     } else if (id === 'trail_aurora' || id === 'trail_flame') {
       armory.equipped.trailSkin = armory.equipped.trailSkin === id ? '' : id;
@@ -401,7 +403,7 @@
       armory.owned.push(id);
       // 买完直接穿上：枪/光轨替换同类，装备默认开启
       if (it.cat === 'gear') { if (armory.equipped.gear.indexOf(id) < 0) armory.equipped.gear.push(id); }
-      else if (id === 'gun_gold' || id === 'gun_frost') armory.equipped.gunSkin = id;
+      else if (id === 'gun_gold' || id === 'gun_frost' || id === 'gun_energy') armory.equipped.gunSkin = id;
       else if (id === 'trail_aurora' || id === 'trail_flame') armory.equipped.trailSkin = id;
     }
     persist();
@@ -1567,7 +1569,9 @@
     return [
       { id: '', img: 'gun_default', name: '制式 M416' },
       { id: 'gun_gold', img: 'gun_gold', name: '黄金 M416' },
-      { id: 'gun_frost', img: 'gun_frost', name: '冰霜 98K' }
+      { id: 'gun_frost', img: 'gun_frost', name: '冰霜 98K' },
+      /* 没有独立缩略图：借用默认枪 + CSS 染色，保证 0 个 404 */
+      { id: 'gun_energy', img: 'gun_default', name: '法老能量手枪', tint: 'energy' }
     ];
   }
 
@@ -1675,6 +1679,7 @@
         im.alt = g.name;
         im.src = lb3GunSrc(g.img);
         im.onerror = function () { this.onerror = null; this.src = lb3GunSrc(g.img).replace('.webp', '.png'); };
+        if (g.tint) im.className = 'tint-' + g.tint;
         b.appendChild(im);
         b.addEventListener('click', function (e) {
           e.stopPropagation();

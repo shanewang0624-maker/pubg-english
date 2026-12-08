@@ -7,7 +7,7 @@ import { makeMummy, poseMummy, makeWeapon, GUN_SPEC } from './Factory.js';
 import { RoomEnvironment } from './RoomEnvironment.js';
 
 const ACCENT = { s1: 0xf59e0b, s2: 0x38bdf8 };
-const GUNS = ['', 'gun_gold', 'gun_frost'];
+const GUNS = ['', 'gun_gold', 'gun_frost', 'gun_energy'];
 const HERO_H = 2.2;
 
 export default class Lobby3D {
@@ -286,7 +286,7 @@ export default class Lobby3D {
     }
     const gun = makeWeapon(this.gunId || '');
     /* 骨骼轴：X 沿手臂、Y 沿骨骼、Z 朝前。实测这组角度枪口正好前下方 30° */
-    gun.scale.setScalar(0.58);
+    gun.scale.setScalar(0.72);
     gun.rotation.set(-0.95, 0, Math.PI / 2);
     gun.position.set(0.02, -0.03, 0.05);
     sk.add(gun);
@@ -591,8 +591,8 @@ export default class Lobby3D {
     if (this.pedestals) {
       this.pedestals.forEach((pd, i) => {
         /* 竖屏：往角色脚前收（z 0.25），别贴在底部电台条下沿，否则点不到 */
-        if (p) pd.position.set(-1.15 + i * 0.90, 0.06, 0.25);
-        else pd.position.set(-1.80 + i * 1.00, 0.06, 1.10);   // 横屏拉开间距，避免圆盘互压
+        if (p) pd.position.set(-1.42 + i * 0.84, 0.06, 0.25);
+        else pd.position.set(-2.16 + i * 0.86, 0.06, 1.10);   // 横屏 4 个一字排开
       });
     }
     /* 特写机位依赖当前布局，转屏后要跟着重算 */

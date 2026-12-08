@@ -5899,6 +5899,11 @@
     body.has3d #screen-lobby .lb4-quick { display: none; }
   }
 
+  /* 法老能量手枪的槽位缩略图：复用默认枪 + 染色，避免请求不存在的 webp */
+  .lb3-slot img.tint-energy {
+    filter: hue-rotate(78deg) saturate(1.75) brightness(1.12);
+  }
+
 </style>
 </head>
 <body>
@@ -5954,7 +5959,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v123</span>
+      <span class="splash-ver" id="splash-ver">v124</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -6456,9 +6461,9 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=123"></script>
-<script src="js/engine.js?v=123"></script>
-<script type="module" src="js/3d/main3d.js?v=123"></script>
+<script src="js/audio.js?v=124"></script>
+<script src="js/engine.js?v=124"></script>
+<script type="module" src="js/3d/main3d.js?v=124"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {

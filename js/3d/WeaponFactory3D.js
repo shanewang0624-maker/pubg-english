@@ -36,7 +36,7 @@ export function makeWeapon(id) {
       emissive: 0x3a2508, emissiveIntensity: 0.35
     });
     const steel = new THREE_.MeshStandardMaterial({
-      color: 0x2b333b, metalness: 0.94, roughness: 0.28, envMapIntensity: 1.7
+      color: 0x222a31, metalness: 0.86, roughness: 0.38, envMapIntensity: 1.0
     });
     const energy = new THREE_.MeshStandardMaterial({
       color: 0x38ffa8, emissive: 0x18ff92, emissiveIntensity: 1.9,
@@ -49,20 +49,27 @@ export function makeWeapon(id) {
     g.add(slide);
 
     // 滑套侧面能量瓶（横向圆柱，前后各一个金属封头）
-    const bottle = new THREE_.Mesh(new THREE_.CylinderGeometry(0.052, 0.052, 0.44, 20), energy);
-    bottle.rotation.z = Math.PI / 2;
-    bottle.position.set(0.15, 0.105, 0.074);
-    const capF = new THREE_.Mesh(new THREE_.CylinderGeometry(0.058, 0.058, 0.05, 16), gold);
-    capF.rotation.z = Math.PI / 2; capF.position.set(0.39, 0.105, 0.074);
-    const capB = capF.clone(); capB.position.x = -0.09;
-    g.add(bottle, capF, capB);
+    /* 两侧对称各一组：手持翻转时总有一面对着镜头，绿瓶不会藏在里侧 */
+    [1, -1].forEach((side) => {
+      const zz = 0.074 * side;
+      const bottle = new THREE_.Mesh(new THREE_.CylinderGeometry(0.05, 0.05, 0.44, 20), energy);
+      bottle.rotation.z = Math.PI / 2;
+      bottle.position.set(0.15, 0.105, zz);
+      const capF = new THREE_.Mesh(new THREE_.CylinderGeometry(0.056, 0.056, 0.05, 16), gold);
+      capF.rotation.z = Math.PI / 2; capF.position.set(0.39, 0.105, zz);
+      const capB = capF.clone(); capB.position.x = -0.09;
+      g.add(bottle, capF, capB);
+    });
 
     // 能量瓶下方的金色符文条
-    const trim = new THREE_.Mesh(new THREE_.BoxGeometry(0.66, 0.02, 0.012), gold);
-    trim.position.set(0.14, 0.032, 0.076);
-    const trim2 = new THREE_.Mesh(new THREE_.BoxGeometry(0.66, 0.02, 0.012), gold);
-    trim2.position.set(0.14, 0.176, 0.076);
-    g.add(trim, trim2);
+    [1, -1].forEach((side) => {
+      const zz = 0.076 * side;
+      const t1 = new THREE_.Mesh(new THREE_.BoxGeometry(0.66, 0.02, 0.012), gold);
+      t1.position.set(0.14, 0.032, zz);
+      const t2 = new THREE_.Mesh(new THREE_.BoxGeometry(0.66, 0.02, 0.012), gold);
+      t2.position.set(0.14, 0.176, zz);
+      g.add(t1, t2);
+    });
 
     // 枪管 + 枪口制退器（带散热槽）
     const bar = new THREE_.Mesh(new THREE_.CylinderGeometry(0.033, 0.033, 0.18, 14), steel);
