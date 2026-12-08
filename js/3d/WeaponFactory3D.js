@@ -20,10 +20,11 @@ export function makeWeapon(id) {
   const spec = GUN_SPEC[id] || GUN_SPEC[''];
   const g = new THREE_.Group();
   const mat = new THREE_.MeshStandardMaterial({
-    color: spec.color, metalness: 0.78, roughness: 0.28,
+    color: spec.color, metalness: 0.92, roughness: 0.16,
+    envMapIntensity: 1.8,
     emissive: spec.glow || 0x000000, emissiveIntensity: spec.glow ? 1.0 : 0
   });
-  const dark = new THREE_.MeshStandardMaterial({ color: 0x1a2128, metalness: 0.6, roughness: 0.45 });
+  const dark = new THREE_.MeshStandardMaterial({ color: 0x232c35, metalness: 0.85, roughness: 0.25, envMapIntensity: 1.6 });
   const half = spec.barrel * 0.5;
 
   // 枪管（狙击枪明显更长更粗）

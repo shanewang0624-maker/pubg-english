@@ -5863,6 +5863,35 @@
   body.has3d #screen-gunfight canvas { opacity: 0; }
   body.has3d #screen-evac .evac-wrap { background: transparent !important; }
 
+  /* ---- 大厅竖屏两处排版修复 ---- */
+  /* 1) 登录同步：禁止竖排折行 */
+  #screen-lobby .lb4-ico.cloud,
+  #screen-lobby .lb4-ico.cloud span,
+  #screen-lobby #cloud-label {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    writing-mode: horizontal-tb !important;
+  }
+  /* 窄屏直接只留图标，避免顶栏被挤 */
+  @media (max-width: 430px) {
+    #screen-lobby #cloud-label { display: none !important; }
+    #screen-lobby .lb4-ico.cloud { width: 30px !important; padding: 0 !important; }
+  }
+  /* 2) 竖屏：电台口令条挪到「开始行动」正上方独立一行，不被金色按钮压住 */
+  @media (orientation: portrait) {
+    body.has3d #screen-lobby .lb4-dock4 {
+      left: 14px; right: 14px;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px) + 168px);
+      align-items: stretch;
+    }
+    body.has3d #screen-lobby .lb4-radio {
+      max-width: none; width: 100%;
+      justify-content: space-between;
+      font-size: 10px;
+    }
+    body.has3d #screen-lobby .lb4-quick { display: none; }
+  }
+
 </style>
 </head>
 <body>
@@ -5918,7 +5947,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v117</span>
+      <span class="splash-ver" id="splash-ver">v118</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -6420,9 +6449,9 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=117"></script>
-<script src="js/engine.js?v=117"></script>
-<script type="module" src="js/3d/main3d.js?v=117"></script>
+<script src="js/audio.js?v=118"></script>
+<script src="js/engine.js?v=118"></script>
+<script type="module" src="js/3d/main3d.js?v=118"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   window.addEventListener('load', function () {
