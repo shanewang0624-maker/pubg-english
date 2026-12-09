@@ -18,6 +18,13 @@ const THEMES = {
 };
 
 const DUST_N = 170;
+/* 靶机：视距 8.0~9.8 m（拉近才有压迫感），模型再放大到 2.8 倍；
+   屏幕尺寸仍按 depth/12.6 补偿，点击热区与视觉大小不会脱钩 */
+const DRONE_SCALE = 2.8;
+const DRONE_D0 = 8.2;         // 最近一架
+const DRONE_STEP = 0.7;       // 三档前后错落
+const DRONE_WOBBLE = 0.25;    // 巡航时的前后推拉
+const DRONE_REF_DEPTH = 12.6; // 缩放补偿的基准景深
 /* 场地地面压低 3.2 m：2D 靶标在屏幕下半屏时，固定景深换算出来会低于 y=0，
    地板抬高就会把靶机吃掉（实测一架无人机掉到 y=-0.8 看不见） */
 const GROUND_Y = -3.2;
@@ -35,6 +42,8 @@ export default class Shooting3D {
     this.chunks = [];
     this.st = null;
     this.sway = 0;
+    this.aimK = 0;
+    this.aimTarget = 0;
     this.recoil = 0;
     this.flashT = 0;
     this.shotLatch = false;
@@ -231,6 +240,23 @@ export default class Shooting3D {
     return this._sky;
   }
 
+  /* 旋翼残影贴图：中心透、外圈一圈柔和亮环，叠成「转起来的虚影」 */
+  _rotorGlowTex() {
+    if (this._rotorTex) return this._rotorTex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+    grd.addColorStop(0, 'rgba(190,235,255,0.05)');
+    grd.addColorStop(0.55, 'rgba(170,225,255,0.16)');
+    grd.addColorStop(0.86, 'rgba(200,240,255,0.42)');
+    grd.addColorStop(1, 'rgba(160,220,255,0)');
+    g.fillStyle = grd;
+    g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
+    this._rotorTex = new THREE_.CanvasTexture(c);
+    return this._rotorTex;
+  }
+
   _facadeTex() {
     if (this._facade) return this._facade;
     const c = document.createElement('canvas');
@@ -410,11 +436,40 @@ export default class Shooting3D {
     [...d.children].forEach((c) => {
       if (!board || c !== board.mesh) d.remove(c);
     });
-    copy.scale.setScalar(2.0);
+    copy.scale.setScalar(DRONE_SCALE);
     copy.traverse((o) => {
       if (o.material && o.material.emissive) o.material.emissive.setHex(0x0e1216);
+      /* 桨叶金属度提一档，转动时才有反光条 */
+      if (/^rotor_/i.test(o.name || '')) {
+        o.traverse((m2) => {
+          if (m2.isMesh && m2.material) {
+            if ('metalness' in m2.material) m2.material.metalness = 0.85;
+            if ('roughness' in m2.material) m2.material.roughness = 0.32;
+          }
+        });
+      }
     });
+
+    /* 旋翼残影：每片桨叶罩一个半透明光盘（跟随 rotor 节点一起转，
+       盘是圆的所以看不出转动，但整体的模糊感就是「在高速转」） */
+    const glowTex = this._rotorGlowTex();
+    rotors.forEach((r) => {
+      const disc = new THREE_.Mesh(new THREE_.CircleGeometry(0.44, 26),
+        new THREE_.MeshBasicMaterial({
+          map: glowTex, transparent: true, opacity: 0.26,
+          blending: THREE_.AdditiveBlending, depthWrite: false, side: THREE_.DoubleSide
+        }));
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = 0.02;
+      r.add(disc);
+    });
+
     d.add(copy);
+    /* 单词牌挪到桨叶上方：先量缩放后的机身包围盒，再留 0.55 的余量 */
+    if (board) {
+      const bb = new THREE_.Box3().setFromObject(copy);
+      board.mesh.position.y = bb.max.y + 0.55;
+    }
     d.userData.rotors = rotors;
     d.userData.real = true;
     d.userData.lamp = null;
@@ -528,15 +583,17 @@ export default class Shooting3D {
     const list = st.targets || st.bots || [];
     const ask = st.askWord || st.currentAsk || st.ask || null;
     const tanK = Math.tan((cam.fov * Math.PI) / 360) / Math.tan((base * Math.PI) / 360);
+    /* 开镜 = 端枪：枪往中间抬；枪战（腰射）保持右下角 */
+    this.aimTarget = isScope ? 1 : 0;
 
     for (let i = 0; i < this.drones.length; i++) {
       const d = this.drones[i], o = list[i];
       if (!o) { d.visible = false; continue; }
       /* 先按这一帧的屏幕坐标落位，命中帧的爆点才不会停在上一步的位置 */
       const fly0 = d.userData.fly || 0;
-      const depth0 = 12.6 + (i % 3) * 2.1 + Math.sin(now * 0.55 + fly0) * 2.3;
+      const depth0 = DRONE_D0 + (i % 3) * DRONE_STEP + Math.sin(now * 0.55 + fly0) * DRONE_WOBBLE;
       const p0 = this._worldAt(st, o.x, o.y, depth0);
-      d.position.set(p0.x, p0.y + Math.sin(now * 1.15 + fly0) * 0.32, p0.z);
+      d.position.set(p0.x, p0.y + Math.sin(now * 1.15 + fly0) * 0.2, p0.z);
       const dead = o.alive === false || o.dead || o.gone || o.resolved;
       const key = i + ':' + (o.word ? o.word.id : '');
       if (dead) {
@@ -553,7 +610,7 @@ export default class Shooting3D {
       const fly = d.userData.fly || 0;
       const depth = depth0;
       /* 深度/焦距变化用缩放补偿，屏幕尺寸恒定 -> 视觉大小与点击热区始终一致 */
-      const k = (depth / 12.6) * tanK;
+      const k = (depth / DRONE_REF_DEPTH) * tanK;
       d.scale.setScalar(k);
       d.rotation.z = Math.sin(now * 0.9 + fly) * 0.1;
       d.userData.board.setWord(o.word, !!(ask && o.word && ask.id === o.word.id));
@@ -602,17 +659,35 @@ export default class Shooting3D {
     const hw = hh * cam.aspect;
 
     if (this._realGun) {
-      /* 这把 glb 的长轴躺在 +Z 上，绕 X 转 -90° 才是「枪管朝画面深处」；
-         直接给 yaw 会看到枪身侧面，像个摆件 */
-      const gs = this.sm.portrait ? 0.78 : 1.2;
-      if (Math.abs(this.gun.scale.x - gs) > 0.01) this.gun.scale.setScalar(gs);
-      const dist = this.sm.portrait ? 2.6 : 2.2;
-      const x = hw * (0.52 + this.sway * 0.62) + breathX;
-      const y = -hh * (this.sm.portrait ? 0.8 : 0.62) + breathY - rec * 0.06;
-      const z = -dist + rec * 0.2;
+      /* 这把 glb 的长轴躺在 +Z 上，绕 X 转 -90° 才是「枪管朝画面深处」。
+         腰射位：右下角、斜指画面中心偏左；开镜位：往中间抬、偏航收平。
+         hw/hh 统一按 d=1.9 的基准算，两个机位共用同一套比例 */
+      this.aimK += ((this.aimTarget || 0) - this.aimK) * 0.14;
+      const a = this.aimK;
+      const gs = (this.sm.portrait ? 0.78 : 0.72) * (1 + a * 0.06);
+      if (Math.abs(this.gun.scale.x - gs) > 0.005) this.gun.scale.setScalar(gs);
+
+      const hipX = hw * (0.30 + this.sway * 0.5);
+      const hipY = -hh * 0.45 + breathY;
+      const hipZ = -1.15;
+      const hipRY = -0.66 + this.sway * 0.3;
+
+      /* 开镜位不能「抬到正中」：这把枪腰射时枪管朝左上，抬到正中就会
+         竖着杵在准星上、把靶子盖住。改成往中间收、同时压低一点，
+         让枪管顶到 60% 高度就停，准星和靶子都露出来 */
+      const adsX = hw * (0.20 + this.sway * 0.3);
+      const adsY = -hh * 0.56 + breathY;
+      const adsZ = -1.00;
+      const adsRY = -0.56 + this.sway * 0.22;
+
+      const x = hipX + (adsX - hipX) * a + rec * 0.05;
+      const y = hipY + (adsY - hipY) * a - rec * 0.07;
+      const z = hipZ + (adsZ - hipZ) * a + rec * 0.16;
+      const ry = hipRY + (adsRY - hipRY) * a;
+
       this.gun.position.set(x, y, z);
-      this.gun.rotation.set(-Math.PI / 2 - rec * 0.18, -0.8 + this.sway * 0.35, 0.08);
-      /* 枪口在本地 -Z 端，转了 90° 后落在世界 -Y 方向，往前推 0.95 就是枪口 */
+      /* 后坐方向与枪管一致：枪口在左上，回弹就往右下方 */
+      this.gun.rotation.set(-Math.PI / 2 - rec * 0.2, ry, -0.08 + a * 0.06);
       this._gunMuzzle = new THREE_.Vector3(x, y + 0.95 * gs, z).applyMatrix4(cam.matrixWorld);
     } else {
       this.gun.position
