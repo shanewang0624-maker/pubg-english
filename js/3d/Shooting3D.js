@@ -95,7 +95,7 @@ export default class Shooting3D {
     this.gun.visible = false;
     this.group.add(this.gun);
 
-    this.gunLight = new THREE_.PointLight(0xffd7a8, 20, 4.2, 2);
+    this.gunLight = new THREE_.PointLight(0xffd7a8, 30, 3.6, 2);
     this.group.add(this.gunLight);
 
     /* 枪口火光：一张径向渐变片，开火时亮 60ms */
@@ -604,11 +604,11 @@ export default class Shooting3D {
     if (this._realGun) {
       /* 这把 glb 的长轴躺在 +Z 上，绕 X 转 -90° 才是「枪管朝画面深处」；
          直接给 yaw 会看到枪身侧面，像个摆件 */
-      const gs = this.sm.portrait ? 0.72 : 1.2;
+      const gs = this.sm.portrait ? 0.78 : 1.2;
       if (Math.abs(this.gun.scale.x - gs) > 0.01) this.gun.scale.setScalar(gs);
       const dist = this.sm.portrait ? 2.6 : 2.2;
       const x = hw * (0.52 + this.sway * 0.62) + breathX;
-      const y = -hh * (this.sm.portrait ? 0.94 : 0.62) + breathY - rec * 0.06;
+      const y = -hh * (this.sm.portrait ? 0.8 : 0.62) + breathY - rec * 0.06;
       const z = -dist + rec * 0.2;
       this.gun.position.set(x, y, z);
       this.gun.rotation.set(-Math.PI / 2 - rec * 0.18, -0.8 + this.sway * 0.35, 0.08);
@@ -625,9 +625,12 @@ export default class Shooting3D {
     }
 
     if (this.gunLight) {
-      this.gunLight.position.copy(cam.position).add(
-        new THREE_.Vector3(0, -0.12, -0.95).applyQuaternion(cam.quaternion)
-      );
+      /* 补光跟着枪走：枪现在压到画面右下角，固定在相机前方的灯照不到它 */
+      this.gunLight.position.copy(this.gun.position).applyMatrix4(cam.matrixWorld);
+      this.gunLight.position.y += 0.32;
+      this.gunLight.position.z += 0.45;
+      this.gunLight.intensity = 30;
+      this.gunLight.distance = 3.6;
     }
     if (this.muzzle && this.muzzle.visible && this._gunMuzzle) {
       this.muzzle.position.copy(this._gunMuzzle);
