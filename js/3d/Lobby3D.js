@@ -359,7 +359,7 @@ export default class Lobby3D {
     this.weaponMesh = makeWeapon(id);
     this.weapon.add(this.weaponMesh);
     loadManifest().then((man) => {
-      const path = modelPath(man, 'weapon', id || 'default');
+      const path = modelPath(man, 'weapon', id || 'gun_default');
       if (!path) return;
       /* 武器按真实尺寸建模，原样使用 + 保留金属材质 */
       loadModel(path, 1, null, { keepScale: true, raw: true }).then((m) => {
@@ -394,6 +394,43 @@ export default class Lobby3D {
     gun.visible = !this.playing;
     if (this.weapon) this.weapon.visible = false;
     this._handPulse();
+
+    /* 真枪模型：manifest 登记了就用 glb 顶掉拼装体。
+       模型原点在枪身中段底部（Tripo 惯例），握把在手心需要沿枪身方向往回拉一段 */
+    const wantedId = this.gunId || '';
+    loadManifest().then((man) => {
+      const path = modelPath(man, 'weapon', wantedId || 'gun_default');
+      if (!path) return;
+      loadModel(path, 1, null, { keepScale: true, raw: true }).then((m) => {
+        if (!m || !m.object) return;
+        if (this.gunId !== wantedId || !this.model || !this.model.socket) return;
+        /* 程序化枪的约定是「枪口 +X、上方 +Y、握把在 -X」，
+           真模型的枪身沿 Z 铺开（-0.5~0.5）、贴地原点。先把它转成 +X 朝前，
+           再把握把位移到 wrap 原点，最后套用原来那套校准好的姿态 */
+        /* 模型已是真实尺寸（0.95 m）、原点在握把、枪口朝 -Z；
+           程序化枪的约定是「枪口 +X」，所以内层绕 Y 转 -90° 把 -Z 送到 +X，
+           外层沿用原来校准好的挂枪姿态，原点在握把就不用再补位移 */
+        const wrap = new THREE_.Group();
+        wrap.scale.setScalar(1.15);
+        wrap.rotation.set(-1.12, 0.5, Math.PI / 2);
+        wrap.position.set(0.10, -0.03, 0.05);
+
+        const raw = m.object;
+        raw.rotation.y = -Math.PI / 2;
+        raw.position.set(0, 0, 0);
+        wrap.add(raw);
+        sk.add(wrap);
+        const real = wrap;
+        if (this.handGun && this.handGun !== real) {
+          sk.remove(this.handGun);
+          this.handGun.traverse && this.handGun.traverse((o) => {
+            if (o.isMesh && o.geometry) o.geometry.dispose();
+          });
+        }
+        this.handGun = real;
+        real.visible = !this.playing;
+      });
+    });
   }
 
   /* 换枪瞬间在脚下爆一圈青金脉冲（原来是手部球体，球一旦没被回收就永远糊在枪上） */

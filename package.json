@@ -1,0 +1,14 @@
+{
+  "name": "pubg-english-tools",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "离线模型预处理工具（不参与线上构建）",
+  "scripts": {
+    "prepare-assets": "node tools/prepare_glb.mjs",
+    "pack": "node tools/pack_glb.mjs"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.0.0"
+  }
+}

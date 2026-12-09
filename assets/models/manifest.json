@@ -1,5 +1,10 @@
 {
-  "_comment": "模型清单：把 glb 放进 assets/models/ 后，把对应值改成文件名即可热插拔；保持 null 则使用程序化占位体（不会发起任何 404 请求）。",
+  "_comment": "模型清单：把 glb 放进对应目录后，把文件名填进来即可热插拔；留空则继续用程序化占位体（不发请求）。",
   "mummy": "mummy.glb",
-  "weapons": {}
+  "weapons": {
+    "gun_default": "gun_default.glb"
+  },
+  "props": {
+    "drone": "drone.glb"
+  }
 }

@@ -2,3 +2,4 @@
 *.log
 .DS_Store
 .workbuddy/
+node_modules/

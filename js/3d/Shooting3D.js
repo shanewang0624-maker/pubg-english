@@ -8,6 +8,7 @@
 import { THREE_, bus } from './SceneManager.js';
 import { Board } from './Board.js';
 import { makeWeapon } from './WeaponFactory3D.js';
+import { loadManifest, loadModel, modelPath } from './ModelLoader.js';
 
 const THEMES = {
   metro:   { fog: 0x0b1218, wall: 0x141c24, accent: 0x6fe3ff },
@@ -71,8 +72,45 @@ export default class Shooting3D {
     });
     this.group.add(this.gun);
 
+    /* 真枪模型热插拔：manifest 里登记了就用 glb 换掉程序化枪，
+       没登记就继续用拼装体（不发请求，保证 0 404） */
+    loadManifest().then((man) => {
+      const id = (window.__gunSkin && window.__gunSkin()) || '';
+      const path = modelPath(man, 'weapon', id || 'gun_default');
+      if (!path) return;
+      loadModel(path, 1, null, { keepScale: true, raw: true }).then((m) => {
+        if (!m || !m.object) return;
+        this.group.remove(this.gun);
+        /* ModelLoader 有缓存：大厅和开镜拿的是同一个 object，直接 add 会把大厅那把
+           从手骨骼上抢走，所以这里克隆一份 */
+        const g2 = m.object.clone(true);
+        g2.scale.setScalar(1);      // 模型已归一化到 0.95 m，不再缩放
+        this.sm.scene.add(this.sm.camera);   // 相机进场景，子物体才会被渲染
+        this.sm.camera.add(g2);              // 挂相机 = 天然的第一人称空间
+        this.gun = g2;
+        this._realGun = true;
+        this.gun.traverse((o) => {
+          if (o.material && o.material.emissive && o.material.emissive.getHex() === 0) {
+            o.material.emissive.setHex(0x120c06);
+          }
+        });
+      });
+    });
+
     // 无人机池
     for (let i = 0; i < 6; i++) this.drones.push(this._makeDrone());
+
+    /* 无人机真模型：manifest 登记了就用 glb 顶掉圆柱占位体，
+       旋翼节点（rotor_1~4 / prop_1 / propeller_1）交给 update() 驱动自转 */
+    loadManifest().then((man) => {
+      const path = modelPath(man, 'prop', 'drone');
+      if (!path) return;
+      loadModel(path, 1, null, { keepScale: true, raw: true }).then((m) => {
+        if (!m || !m.object) return;
+        this.droneProto = m.object;
+        this.drones.forEach((d) => this._applyRealDrone(d));
+      });
+    });
 
     // 曳光与残骸池
     for (let i = 0; i < 4; i++) {
@@ -120,6 +158,26 @@ export default class Shooting3D {
     g.visible = false;
     this.group.add(g);
     return g;
+  }
+
+  /* 把占位无人机换成真模型：保留词牌，机身整体替换，旋翼节点接管自转 */
+  _applyRealDrone(d) {
+    const proto = this.droneProto;
+    if (!proto || !d || d.userData.real) return;
+    const rotors = [];
+    const copy = proto.clone(true);
+    copy.traverse((n) => {
+      if (/^(rotor|prop|propeller)[_-]?\d/i.test(n.name || '')) rotors.push(n);
+    });
+    if (!rotors.length) return;          // 没有旋翼节点就不换，避免丢掉动画
+    const board = d.userData.board;
+    [...d.children].forEach((c) => {
+      if (!board || c !== board.mesh) d.remove(c);
+    });
+    d.add(copy);
+    d.userData.rotors = rotors;
+    d.userData.real = true;
+    d.userData.lamp = null;
   }
 
   setTheme(name) {
@@ -178,13 +236,29 @@ export default class Shooting3D {
     const bob = Math.sin(performance.now() / 260) * 0.015;
     /* 按视锥实际半宽/半高摆枪：竖屏 aspect 只有 0.46，写死 x 会跑到画外 */
     const d = 1.95, hh = Math.tan((cam.fov * Math.PI / 180) / 2) * d, hw = hh * cam.aspect;
-    this.gun.position
-      .set(hw * (0.52 + gx * 0.5), -hh * 0.56 + bob, -d)
-      .applyMatrix4(cam.matrixWorld);
-    this.gun.quaternion.copy(cam.quaternion);
-    this.gun.rotateY(gx * 0.35);
-    this._gunMuzzle = new THREE_.Vector3(hw * (0.52 + gx * 0.5), -hh * 0.40 + bob, -(d + 0.8))
-      .applyMatrix4(cam.matrixWorld);
+    if (this._realGun) {
+      /* 挂在相机下的局部坐标：握把在原点、枪口朝 -Z，直接给相机空间里的位移 */
+      this.gun.visible = this.group.visible;
+      this.gun.position.set(hw * (0.5 + gx * 0.4), -hh * 0.58 + bob, -1.9);
+      this.gun.quaternion.set(0, 0, 0, 1);
+      /* 枪口略朝画面中心收，避免枪身看起来直上直下 */
+      this.gun.rotation.set(-0.06, -0.34 + gx * 0.3, 0.04);
+    } else {
+      this.gun.position
+        .set(hw * (0.52 + gx * 0.5), -hh * 0.56 + bob, -d)
+        .applyMatrix4(cam.matrixWorld);
+      this.gun.quaternion.copy(cam.quaternion);
+      this.gun.rotateY(gx * 0.35);
+    }
+    this._gunMuzzle = new THREE_.Vector3(0, 0, 0);
+    if (this._realGun) {
+      cam.updateMatrixWorld();
+      this._gunMuzzle.copy(new THREE_.Vector3(hw * (0.46 + gx * 0.45), -hh * 0.50 + bob, -2.35)
+        .applyMatrix4(cam.matrixWorld));
+    } else {
+      this._gunMuzzle.copy(new THREE_.Vector3(hw * (0.52 + gx * 0.5), -hh * 0.40 + bob, -(d + 0.8))
+        .applyMatrix4(cam.matrixWorld));
+    }
     if (this.gunLight) {
       this.gunLight.position.copy(cam.position).add(
         new THREE_.Vector3(0, -0.15, -0.9).applyQuaternion(cam.quaternion)
