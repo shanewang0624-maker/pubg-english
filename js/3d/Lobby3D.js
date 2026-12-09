@@ -361,7 +361,8 @@ export default class Lobby3D {
     loadManifest().then((man) => {
       const path = modelPath(man, 'weapon', id || 'default');
       if (!path) return;
-      loadModel(path, 1.6).then((m) => {
+      /* 武器按真实尺寸建模，原样使用 + 保留金属材质 */
+      loadModel(path, 1, null, { keepScale: true, raw: true }).then((m) => {
         if (!m || this.gunId !== id) return;
         this.weapon.remove(this.weaponMesh);
         this.weapon.add(m.object);

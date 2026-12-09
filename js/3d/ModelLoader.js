@@ -67,8 +67,10 @@ function pickClips(clips) {
  * 载入一个模型；返回 { object, mixer, actions, hasClips }
  * 不存在时返回 null（调用方继续用占位体）
  */
-export function loadModel(path, targetHeight, faceY) {
-  const key = path + '@' + targetHeight + (faceY == null ? '' : '@' + faceY.toFixed(3));
+export function loadModel(path, targetHeight, faceY, opts) {
+  opts = opts || {};
+  const key = path + '@' + targetHeight + (faceY == null ? '' : '@' + faceY.toFixed(3)) +
+              (opts.raw ? '#raw' : '') + (opts.keepScale ? '#keep' : '');
   if (cache[key]) return cache[key];
   const p = new Promise((resolve) => {
     let loader;
@@ -87,9 +89,14 @@ export function loadModel(path, targetHeight, faceY) {
       obj.rotation.y = faceY == null
         ? (targetHeight === 2.2 ? -Math.PI / 2 : 0)
         : faceY;
-      normalize(obj, targetHeight);
-      /* RoomEnvironment 的强反射会把白绷带打成死白，压低环境光贡献 */
+      /* 武器/道具按真实尺寸建模时不能按「身高」归一化：枪的高度只有几厘米，
+         归一化会把它吹成 1.6 米长的巨物；这类资产走 keepScale 原样使用 */
+      if (!opts.keepScale) normalize(obj, targetHeight);
+      /* RoomEnvironment 的强反射会把白绷带打成死白，压低环境光贡献。
+         但武器/无人机是金属，降级后会被磨成塑料，raw 模式跳过这一步 */
       obj.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        if (opts.raw) { o.frustumCulled = false; return; }
         if (!o.isMesh || !o.material) return;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (let i = 0; i < mats.length; i++) {
@@ -161,6 +168,10 @@ export function modelPath(manifest, kind, id) {
   if (kind === 'weapon') {
     const f = manifest.weapons && manifest.weapons[id];
     return f ? 'assets/models/weapons/' + f : null;
+  }
+  if (kind === 'prop') {
+    const f = manifest.props && manifest.props[id];
+    return f ? 'assets/models/props/' + f : null;
   }
   return null;
 }
