@@ -513,6 +513,42 @@ export default class Lobby3D {
     return 'legs';
   }
 
+  /* 软命中：射线打空时用角色包围盒在屏幕上的投影兜底。
+   * 模型是分腿站姿，两腿之间有一条空隙，点在空隙里会完全没反应，
+   * 手感上像「点了人却不动」。这里把包围盒内、但没打中网格的点也收下，
+   * 并按屏幕高度比例分头/躯干/腿。 */
+  _hitSoft(cx, cy) {
+    const m = this.mummy;
+    if (!m || !m.visible) return null;
+    const cam = this.sm.camera;
+    if (!cam) return null;
+    if (!this._softBox) this._softBox = new THREE_.Box3();
+    const box = this._softBox;
+    m.updateMatrixWorld();
+    box.setFromObject(m);
+    if (box.isEmpty()) return null;
+
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const W = window.innerWidth, H = window.innerHeight;
+    const v = new THREE_.Vector3();
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+      v.project(cam);
+      const px = (v.x * 0.5 + 0.5) * W;
+      const py = (-v.y * 0.5 + 0.5) * H;
+      if (px < x0) x0 = px;
+      if (px > x1) x1 = px;
+      if (py < y0) y0 = py;
+      if (py > y1) y1 = py;
+    }
+    const pad = 6;
+    if (cx < x0 - pad || cx > x1 + pad || cy < y0 - pad || cy > y1 + pad) return null;
+
+    const t = (y1 - cy) / Math.max(1, y1 - y0); // 0=脚底 1=头顶
+    const part = t > 0.70 ? 'head' : t > 0.34 ? 'body' : 'legs';
+    return { role: 'agent', soft: true, part, point: null };
+  }
+
   _tap(hit) {
     if (!hit) { this._zoomReset(); return; }
     if (hit.role === 'weapon') {
@@ -522,7 +558,7 @@ export default class Lobby3D {
       return;
     }
     /* 角色：按部位分流动作池 + 英文短气泡 + 脚下能量波纹 */
-    const part = this._partOf(hit);
+    const part = hit.part || this._partOf(hit);
     const spec = PART_POOL[part] || PART_POOL.body;
     const m = this.model;
     let played = false;
@@ -592,7 +628,7 @@ export default class Lobby3D {
       if (downHit) this._hlTarget(downHit, false);
       if (!tap) return;
 
-      const hit = this._hit(e.clientX, e.clientY) || downHit;
+      const hit = this._hit(e.clientX, e.clientY) || downHit || this._hitSoft(e.clientX, e.clientY);
       const role = hit ? hit.role : null;
       /* 双击：320ms 内同一目标 -> 特写 / 收回 */
       const now = performance.now();
