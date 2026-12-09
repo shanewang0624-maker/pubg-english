@@ -27,7 +27,7 @@ export default class Lobby3D {
     this._buildStage();
     this._buildMummy();
     this._buildWeapon();
-    this._buildPedestals();
+    /* 切枪圆环已移除：换枪走右上角胶囊/军火库 */
     this._bindInput();
   }
 
@@ -85,40 +85,7 @@ export default class Lobby3D {
     const bronze = new THREE_.MeshStandardMaterial({ color: 0x6b4a26, roughness: 0.42, metalness: 0.78 });
     const runeA = new THREE_.MeshBasicMaterial({ color: 0x8fe6ff });
     const runeB = new THREE_.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.55 });
-    this.pillars = [];
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.26;   // 避开镜头正后方的中轴
-      const p = new THREE_.Group();
-      const shaft = new THREE_.Mesh(new THREE_.CylinderGeometry(0.9, 1.05, 11, 20), stone);
-      shaft.position.y = 5.5;
-      const base1 = new THREE_.Mesh(new THREE_.BoxGeometry(2.8, 0.5, 2.8), bronze); base1.position.y = 0.25;
-      const base2 = new THREE_.Mesh(new THREE_.BoxGeometry(2.3, 0.4, 2.3), stone); base2.position.y = 0.7;
-      const cap = new THREE_.Mesh(new THREE_.BoxGeometry(2.6, 0.6, 2.6), bronze); cap.position.y = 11.3;
-      const cap2 = new THREE_.Mesh(new THREE_.CylinderGeometry(1.3, 1.0, 0.5, 20), bronze); cap2.position.y = 10.8;
-      p.add(shaft, base1, base2, cap, cap2);
-      /* 符文凹槽：3 圈发光环 + 竖向光条 */
-      for (let k = 0; k < 3; k++) {
-        const ring = new THREE_.Mesh(new THREE_.TorusGeometry(1.0, 0.045, 8, 28), i % 2 ? runeB : runeA);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = 2.4 + k * 2.8;
-        p.add(ring);
-      }
-      const strip = new THREE_.Mesh(new THREE_.BoxGeometry(0.07, 8.4, 0.05), runeB);
-      strip.position.set(0, 5.2, -1.02);
-      p.add(strip);
-      /* 暖金壁灯 */
-      const lamp = new THREE_.Mesh(new THREE_.SphereGeometry(0.22, 12, 12),
-        new THREE_.MeshBasicMaterial({ color: 0xffd28a }));
-      lamp.position.set(0, 3.2, -1.15);
-      const pl = new THREE_.PointLight(0xffb968, 7, 15);
-      pl.position.copy(lamp.position);
-      p.add(lamp, pl);
-
-      p.position.set(Math.cos(a) * 14, -0.5, Math.sin(a) * 14);
-      p.lookAt(0, -0.5, 0);
-      g.add(p);
-      this.pillars.push(p);
-    }
+    /* 背景贴图已自带高清砂岩石柱，这里不再叠任何低模柱子 */
   }
 
   /* ---------- PBR 环境反射 ---------- */
@@ -197,8 +164,23 @@ export default class Lobby3D {
     }
     const geo = new THREE_.BufferGeometry();
     geo.setAttribute('position', new THREE_.BufferAttribute(pos, 3));
-    this.points = new THREE_.Points(geo, new THREE_.PointsMaterial({ size: 0.07, color: 0x9fe8ff,
-      transparent: true, opacity: 0.85, blending: THREE_.AdditiveBlending, depthWrite: false }));
+    /* 圆点贴图：默认的方形点在后处理下会变成白方块，必须换成径向渐变圆 */
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const cg = cv.getContext('2d');
+    const grad = cg.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.35, 'rgba(210,245,255,0.65)');
+    grad.addColorStop(1, 'rgba(160,230,255,0)');
+    cg.fillStyle = grad;
+    cg.fillRect(0, 0, 64, 64);
+    const dot = new THREE_.CanvasTexture(cv);
+    dot.colorSpace = THREE_.SRGBColorSpace;
+    this.points = new THREE_.Points(geo, new THREE_.PointsMaterial({
+      size: 0.14, map: dot, color: 0xffd9a8, alphaMap: dot,
+      transparent: true, opacity: 0.75, blending: THREE_.AdditiveBlending,
+      depthWrite: false, alphaTest: 0.01
+    }));
     g.add(this.points);
 
     g.add(new THREE_.AmbientLight(0x6d5438, 0.62));
@@ -324,7 +306,7 @@ export default class Lobby3D {
     /* 骨骼轴：X 沿手臂、Y 沿骨骼、Z 朝前。实测这组角度枪口正好前下方 30° */
     /* 0.6：手枪比步枪短，这个比例握在手里不显笨；位置沿手骨外移 0.12，
        让枪身贴在身体右侧而不是横穿胸口 */
-    gun.scale.setScalar(0.58);
+    gun.scale.setScalar(0.46);   // 比上一版再缩 20%，去掉「大黄砖块」的体量
     gun.rotation.set(-0.95, 0, Math.PI / 2);
     gun.position.set(0.12, -0.03, 0.05);
     sk.add(gun);
@@ -394,9 +376,6 @@ export default class Lobby3D {
     const list = [];
     if (this.mummy) list.push({ role: 'agent', obj: this.mummy });
     if (this.weapon && this.weapon.visible) list.push({ role: 'weapon', obj: this.weapon });
-    (this.pedestals || []).forEach((pd) => {
-      list.push({ role: 'base', obj: pd, gunId: pd.userData.gunId, pd: pd });
-    });
     let best = null;
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
@@ -480,13 +459,6 @@ export default class Lobby3D {
 
   _tap(hit) {
     if (!hit) { this._zoomReset(); return; }
-    if (hit.role === 'base') {
-      bus.emit('lobby:weapon', { id: hit.gunId });
-      this._sfx('metal');
-      if (hit.pd) hit.pd.userData.flash = 1;
-      this.spinBoost = 2.2;          // 上方主武器快速转一圈
-      return;
-    }
     if (hit.role === 'weapon') {
       this.spinBoost = 3.4;
       this._sfx('bolt');             // 机械上膛
@@ -622,10 +594,10 @@ export default class Lobby3D {
       }
     }
     if (this.mummy) {
-      this.mummy.position.set(p ? 0.55 : 0.85, 0, 0);
+      this.mummy.position.set(0, 0, 0);   // C 位：竖屏横屏都在正中
       this.mummy.scale.setScalar(p ? 0.95 : 1);
     }
-    if (this.footRing) this.footRing.position.x = p ? 0.55 : 0.85;
+    if (this.footRing) this.footRing.position.x = 0;
     if (this.weapon) {
       const wx = p ? -1.05 : -1.4;
       const wy = p ? 1.95 : 3.0;
@@ -638,17 +610,6 @@ export default class Lobby3D {
       if (this.beam) this.beam.position.set(wx, wy + 1.1, wz);
     }
     /* 地面三个切枪底座：竖屏横向错开，横屏靠右一字排开 */
-    if (this.pedestals) {
-      this.pedestals.forEach((pd, i) => {
-        /* 竖屏：往角色脚前收（z 0.25），别贴在底部电台条下沿，否则点不到 */
-        if (p) {
-          /* 竖屏放不下 4 个一字排（会顶到屏边并压住双脚），改 2×2 紧凑网格 */
-          const col = i % 2, row = Math.floor(i / 2);
-          pd.position.set(-0.95 + col * 0.50, 0.06, 0.28 - row * 0.42);
-        }
-        else pd.position.set(-2.16 + i * 0.86, 0.06, 1.10);   // 横屏 4 个一字排开
-      });
-    }
     /* 特写机位依赖当前布局，转屏后要跟着重算 */
     if (this.zoomTarget === 1 && this.zoomKind) this._zoomTo(this.zoomKind);
   }
@@ -691,17 +652,6 @@ export default class Lobby3D {
     if (this.spinBoost < 0.02) this.spinBoost = 0;
     this.weapon.rotation.y += dt * (0.5 + this.spinBoost);
     if (this.pad) { this.pad.rotation.z = t * 0.8; this.pad2.rotation.z = -t * 1.2; }
-    this.pedestals && this.pedestals.forEach((p, i) => {
-      if (!p.userData.halo) return;
-      const fl = p.userData.flash || 0;
-      if (fl > 0) p.userData.flash = Math.max(0, fl - dt * 1.6);
-      p.userData.halo.scale.setScalar(1 + Math.sin(t * 3 + i) * 0.06 + fl * 0.5);
-      if (p.userData.halo.material) {
-        p.userData.halo.material.opacity = fl > 0 ? 1 : 1;
-        p.userData.halo.material.color.setHex(fl > 0 ? 0xffffff : (i === 1 ? 0xf5b942 : 0x6fe3ff));
-      }
-    });
-
     /* 脚下波纹：向外扩散一圈后自毁 */
     if (this.ripples && this.ripples.length) {
       for (let i = this.ripples.length - 1; i >= 0; i--) {

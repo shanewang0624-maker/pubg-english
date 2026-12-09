@@ -44,7 +44,7 @@ export function makeWeapon(id) {
     });
 
     // 滑套主体
-    const slide = new THREE_.Mesh(new THREE_.BoxGeometry(0.76, 0.155, 0.145), steel);
+    const slide = new THREE_.Mesh(new THREE_.BoxGeometry(0.76, 0.132, 0.132), steel);
     slide.position.set(0.16, 0.10, 0);
     g.add(slide);
 
@@ -72,14 +72,14 @@ export function makeWeapon(id) {
     });
 
     // 枪管 + 枪口制退器（带散热槽）
-    const bar = new THREE_.Mesh(new THREE_.CylinderGeometry(0.033, 0.033, 0.18, 14), steel);
-    bar.rotation.z = Math.PI / 2; bar.position.set(0.60, 0.10, 0);
-    const comp = new THREE_.Mesh(new THREE_.BoxGeometry(0.17, 0.125, 0.15), steel);
-    comp.position.set(0.65, 0.10, 0);
+    const bar = new THREE_.Mesh(new THREE_.CylinderGeometry(0.027, 0.027, 0.34, 14), dark);
+    bar.rotation.z = Math.PI / 2; bar.position.set(0.70, 0.10, 0);
+    const comp = new THREE_.Mesh(new THREE_.BoxGeometry(0.15, 0.105, 0.13), steel);
+    comp.position.set(0.86, 0.10, 0);
     g.add(bar, comp);
     for (let i = 0; i < 3; i++) {
       const slot = new THREE_.Mesh(new THREE_.BoxGeometry(0.012, 0.07, 0.155), dark);
-      slot.position.set(0.60 + i * 0.045, 0.10, 0);
+      slot.position.set(0.82 + i * 0.04, 0.10, 0);
       g.add(slot);
     }
 
@@ -96,7 +96,8 @@ export function makeWeapon(id) {
     g.add(hammer);
 
     // 握把（后倾）+ 弹匣井 + 金色圆徽
-    const grip = new THREE_.Mesh(new THREE_.BoxGeometry(0.17, 0.44, 0.115), steel);
+    const gripMat = new THREE_.MeshStandardMaterial({ color: 0x23282e, metalness: 0.35, roughness: 0.72, envMapIntensity: 0.8 });
+    const grip = new THREE_.Mesh(new THREE_.BoxGeometry(0.165, 0.44, 0.112), gripMat);
     grip.position.set(-0.25, -0.20, 0); grip.rotation.z = 0.20;
     const well = new THREE_.Mesh(new THREE_.BoxGeometry(0.155, 0.06, 0.10), gold);
     well.position.set(-0.31, -0.44, 0); well.rotation.z = 0.20;
@@ -110,6 +111,16 @@ export function makeWeapon(id) {
     const trig = new THREE_.Mesh(new THREE_.BoxGeometry(0.018, 0.062, 0.028), gold);
     trig.position.set(-0.045, -0.085, 0); trig.rotation.z = 0.18;
     g.add(guard, trig);
+
+    /* 顶部红点瞄准镜：两段镜座 + 一个发光目镜 */
+    const mount = new THREE_.Mesh(new THREE_.BoxGeometry(0.10, 0.028, 0.06), dark);
+    mount.position.set(-0.02, 0.152, 0);
+    const tube = new THREE_.Mesh(new THREE_.CylinderGeometry(0.042, 0.042, 0.14, 14), dark);
+    tube.rotation.z = Math.PI / 2; tube.position.set(0.02, 0.196, 0);
+    const lens = new THREE_.Mesh(new THREE_.CircleGeometry(0.030, 16),
+      new THREE_.MeshBasicMaterial({ color: 0x6fff8f }));
+    lens.position.set(0.095, 0.196, 0); lens.rotation.y = Math.PI / 2;
+    g.add(mount, tube, lens);
 
     // 准星 / 照门
     const front = new THREE_.Mesh(new THREE_.BoxGeometry(0.02, 0.03, 0.03), gold);
