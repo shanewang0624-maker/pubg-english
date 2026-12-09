@@ -7,7 +7,6 @@ import { makeMummy, poseMummy, makeWeapon, GUN_SPEC } from './Factory.js';
 import { RoomEnvironment } from './RoomEnvironment.js';
 
 const ACCENT = { s1: 0xf59e0b, s2: 0x38bdf8 };
-const GUNS = ['', 'gun_gold', 'gun_frost', 'gun_energy'];
 const HERO_H = 2.2;
 
 export default class Lobby3D {
@@ -70,7 +69,7 @@ export default class Lobby3D {
     dome.position.y = 17;
     g.add(dome);
 
-    // 地面（承接立柱与圆盘）
+    // 地面（承接圆盘）
     const floor = new THREE_.Mesh(
       new THREE_.CircleGeometry(26, 64),
       new THREE_.MeshStandardMaterial({ color: 0x2a2018, roughness: 0.62, metalness: 0.45 })
@@ -79,13 +78,8 @@ export default class Lobby3D {
     floor.position.y = -0.5;
     g.add(floor);
 
-    // 6 根黑曜石立柱
-    /* 暖砂岩柱身 + 古铜箍；符文只留冰蓝，做冷暖对比 */
-    const stone = new THREE_.MeshStandardMaterial({ color: 0x8a6a45, roughness: 0.86, metalness: 0.08 });
-    const bronze = new THREE_.MeshStandardMaterial({ color: 0x6b4a26, roughness: 0.42, metalness: 0.78 });
-    const runeA = new THREE_.MeshBasicMaterial({ color: 0x8fe6ff });
-    const runeB = new THREE_.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.55 });
-    /* 背景贴图已自带高清砂岩石柱，这里不再叠任何低模柱子 */
+    /* v129：不再叠任何低模石柱 / 符文；高清砂岩石柱全部交给背景贴图，
+       地面只留正中一个全息圆盘，杜绝「素面圆柱顶穿背景」的穿帮。 */
   }
 
   /* ---------- PBR 环境反射 ---------- */
@@ -107,11 +101,36 @@ export default class Lobby3D {
     this._buildHall();
     this._buildEnv();
     const g = this.group;
+    /* 圆盘整体缩到角色的 2.1 倍身高：原尺寸直径 11 单位，
+       竖屏横屏都会顶出画框、前沿被 Dock 压住，缩到 0.62 才装得进安全区 */
+    const plat = new THREE_.Group();
+    plat.scale.setScalar(0.46);
+    g.add(plat);
+    this.plat = plat;
+
     const base = new THREE_.Mesh(
       new THREE_.CylinderGeometry(5.2, 5.6, 0.5, 64),
       new THREE_.MeshStandardMaterial({ color: 0x6a4a2a, metalness: 0.82, roughness: 0.38 })
     );
-    base.position.y = -0.25; g.add(base);
+    base.position.y = -0.25; plat.add(base);
+
+    /* 做旧古铜浮雕外圈：宽环 + 竖向刻槽，模仿参考图的盘沿 */
+    this.bronzeRim = new THREE_.Mesh(
+      new THREE_.TorusGeometry(5.05, 0.34, 12, 96),
+      new THREE_.MeshStandardMaterial({ color: 0x7a5730, metalness: 0.85, roughness: 0.42 })
+    );
+    this.bronzeRim.rotation.x = Math.PI / 2;
+    this.bronzeRim.position.y = 0.04;
+    plat.add(this.bronzeRim);
+    /* 刻槽：沿盘沿一圈的小铜块 */
+    for (let k = 0; k < 24; k++) {
+      const ang = (k / 24) * Math.PI * 2;
+      const tooth = new THREE_.Mesh(new THREE_.BoxGeometry(0.09, 0.16, 0.26),
+        new THREE_.MeshStandardMaterial({ color: 0x4e3618, metalness: 0.8, roughness: 0.5 }));
+      tooth.position.set(Math.cos(ang) * 5.05, 0.12, Math.sin(ang) * 5.05);
+      tooth.rotation.y = -ang;
+      plat.add(tooth);
+    }
 
     /* 角色脚下的承托环：半径贴着鞋底范围，一眼看出「站在台面上」 */
     this.footRing = new THREE_.Mesh(
@@ -123,37 +142,19 @@ export default class Lobby3D {
     this.footRing.position.y = 0.05;
     g.add(this.footRing);
 
-    /* 做旧古铜浮雕外圈：宽环 + 竖向刻槽，模仿参考图的盘沿 */
-    this.bronzeRim = new THREE_.Mesh(
-      new THREE_.TorusGeometry(5.05, 0.34, 12, 96),
-      new THREE_.MeshStandardMaterial({ color: 0x7a5730, metalness: 0.85, roughness: 0.42 })
-    );
-    this.bronzeRim.rotation.x = Math.PI / 2;
-    this.bronzeRim.position.y = 0.04;
-    g.add(this.bronzeRim);
-    /* 刻槽：沿盘沿一圈的小铜块 */
-    for (let k = 0; k < 24; k++) {
-      const ang = (k / 24) * Math.PI * 2;
-      const tooth = new THREE_.Mesh(new THREE_.BoxGeometry(0.09, 0.16, 0.26),
-        new THREE_.MeshStandardMaterial({ color: 0x4e3618, metalness: 0.8, roughness: 0.5 }));
-      tooth.position.set(Math.cos(ang) * 5.05, 0.12, Math.sin(ang) * 5.05);
-      tooth.rotation.y = -ang;
-      g.add(tooth);
-    }
-
     this.ringA = new THREE_.Mesh(new THREE_.TorusGeometry(4.4, 0.05, 12, 96),
       new THREE_.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.55 }));
-    this.ringA.rotation.x = Math.PI / 2; this.ringA.position.y = 0.02; g.add(this.ringA);
+    this.ringA.rotation.x = Math.PI / 2; this.ringA.position.y = 0.02; plat.add(this.ringA);
 
     this.ringB = new THREE_.Mesh(new THREE_.TorusGeometry(3.4, 0.05, 12, 96),
       new THREE_.MeshBasicMaterial({ color: ACCENT.s1, transparent: true, opacity: 0.55 }));
-    this.ringB.rotation.x = Math.PI / 2; this.ringB.position.y = 0.03; g.add(this.ringB);
+    this.ringB.rotation.x = Math.PI / 2; this.ringB.position.y = 0.03; plat.add(this.ringB);
     this.accents.push(this.ringB.material);
 
     const cone = new THREE_.Mesh(new THREE_.ConeGeometry(3.4, 9, 40, 1, true),
       new THREE_.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.055,
         blending: THREE_.AdditiveBlending, side: THREE_.DoubleSide, depthWrite: false }));
-    cone.position.set(0, 4.4, 0); g.add(cone); this.cone = cone;
+    cone.position.set(0, 4.4, 0); plat.add(cone); this.cone = cone;
 
     const N = 130, pos = new Float32Array(N * 3);
     this.pSeed = [];
@@ -245,33 +246,14 @@ export default class Lobby3D {
 
   _buildWeapon() {
     const w = new THREE_.Group();
-    w.position.set(-2.05, 1.95, -0.45);
+    w.position.set(0, 1.95, -0.45);
     w.rotation.y = 0.5;
     w.scale.setScalar(1.0);
+    /* 枪只挂在右手；模型未到位前不露「悬浮大枪」与投影底座，避免穿帮 */
+    w.visible = false;
     this.weapon = w;
     this.group.add(w);
     this._setWeaponMesh(this.gunId);
-
-    // 底部全息投影底座光环
-    const pad = new THREE_.Mesh(new THREE_.TorusGeometry(0.95, 0.045, 10, 48),
-      new THREE_.MeshBasicMaterial({ color: 0x6fe3ff, transparent: true, opacity: 0.38 }));
-    pad.rotation.x = Math.PI / 2;
-    pad.position.set(-2.05, 0.12, -0.45);
-    this.pad = pad;
-    this.group.add(pad);
-    const pad2 = new THREE_.Mesh(new THREE_.TorusGeometry(0.6, 0.03, 10, 40),
-      new THREE_.MeshBasicMaterial({ color: 0xf5b942, transparent: true, opacity: 0.34 }));
-    pad2.rotation.x = Math.PI / 2;
-    pad2.position.set(-2.05, 0.1, -0.45);
-    this.pad2 = pad2;
-    this.group.add(pad2);
-
-    const beam = new THREE_.Mesh(new THREE_.CylinderGeometry(0.9, 1.1, 6, 24, 1, true),
-      new THREE_.MeshBasicMaterial({ color: 0x6fe3ff, transparent: true, opacity: 0.07,
-        blending: THREE_.AdditiveBlending, side: THREE_.DoubleSide, depthWrite: false }));
-    beam.position.set(-2.05, 3, -0.45);
-    this.group.add(beam);
-    this.beam = beam;
   }
 
   _setWeaponMesh(id) {
@@ -303,18 +285,15 @@ export default class Lobby3D {
       });
     }
     const gun = makeWeapon(this.gunId || '');
-    /* 骨骼轴：X 沿手臂、Y 沿骨骼、Z 朝前。实测这组角度枪口正好前下方 30° */
-    /* 0.6：手枪比步枪短，这个比例握在手里不显笨；位置沿手骨外移 0.12，
-       让枪身贴在身体右侧而不是横穿胸口 */
-    gun.scale.setScalar(0.46);   // 比上一版再缩 20%，去掉「大黄砖块」的体量
-    gun.rotation.set(-0.95, 0, Math.PI / 2);
-    gun.position.set(0.12, -0.03, 0.05);
+    /* 骨骼轴：X 沿手臂、Y 沿骨骼、Z 朝前。
+       绕骨骼 Y 转 0.55 把枪口摆到身体外侧，避免横穿大腿；
+       -0.95 的俯角让枪管落在「右前下方」，这是垂手挂枪最自然的持握角 */
+    gun.scale.setScalar(0.42);
+    gun.rotation.set(-0.95, 0.55, Math.PI / 2);
+    gun.position.set(0.10, -0.03, 0.05);
     sk.add(gun);
     this.handGun = gun;
     if (this.weapon) this.weapon.visible = false;
-    if (this.pad) this.pad.visible = false;
-    if (this.pad2) this.pad2.visible = false;
-    if (this.beam) this.beam.visible = false;
     this._handPulse();
   }
 
@@ -338,27 +317,8 @@ export default class Lobby3D {
   }
 
   _buildPedestals() {
-    this.pickables = [];
-    GUNS.forEach((id, i) => {
-      const p = new THREE_.Group();
-      const disc = new THREE_.Mesh(new THREE_.CylinderGeometry(0.30, 0.34, 0.08, 24),
-        new THREE_.MeshStandardMaterial({ color: 0x0d141b, metalness: 0.9, roughness: 0.25 }));
-      const halo = new THREE_.Mesh(new THREE_.TorusGeometry(0.35, 0.026, 8, 32),
-        new THREE_.MeshBasicMaterial({ color: i === 1 ? 0xf5b942 : 0x6fe3ff }));
-      halo.rotation.x = Math.PI / 2; halo.position.y = 0.08;
-      const mini = makeWeapon(id);
-      /* 只做「这一格是哪把枪」的图钉，不要喧宾夺主 */
-      mini.scale.setScalar(0.15);
-      mini.position.y = 0.16;
-      mini.rotation.y = Math.PI / 2;
-      p.add(disc, halo, mini);
-      p.userData.halo = halo;
-      p.position.set(-2.9 + i * 1.1, 0.05, 2.6);
-      p.userData.gunId = id;
-      this.group.add(p);
-      (this.pedestals = this.pedestals || []).push(p);
-      this.pickables.push(disc, mini);
-    });
+    /* v129：地面三个切枪底座已彻底移除，换枪统一走底部 Dock 的「换枪」位，
+       地面上只保留正中一个古铜 + 冰蓝全息圆盘。此方法留空兼容旧调用。 */
   }
 
   /* ============================================================ 3D 空间交互
@@ -473,7 +433,8 @@ export default class Lobby3D {
   }
 
   _bindInput() {
-    const UI = 'button, .lb3-map, .lb4-console, .lb4-top, .lb4-dock4, .lb4-pass, .lb4-poster, .lb4-wpill, .lb3-hit, .lb4-tabs';
+    const UI = 'button, .lbt-run, .lbt-card, .lbt-top, .lbt-tools, .lbt-dock, .lbt-dockrow, ' +
+               '.lbt-pass, .lbt-sentence, .lb3-map, .lb3-hit, .lobby-pick, #lobby-pick, #lp-go';
     const onUI = (e) => !!(e.target && e.target.closest && e.target.closest(UI));
     const doc = document;
 
@@ -563,10 +524,10 @@ export default class Lobby3D {
 
   onEnter() {
     const p = this.sm.portrait, cam = this.sm.camera;
-    /* 竖屏安全区 = 顶栏底 96px ~ 底部电台条 641px；
-       视线中心抬到 1.45，双脚才不会掉进控制区 */
-    const bp = p ? [0, 2.30, 5.05] : [0, 1.95, 5.35];
-    const bl = p ? [0, 1.34, 0] : [0, 1.05, 0];
+    /* 竖屏：顶栏底 96 → 句子条 740，视线中心抬到 1.34 让双脚停在 575 上下；
+       横屏：底部 Dock 占 322~378，机位压低 + 后退，保证双脚落在句子条上方 */
+    const bp = p ? [0, 2.30, 5.05] : [0, 1.88, 4.85];
+    const bl = p ? [0, 1.34, 0] : [0, 0.80, 0];
     cam.position.set(bp[0], bp[1], bp[2]);
     cam.lookAt(bl[0], bl[1], bl[2]);
     /* 双击特写用：基准机位随时可回退 */
@@ -579,8 +540,7 @@ export default class Lobby3D {
     this.layout();
   }
 
-  /* 竖屏：武器与角色彻底拉开（否则枪身会穿过躯干）
-     横屏：左枪右人，构成双 C 位 */
+  /* 竖屏 / 横屏都只保留一个正中 C 位：木乃伊站在唯一一枚全息圆盘上 */
   layout() {
     const p = this.sm.portrait;
     /* 转屏换背景：竖屏/横屏各一张殿堂图 */
@@ -598,18 +558,6 @@ export default class Lobby3D {
       this.mummy.scale.setScalar(p ? 0.95 : 1);
     }
     if (this.footRing) this.footRing.position.x = 0;
-    if (this.weapon) {
-      const wx = p ? -1.05 : -1.4;
-      const wy = p ? 1.95 : 3.0;
-      const wz = p ? -0.55 : -1.2;
-      this.weaponBaseY = wy;
-      this.weapon.position.set(wx, wy, wz);
-      this.weapon.scale.setScalar(p ? 0.85 : 0.9);
-      if (this.pad) this.pad.position.set(wx, wy - 0.42, wz);
-      if (this.pad2) this.pad2.position.set(wx, wy - 0.44, wz);
-      if (this.beam) this.beam.position.set(wx, wy + 1.1, wz);
-    }
-    /* 地面三个切枪底座：竖屏横向错开，横屏靠右一字排开 */
     /* 特写机位依赖当前布局，转屏后要跟着重算 */
     if (this.zoomTarget === 1 && this.zoomKind) this._zoomTo(this.zoomKind);
   }
@@ -645,13 +593,9 @@ export default class Lobby3D {
 
     this.ringA.rotation.z = t * 0.25;
     this.ringB.rotation.z = -t * 0.18;
-    const wb = this.weaponBaseY == null ? 1.95 : this.weaponBaseY;
-    this.weapon.position.y = wb + Math.sin(t * 1.1) * 0.09;
-    /* 点击会注入 spinBoost：快速转一圈再回到常速慢转 */
+    /* 悬浮展示枪已下线，只有换枪瞬间的旋转量还需要衰减 */
     this.spinBoost = (this.spinBoost || 0) * Math.pow(0.94, dt * 60);
     if (this.spinBoost < 0.02) this.spinBoost = 0;
-    this.weapon.rotation.y += dt * (0.5 + this.spinBoost);
-    if (this.pad) { this.pad.rotation.z = t * 0.8; this.pad2.rotation.z = -t * 1.2; }
     /* 脚下波纹：向外扩散一圈后自毁 */
     if (this.ripples && this.ripples.length) {
       for (let i = this.ripples.length - 1; i >= 0; i--) {

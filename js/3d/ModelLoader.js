@@ -67,8 +67,8 @@ function pickClips(clips) {
  * 载入一个模型；返回 { object, mixer, actions, hasClips }
  * 不存在时返回 null（调用方继续用占位体）
  */
-export function loadModel(path, targetHeight) {
-  const key = path + '@' + targetHeight;
+export function loadModel(path, targetHeight, faceY) {
+  const key = path + '@' + targetHeight + (faceY == null ? '' : '@' + faceY.toFixed(3));
   if (cache[key]) return cache[key];
   const p = new Promise((resolve) => {
     let loader;
@@ -82,8 +82,11 @@ export function loadModel(path, targetHeight) {
       /* 根节点常带导入时的小倾斜，清零后再统一朝向，避免人物歪着站 */
       obj.rotation.x = 0;
       obj.rotation.z = 0;
-      /* Tripo 模型默认朝 +X（侧身对镜头），绕 Y 转 -90° 才正脸 */
-      obj.rotation.y = targetHeight === 2.2 ? -Math.PI / 2 : 0;
+      /* Tripo 模型默认朝 +X（侧身对镜头）：大厅转 -90° 正脸对镜头，
+         跑酷转 +90° 背对镜头朝前跑；faceY 由场景显式指定，武器模型不传 */
+      obj.rotation.y = faceY == null
+        ? (targetHeight === 2.2 ? -Math.PI / 2 : 0)
+        : faceY;
       normalize(obj, targetHeight);
       /* RoomEnvironment 的强反射会把白绷带打成死白，压低环境光贡献 */
       obj.traverse((o) => {
@@ -124,6 +127,19 @@ export function loadModel(path, targetHeight) {
 
       const mixer = gltf.animations && gltf.animations.length ? new THREE_.AnimationMixer(obj) : null;
       const clips = mixer ? pickClips(gltf.animations) : {};
+      /* Tripo 重定向把「根位移」烘进了 Hip.position：跑起来整具身体会一路飘走，
+         镜头里只剩空跑道。这里把水平位移锁在第一帧，只保留竖直起伏。 */
+      if (mixer) {
+        gltf.animations.forEach((c) => {
+          c.tracks.forEach((t) => {
+            if (!/\.position$/.test(t.name)) return;
+            const v = t.values;
+            if (!v || v.length < 3) return;
+            const x0 = v[0], z0 = v[2];
+            for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 2] = z0; }
+          });
+        });
+      }
       const actions = {};
       Object.keys(clips).forEach((k) => { if (k.charAt(0) !== '_') actions[k] = mixer.clipAction(clips[k]); });
       resolve({ object: obj, mixer, actions, hasClips: !!mixer, fun: clips.__fun || [],

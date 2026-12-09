@@ -81,7 +81,7 @@ export default class Runner3D {
     loadManifest().then((man) => {
       const path = modelPath(man, 'mummy');
       if (!path) return;
-      loadModel(path, HERO_H).then((m) => {
+      loadModel(path, HERO_H, Math.PI / 2).then((m) => {
         if (!m) return;
         holder.remove(this.placeholder);
         holder.add(m.object);
