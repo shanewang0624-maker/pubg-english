@@ -5861,12 +5861,33 @@
     background: radial-gradient(circle at 50% 42%,
       rgba(0, 0, 0, 0) 32%, rgba(0, 0, 0, 0.36) 48%, rgba(0, 0, 0, 0.82) 70%);
   }
+  /* 开镜时目标词气泡原来落在 78px，正好压住任务标题；
+     挪到标题下方，并收小一档，别挡靶子视线 */
+  body[data-screen="screen-scope"] .word-bubble {
+    top: calc(138px + env(safe-area-inset-top, 0px));
+    padding: 5px 10px;
+  }
+  body[data-screen="screen-scope"] .word-bubble .wb-en { font-size: 16px; }
+  /* 标题可压缩，进度不许被挤断 */
+  body[data-screen="screen-scope"] .scope-head .sec-title {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  body[data-screen="screen-scope"] #scope-progress { flex: 0 0 auto; white-space: nowrap; }
+  /* 头部与提示条实测宽 390（右边界 404，超出 390 视口），进度被挤出屏幕外 */
+  body[data-screen="screen-scope"] #screen-scope .scope-head,
+  body[data-screen="screen-scope"] #screen-scope #scope-shield,
+  body[data-screen="screen-scope"] #screen-scope #scope-tip {
+    width: auto !important;
+    max-width: calc(100% - 28px);
+    right: 14px;
+  }
+
   /* 暗角只压场景，HUD 必须留在它上面，否则提示和按钮跟着一起变黑 */
   body.has3d[data-screen="screen-scope"] #screen-scope .scope-head,
   body.has3d[data-screen="screen-scope"] #screen-scope #scope-tip,
   body.has3d[data-screen="screen-scope"] #screen-scope #scope-shield,
   body.has3d[data-screen="screen-scope"] #screen-scope #scope-replay {
-    position: relative; z-index: 6;
+    z-index: 6;
   }
   #screen-evac .evac-actions .btn.ghost {
     background: rgba(10,14,18,0.9); border-color: rgba(255,255,255,0.34);

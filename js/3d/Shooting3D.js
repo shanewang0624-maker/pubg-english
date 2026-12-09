@@ -62,11 +62,11 @@ export default class Shooting3D {
     this.gun.scale.setScalar(0.58);
     this.gun.position.set(0.35, -0.55, 0);
     /* 枪口补光：夜景里枪身是深色金属，不给一束暖光就完全读不出来 */
-    this.gunLight = new THREE_.PointLight(0xffd7a8, 16, 3.6, 2);
+    this.gunLight = new THREE_.PointLight(0xffd7a8, 26, 4.6, 2);
     this.group.add(this.gunLight);
     this.gun.traverse((o) => {
       if (o.material && o.material.emissive && o.material.emissive.getHex() === 0) {
-        o.material.emissive.setHex(0x241708);
+        o.material.emissive.setHex(0x3d2a12);
       }
     });
     this.group.add(this.gun);
@@ -179,11 +179,11 @@ export default class Shooting3D {
     /* 按视锥实际半宽/半高摆枪：竖屏 aspect 只有 0.46，写死 x 会跑到画外 */
     const d = 1.95, hh = Math.tan((cam.fov * Math.PI / 180) / 2) * d, hw = hh * cam.aspect;
     this.gun.position
-      .set(hw * (0.62 + gx * 0.5), -hh * 0.58 + bob, -d)
+      .set(hw * (0.52 + gx * 0.5), -hh * 0.56 + bob, -d)
       .applyMatrix4(cam.matrixWorld);
     this.gun.quaternion.copy(cam.quaternion);
     this.gun.rotateY(gx * 0.35);
-    this._gunMuzzle = new THREE_.Vector3(hw * (0.62 + gx * 0.5), -hh * 0.42 + bob, -(d + 0.8))
+    this._gunMuzzle = new THREE_.Vector3(hw * (0.52 + gx * 0.5), -hh * 0.40 + bob, -(d + 0.8))
       .applyMatrix4(cam.matrixWorld);
     if (this.gunLight) {
       this.gunLight.position.copy(cam.position).add(
