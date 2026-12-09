@@ -5824,6 +5824,24 @@
   /* 枪战页同理：.gf-wrap 的 #08121a 底把 3D 靶场整个挡在下面（v132 修） */
   body.has3d #screen-gunfight .gf-wrap { background: transparent !important; }
 
+  /* ================================================================
+   * 触控热区补足（v132）
+   * 顶部图标 27×27、抽屉关闭 20×20、模式/赛季分段只有 18 高，
+   * 都低于 44px 的可点下限。这里视觉尺寸一律不动，只加透明 ::before
+   * 把热区撑到 44，避免误触和「点了没反应」。
+   * 分段按钮只在纵向扩，防止相邻两段的热区互相抢。
+   * ================================================================ */
+  .lb4-ico, .lbt-ico { position: relative; }
+  .lb4-ico::before, .lbt-ico::before { content: ''; position: absolute; inset: -9px; }
+  .lb-act-x { position: relative; }
+  .lb-act-x::before { content: ''; position: absolute; inset: -12px; }
+  .lb-act-btn::before { content: ''; position: absolute; inset: -3px -4px; }
+  .ms-btn, .ss-btn, #lb-radio, #lb-pass-card { position: relative; }
+  #screen-lobby.lobby4 .lb-mode .ms-btn { padding-left: 7px; padding-right: 7px; }
+  .ms-btn::before, .ss-btn::before { content: ''; position: absolute; inset: -13px 0; }
+  #lb-radio::before { content: ''; position: absolute; inset: -9px 0; }
+  #lb-pass-card::before { content: ''; position: absolute; inset: -7px -4px; }
+
   /* ================================================================ 3D 跑酷 HUD 重排
    * 顶部只留「目标词提示 + 进度 + 暂停」，道具与再听收到左右下角，
    * 中间车道与角色身体区域完全不放控件，避免误触变道。 */
