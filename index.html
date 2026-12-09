@@ -5837,6 +5837,8 @@
   .lb-act-x::before { content: ''; position: absolute; inset: -12px; }
   .lb-act-btn::before { content: ''; position: absolute; inset: -3px -4px; }
   .ms-btn, .ss-btn, #lb-radio, #lb-pass-card { position: relative; }
+  /* 3D 跑酷：空背包格只留占位不画虚线框，避免底部一条空格压住飞船 */
+  body.has3d #screen-parkour .slot:not(.full) { visibility: hidden; }
   #screen-lobby.lobby4 .lb-mode .ms-btn { padding-left: 7px; padding-right: 7px; }
   .ms-btn::before, .ss-btn::before { content: ''; position: absolute; inset: -13px 0; }
   #lb-radio::before { content: ''; position: absolute; inset: -9px 0; }

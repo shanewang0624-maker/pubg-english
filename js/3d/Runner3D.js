@@ -335,8 +335,8 @@ export default class Runner3D {
   onEnter() {
     const cam = this.sm.camera, p = this.sm.portrait;
     this.fovBase = this.sm.portrait ? 62 : 44;
-    cam.position.set(0, p ? 2.7 : 2.4, p ? 5.4 : 5.0);
-    cam.lookAt(0, 1.3, -6);
+    cam.position.set(0, p ? 2.7 : 2.62, p ? 5.4 : 5.7);
+    cam.lookAt(0, p ? 1.3 : 1.18, -6);
     this.sm.scene.fog = this.fog;
     this.seen = {};
   }
