@@ -6,6 +6,7 @@
  *  · 任何一步失败都自动退回 2D 表现，不影响现有玩法
  * ================================================================ */
 import SceneManager, { bus } from './SceneManager.js';
+import { bindRenderer } from './ModelLoader.js';
 import Lobby3D from './Lobby3D.js';
 import Runner3D from './Runner3D.js?v=137';
 import Shooting3D from './Shooting3D.js?v=137';
@@ -21,6 +22,7 @@ function boot() {
   let sm;
   try { sm = new SceneManager(canvas); } catch (e) { console.warn('[3D] 初始化失败', e); return; }
   if (!sm.ok) return;
+  bindRenderer(sm.renderer);   // 贴图各向异性过滤要拿到 renderer 才能设
 
   const lobby = new Lobby3D(sm);
   const runner = new Runner3D(sm);

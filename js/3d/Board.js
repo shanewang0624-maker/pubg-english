@@ -6,6 +6,11 @@
 import { THREE_ } from './SceneManager.js';
 
 const TEX_W = 1024, TEX_H = 512;
+/* 水平锁定用的临时量（避免每帧 new） */
+const _bp = new THREE_.Vector3();
+const _bq = new THREE_.Quaternion();
+const _bq2 = new THREE_.Quaternion();
+const _up = new THREE_.Vector3(0, 1, 0);
 const cache = {};
 
 function roundRect(g, x, y, w, h, r) {
@@ -113,7 +118,15 @@ export class Board {
   }
   /* 目标词：金色呼吸流光 + 1.12x；子弹时间：进一步锐化 */
   update(camera, t, isTarget, bulletTime) {
-    this.mesh.quaternion.copy(camera.quaternion);
+    /* 只取水平偏航：词牌永远竖直、文字不跟着无人机侧倾歪掉 */
+    this.mesh.getWorldPosition(_bp);
+    const yaw = Math.atan2(camera.position.x - _bp.x, camera.position.z - _bp.z);
+    _bq.setFromAxisAngle(_up, yaw);
+    if (this.mesh.parent) {
+      this.mesh.parent.getWorldQuaternion(_bq2);
+      _bq.premultiply(_bq2.invert());
+    }
+    this.mesh.quaternion.copy(_bq);
     const base = isTarget ? 1.12 + Math.sin(t * 6) * 0.03 : 1;
     const s = base * (bulletTime ? 1.06 : 1);
     this.mesh.scale.set(s, s, s);

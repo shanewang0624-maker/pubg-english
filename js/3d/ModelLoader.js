@@ -11,6 +11,29 @@ import { GLTFLoader } from './GLTFLoader.js';
 import { MeshoptDecoder } from './meshopt_decoder.module.js';
 
 const MANIFEST_URL = 'assets/models/manifest.json?v=1';
+
+/* 渲染器绑定：只用来给贴图设 anisotropy（斜视角下贴图不发糊），
+   没绑定就静默跳过，不影响任何加载流程 */
+let _renderer = null;
+export function bindRenderer(r) { _renderer = r; }
+
+function applyTexQuality(root) {
+  if (!_renderer || !root || !root.traverse) return;
+  let max = 1;
+  try { max = Math.min(8, _renderer.capabilities.getMaxAnisotropy() || 1); } catch (e) { return; }
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    mats.forEach((m) => {
+      if (!m) return;
+      ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap']
+        .forEach((k) => {
+          const t = m[k];
+          if (t && t.isTexture && t.anisotropy !== max) { t.anisotropy = max; t.needsUpdate = true; }
+        });
+    });
+  });
+}
 const KEY = { idle: ['idle', '待机', 'stand', 'breathe'], run: ['run', '跑步', 'jog', 'sprint', 'walk'],
               jump: ['jump', '跳跃', 'hop', 'leap'],
               victory: ['victory', '胜利', 'cheer', 'celebrat', 'wave'] };
@@ -131,6 +154,8 @@ export function loadModel(path, targetHeight, faceY, opts) {
         socket.scale.setScalar(inv);
         handBone.add(socket);
       }
+
+      applyTexQuality(obj);
 
       const mixer = gltf.animations && gltf.animations.length ? new THREE_.AnimationMixer(obj) : null;
       const clips = mixer ? pickClips(gltf.animations) : {};

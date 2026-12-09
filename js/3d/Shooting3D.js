@@ -28,7 +28,6 @@ const DRONE_REF_DEPTH = 12.6; // 缩放补偿的基准景深
 /* 场地地面压低 3.2 m：2D 靶标在屏幕下半屏时，固定景深换算出来会低于 y=0，
    地板抬高就会把靶机吃掉（实测一架无人机掉到 y=-0.8 看不见） */
 const GROUND_Y = -3.2;
-const CHUNK_N = 14;
 
 export default class Shooting3D {
   constructor(sm) {
@@ -39,9 +38,12 @@ export default class Shooting3D {
     this.drones = [];
     this.seen = {};
     this.tracers = [];
-    this.chunks = [];
     this.st = null;
     this.sway = 0;
+    /* 枪口追踪：aimWorld 是枪口指向的世界坐标，aimHold > 0 表示刚点过某张卡 */
+    this.aimWorld = new THREE_.Vector3(0, 2, -8);
+    this.aimHold = 0;
+    this._gunT = 0;
     this.aimK = 0;
     this.aimTarget = 0;
     this.recoil = 0;
@@ -55,24 +57,27 @@ export default class Shooting3D {
   /* ---------------- 场景搭建 ---------------- */
   _build() {
     const th = this.theme;
-    this.fog = new THREE_.FogExp2(th.fog, 0.016);
+    /* 日间暖沙雾：远景发白发暖，和晴空天幕衔接 */
+    this.fog = new THREE_.FogExp2(0xe8cca0, 0.011);
 
-    /* 地面：带网格贴图，透视收缩给纵深一个硬参照 */
-    this.floorTex = this._gridTex();
+    /* 地面：沥青 / 砂石颗粒 + 战术标线，带 bump 与 roughness */
+    const gnd = this._groundTex();
     const floor = new THREE_.Mesh(new THREE_.PlaneGeometry(70, 150),
-      new THREE_.MeshStandardMaterial({ color: 0x33404e, roughness: 0.9, metalness: 0.06,
-        map: this.floorTex }));
+      new THREE_.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0.1,
+        map: gnd.map, bumpMap: gnd.bump, bumpScale: 0.05, roughnessMap: gnd.rough }));
     floor.rotation.x = -Math.PI / 2; floor.position.set(0, GROUND_Y, -46);
     this.group.add(floor);
 
-    this.wallMat = new THREE_.MeshStandardMaterial({ color: th.wall, roughness: 0.82, metalness: 0.22 });
+    const st = this._stoneTex();
+    /* 砖块按 0.5 m 一级排：19 m 的胸墙铺 8 遍，砖缝才不会大得像城墙 */
+    const wm = st.map.clone(); wm.needsUpdate = true; wm.repeat.set(8, 1.6);
+    const wb = st.bump.clone(); wb.needsUpdate = true; wb.repeat.set(8, 1.6);
+    const wr = st.rough.clone(); wr.needsUpdate = true; wr.repeat.set(8, 1.6);
+    this.wallMat = new THREE_.MeshStandardMaterial({ color: 0xe4d8c0, roughness: 1, metalness: 0.04,
+      map: wm, bumpMap: wb, bumpScale: 0.09, roughnessMap: wr });
     this.accentMat = new THREE_.MeshBasicMaterial({ color: th.accent, transparent: true, opacity: 0.75 });
 
-    const sky = new THREE_.Mesh(new THREE_.PlaneGeometry(260, 120),
-      new THREE_.MeshBasicMaterial({ map: this._skyTex(), fog: false, depthWrite: false }));
-    sky.position.set(0, GROUND_Y + 34, -120);
-    sky.renderOrder = -1;
-    this.group.add(sky);
+    this.skyTex = this._daySkyTex();
 
     this.group.add(this.coverGroup);
     this._buildCover();
@@ -84,19 +89,19 @@ export default class Shooting3D {
     line.rotation.x = -Math.PI / 2; line.position.set(0, 0.03, -5.5);
     this.group.add(line);
 
-    /* 灯光：主探照灯 + 环境光 + 两盏冷暖轮廓光 */
-    this.spot = new THREE_.SpotLight(0xcfefff, 210, 90, 0.66, 0.55, 1.1);
-    this.spot.position.set(0, 14, 8);
-    this.spot.target.position.set(0, 0, -8);
-    this.group.add(this.spot, this.spot.target);
-    this.group.add(new THREE_.AmbientLight(0x6a8ba5, 1.7));
-    /* 半球光：给地面一点来自「夜空反射」的亮度，纯环境光会把体积感压平 */
-    this.group.add(new THREE_.HemisphereLight(0x5b7f96, 0x101822, 1.5));
-    const rimA = new THREE_.PointLight(0xffb070, 70, 42, 2);
-    rimA.position.set(-10, 4.5, -16);
-    const rimB = new THREE_.PointLight(0x6fd2ff, 80, 48, 2);
-    rimB.position.set(11, 5.5, -28);
-    this.group.add(rimA, rimB);
+    /* 日间布光：暖白天光 + 冷蓝天空反射 + 一盏弱补光提暗部 */
+    this.sun = new THREE_.DirectionalLight(0xfff4dc, 1.85);
+    this.sun.position.set(9, 16, 7);
+    this.sun.target.position.set(0, 0, -12);
+    this.group.add(this.sun, this.sun.target);
+    this.group.add(new THREE_.HemisphereLight(0x9ad1f5, 0xc89d66, 1.15));
+    const fill = new THREE_.DirectionalLight(0xbcd8ef, 0.42);
+    fill.position.set(-10, 6, -14);
+    this.group.add(fill);
+    /* 面向靶区的一点点暖反射，让军绿箱子不至于发闷 */
+    const bounce = new THREE_.PointLight(0xffd7a0, 26, 30, 2);
+    bounce.position.set(0, 2.4, -10);
+    this.group.add(bounce);
 
     /* 第一人称枪（先用程序化占位体，真模型异步顶替） */
     this.gun = makeWeapon(window.__gunSkin ? window.__gunSkin() : '');
@@ -128,9 +133,28 @@ export default class Shooting3D {
         const g2 = m.object.clone(true);
         g2.scale.setScalar(1);      // 模型已归一化到 0.95 m，不再缩放
         g2.visible = false;
+
+        /* 枪口基准容器：pivot 的本地 +Z 就是枪管方向，
+           lookAt 直接把 +Z 对准目标，枪口和弹道自然指哪打哪 */
+        const pivot = new THREE_.Group();
+        pivot.position.set(0.30, -0.24, -0.65);
+        /* 模型静止朝向 -Z（枪口），绕 Y 转 π 后枪口对齐 pivot 的 +Z */
+        g2.rotation.set(0, Math.PI, 0);
+        g2.position.set(0, 0, 0);
+        pivot.add(g2);
+
+        /* 枪口尖端：火光与曳光的唯一发射点 */
+        const tip = new THREE_.Object3D();
+        tip.name = 'muzzleTip';
+        tip.position.set(0, 0.05, 0.62);
+        pivot.add(tip);
+
         this.sm.scene.add(this.sm.camera);   // 相机进场景，子物体才会被渲染
-        this.sm.camera.add(g2);              // 挂相机 = 天然的第一人称空间
+        this.sm.camera.add(pivot);
+        this.gunPivot = pivot;
+        this.gunHolder = g2;
         this.gun = g2;
+        this.muzzleTip = tip;
         this._realGun = true;
         this.gun.traverse((o) => {
           if (o.material && o.material.emissive && o.material.emissive.getHex() === 0) {
@@ -139,6 +163,18 @@ export default class Shooting3D {
         });
       });
     });
+
+    /* 靶机地面接触阴影：6 个实例一次 draw call */
+    this.droneShadow = new THREE_.InstancedMesh(new THREE_.PlaneGeometry(1, 1),
+      new THREE_.MeshBasicMaterial({ map: this._softTex(), color: 0x000000,
+        transparent: true, opacity: 0.38, depthWrite: false }), 6);
+    this.droneShadow.instanceMatrix.setUsage(THREE_.DynamicDrawUsage);
+    this.droneShadow.frustumCulled = false;
+    this.group.add(this.droneShadow);
+    for (let i = 0; i < 6; i++) {
+      const dm = new THREE_.Object3D(); dm.scale.set(0.001, 0.001, 1); dm.updateMatrix();
+      this.droneShadow.setMatrixAt(i, dm.matrix);
+    }
 
     /* 靶机池 */
     for (let i = 0; i < 6; i++) this.drones.push(this._makeDrone());
@@ -163,50 +199,272 @@ export default class Shooting3D {
       this.tracers.push({ mesh: t, life: 0, total: 0.14 });
     }
 
-    /* 火花 */
-    const N = 60, geo = new THREE_.BufferGeometry();
-    geo.setAttribute('position', new THREE_.BufferAttribute(new Float32Array(N * 3), 3));
-    this.sparks = new THREE_.Points(geo, new THREE_.PointsMaterial({
-      size: 0.09, color: 0xffc94a, transparent: true, opacity: 0.95,
-      blending: THREE_.AdditiveBlending, depthWrite: false }));
-    this.sparkVel = [];
-    for (let i = 0; i < N; i++) this.sparkVel.push(new THREE_.Vector3());
-    this.sparkLife = 0;
-    this.group.add(this.sparks);
+    /* 命中特效池：细长火花射线 + 闪光环 + 烟尘（全部弃用方块） */
+    const soft = this._softTex();
+    this.rays = [];
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE_.Mesh(new THREE_.PlaneGeometry(0.07, 0.6),
+        new THREE_.MeshBasicMaterial({ map: soft, color: 0xffd88a, transparent: true, opacity: 0.95,
+          blending: THREE_.AdditiveBlending, depthWrite: false }));
+      m.visible = false;
+      this.group.add(m);
+      this.rays.push({ m, life: 0, v: new THREE_.Vector3() });
+    }
 
-    /* 坠落残骸碎块 */
-    this.chunkMesh = new THREE_.InstancedMesh(
-      new THREE_.BoxGeometry(0.16, 0.1, 0.2),
-      new THREE_.MeshStandardMaterial({ color: 0x39434c, roughness: 0.7, metalness: 0.45 }),
-      CHUNK_N
-    );
-    this.chunkMesh.instanceMatrix.setUsage(THREE_.DynamicDrawUsage);
-    this.chunkMesh.frustumCulled = false;
-    this.chunkMesh.visible = false;
-    this.group.add(this.chunkMesh);
-    for (let i = 0; i < CHUNK_N; i++) {
-      this.chunks.push({ p: new THREE_.Vector3(), v: new THREE_.Vector3(),
-        q: new THREE_.Quaternion(), w: new THREE_.Vector3(), life: 0 });
+    this.rings = [];
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE_.Mesh(new THREE_.RingGeometry(0.4, 0.47, 28),
+        new THREE_.MeshBasicMaterial({ color: 0xffc46a, transparent: true, opacity: 0,
+          blending: THREE_.AdditiveBlending, depthWrite: false, side: THREE_.DoubleSide }));
+      m.visible = false;
+      this.group.add(m);
+      this.rings.push({ m, life: 0 });
+    }
+
+    this.smoke = [];
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE_.Mesh(new THREE_.PlaneGeometry(1, 1),
+        new THREE_.MeshBasicMaterial({ map: soft, color: 0x9a978e, transparent: true, opacity: 0,
+          depthWrite: false }));
+      m.visible = false;
+      this.group.add(m);
+      this.smoke.push({ m, life: 0, drift: new THREE_.Vector3() });
     }
   }
 
-  _gridTex() {
+  _cv(S) {
     const c = document.createElement('canvas');
-    c.width = c.height = 128;
-    const g = c.getContext('2d');
-    g.fillStyle = '#182029'; g.fillRect(0, 0, 128, 128);
-    g.strokeStyle = 'rgba(120,200,235,0.16)'; g.lineWidth = 2;
-    g.strokeRect(0, 0, 128, 128);
-    g.strokeStyle = 'rgba(120,200,235,0.07)'; g.lineWidth = 1;
-    for (let i = 1; i < 4; i++) {
-      g.beginPath(); g.moveTo(0, i * 32); g.lineTo(128, i * 32); g.stroke();
-      g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, 128); g.stroke();
-    }
+    c.width = c.height = S;
+    return c;
+  }
+
+  _aniso() {
+    if (this._anisoMax) return this._anisoMax;
+    let m = 1;
+    try { m = Math.min(8, this.sm.renderer.capabilities.getMaxAnisotropy() || 1); } catch (e) { m = 1; }
+    this._anisoMax = m;
+    return m;
+  }
+
+  _tex(c, rep, srgb) {
     const t = new THREE_.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE_.RepeatWrapping;
-    t.repeat.set(18, 40);
-    t.colorSpace = THREE_.SRGBColorSpace;
+    if (rep) t.repeat.set(rep[0], rep[1]);
+    if (srgb) t.colorSpace = THREE_.SRGBColorSpace;
+    t.anisotropy = this._aniso();
     return t;
+  }
+
+  /* 前景掩体：风化砖缝 + 混凝土颗粒 + 水渍，三张图共用同一套坐标 */
+  _stoneTex() {
+    if (this._stone) return this._stone;
+    const S = 512;
+    const cM = this._cv(S), cB = this._cv(S), cR = this._cv(S);
+    const g = cM.getContext('2d'), b = cB.getContext('2d'), r = cR.getContext('2d');
+    g.fillStyle = '#c9ba9c'; g.fillRect(0, 0, S, S);
+    b.fillStyle = '#6c6c6c'; b.fillRect(0, 0, S, S);
+    r.fillStyle = '#cccccc'; r.fillRect(0, 0, S, S);
+
+    const BH = 52, BW = 116;
+    for (let row = 0; row * BH < S + BH; row++) {
+      const off = (row % 2) ? BW / 2 : 0;
+      for (let x = -BW; x < S + BW; x += BW) {
+        const bx = x + off + 3, by = row * BH + 3, bw = BW - 6, bh = BH - 6;
+        const k = 0.84 + Math.random() * 0.28;
+        g.fillStyle = 'rgb(' + Math.round(224 * k) + ',' + Math.round(207 * k) + ',' + Math.round(176 * k) + ')';
+        g.fillRect(bx, by, bw, bh);
+        g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(bx, by, bw, 5);
+        g.fillStyle = 'rgba(0,0,0,0.07)'; g.fillRect(bx, by + bh - 5, bw, 5);
+        const kb = Math.round(150 + Math.random() * 45);
+        b.fillStyle = 'rgb(' + kb + ',' + kb + ',' + kb + ')';
+        b.fillRect(bx, by, bw, bh);
+        const kr = Math.round(118 + Math.random() * 46);
+        r.fillStyle = 'rgb(' + kr + ',' + kr + ',' + kr + ')';
+        r.fillRect(bx, by, bw, bh);
+      }
+    }
+    /* 颗粒噪点：三张图同步撒，凹凸才有对应关系 */
+    for (let i = 0; i < 15000; i++) {
+      const x = Math.random() * S, y = Math.random() * S;
+      g.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.07)';
+      g.fillRect(x, y, 2, 2);
+      const v = Math.round(90 + Math.random() * 110);
+      b.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.35)';
+      b.fillRect(x, y, 2, 2);
+      const rv = Math.round(150 + Math.random() * 80);
+      r.fillStyle = 'rgba(' + rv + ',' + rv + ',' + rv + ',0.3)';
+      r.fillRect(x, y, 2, 2);
+    }
+    /* 水渍风化 */
+    for (let i = 0; i < 24; i++) {
+      const x = Math.random() * S, y = Math.random() * S, rad = 22 + Math.random() * 60;
+      const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+      grd.addColorStop(0, 'rgba(38,34,26,0.17)');
+      grd.addColorStop(1, 'rgba(38,34,26,0)');
+      g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad, 0, 6.2832); g.fill();
+      const rb = b.createRadialGradient(x, y, 0, x, y, rad);
+      rb.addColorStop(0, 'rgba(50,50,50,0.3)');
+      rb.addColorStop(1, 'rgba(50,50,50,0)');
+      b.fillStyle = rb; b.beginPath(); b.arc(x, y, rad, 0, 6.2832); b.fill();
+    }
+    this._stone = {
+      map: this._tex(cM, [2, 1], true),
+      bump: this._tex(cB, [2, 1], false),
+      rough: this._tex(cR, [2, 1], false)
+    };
+    return this._stone;
+  }
+
+  /* 集装箱：垂直波纹钢板 + 锈迹 + 战术编号 */
+  _containerTex(hex) {
+    if (!this._containers) this._containers = {};
+    if (this._containers[hex]) return this._containers[hex];
+    const S = 512;
+    const cM = this._cv(S), cB = this._cv(S), cR = this._cv(S);
+    const g = cM.getContext('2d'), b = cB.getContext('2d'), r = cR.getContext('2d');
+    g.fillStyle = hex; g.fillRect(0, 0, S, S);
+    b.fillStyle = '#7e7e7e'; b.fillRect(0, 0, S, S);
+    r.fillStyle = '#5a5a5a'; r.fillRect(0, 0, S, S);
+
+    for (let x = 0; x < S; x += 16) {
+      const grd = g.createLinearGradient(x, 0, x + 16, 0);
+      grd.addColorStop(0, 'rgba(0,0,0,0.3)');
+      grd.addColorStop(0.45, 'rgba(255,255,255,0.14)');
+      grd.addColorStop(0.55, 'rgba(255,255,255,0.08)');
+      grd.addColorStop(1, 'rgba(0,0,0,0.32)');
+      g.fillStyle = grd; g.fillRect(x, 0, 16, S);
+
+      const bg = b.createLinearGradient(x, 0, x + 16, 0);
+      bg.addColorStop(0, '#464646'); bg.addColorStop(0.5, '#dcdcdc'); bg.addColorStop(1, '#464646');
+      b.fillStyle = bg; b.fillRect(x, 0, 16, S);
+
+      const rg = r.createLinearGradient(x, 0, x + 16, 0);
+      rg.addColorStop(0, '#787878'); rg.addColorStop(0.5, '#363636'); rg.addColorStop(1, '#787878');
+      r.fillStyle = rg; r.fillRect(x, 0, 16, S);
+    }
+    /* 锈迹：往锈斑处同时抬 bump、抬粗糙度 */
+    for (let i = 0; i < 90; i++) {
+      const x = Math.random() * S, y = Math.random() * S, rad = 6 + Math.random() * 26;
+      const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+      grd.addColorStop(0, 'rgba(126,64,26,0.55)');
+      grd.addColorStop(1, 'rgba(126,64,26,0)');
+      g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad, 0, 6.2832); g.fill();
+      const rb = b.createRadialGradient(x, y, 0, x, y, rad);
+      rb.addColorStop(0, 'rgba(210,210,210,0.5)');
+      rb.addColorStop(1, 'rgba(210,210,210,0)');
+      b.fillStyle = rb; b.beginPath(); b.arc(x, y, rad, 0, 6.2832); b.fill();
+      const rr = r.createRadialGradient(x, y, 0, x, y, rad);
+      rr.addColorStop(0, 'rgba(215,215,215,0.6)');
+      rr.addColorStop(1, 'rgba(215,215,215,0)');
+      r.fillStyle = rr; r.beginPath(); r.arc(x, y, rad, 0, 6.2832); r.fill();
+    }
+    /* 战术编号 / 标贴 */
+    g.save();
+    g.globalAlpha = 0.55;
+    g.fillStyle = '#e6e2d4';
+    g.font = 'bold 104px "Arial Black", Arial, sans-serif';
+    g.fillText('7.62', 46, 300);
+    g.font = 'bold 30px Consolas, monospace';
+    g.fillText('CARGO 142', 48, 356);
+    g.globalAlpha = 0.32;
+    g.strokeStyle = '#e6e2d4'; g.lineWidth = 4;
+    g.strokeRect(40, 200, 210, 176);
+    g.restore();
+    /* 边缘做旧 */
+    const edge = g.createLinearGradient(0, S - 90, 0, S);
+    edge.addColorStop(0, 'rgba(0,0,0,0)');
+    edge.addColorStop(1, 'rgba(0,0,0,0.45)');
+    g.fillStyle = edge; g.fillRect(0, S - 90, S, 90);
+
+    const out = {
+      map: this._tex(cM, [2, 1], true),
+      bump: this._tex(cB, [2, 1], false),
+      rough: this._tex(cR, [2, 1], false)
+    };
+    this._containers[hex] = out;
+    return out;
+  }
+
+  /* 地面：沥青 / 砂石颗粒 + 战术标线 */
+  _groundTex() {
+    if (this._ground) return this._ground;
+    const S = 512;
+    const cM = this._cv(S), cB = this._cv(S), cR = this._cv(S);
+    const g = cM.getContext('2d'), b = cB.getContext('2d'), r = cR.getContext('2d');
+    g.fillStyle = '#b6ac9a'; g.fillRect(0, 0, S, S);
+    b.fillStyle = '#707070'; b.fillRect(0, 0, S, S);
+    r.fillStyle = '#d2d2d2'; r.fillRect(0, 0, S, S);
+
+    for (let i = 0; i < 30000; i++) {
+      const x = Math.random() * S, y = Math.random() * S;
+      const a = 0.03 + Math.random() * 0.1;
+      g.fillStyle = Math.random() > 0.45 ? 'rgba(255,250,238,' + a + ')' : 'rgba(96,84,66,' + a + ')';
+      const sz = Math.random() > 0.9 ? 3 : 1.6;
+      g.fillRect(x, y, sz, sz);
+      const v = Math.round(70 + Math.random() * 120);
+      b.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.3)';
+      b.fillRect(x, y, sz, sz);
+      const rv = Math.round(160 + Math.random() * 70);
+      r.fillStyle = 'rgba(' + rv + ',' + rv + ',' + rv + ',0.25)';
+      r.fillRect(x, y, sz, sz);
+    }
+    /* 油渍 */
+    for (let i = 0; i < 12; i++) {
+      const x = Math.random() * S, y = Math.random() * S, rad = 30 + Math.random() * 70;
+      const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+      grd.addColorStop(0, 'rgba(8,10,12,0.4)');
+      grd.addColorStop(1, 'rgba(8,10,12,0)');
+      g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad, 0, 6.2832); g.fill();
+    }
+    /* 褪色的黄色警戒线，沿一块砖的边铺 */
+    g.save();
+    g.globalAlpha = 0.55;
+    g.fillStyle = '#e8c14a';
+    g.fillRect(0, S * 0.5 - 8, S, 16);
+    g.globalAlpha = 0.2;
+    g.fillRect(0, S * 0.5 + 12, S, 6);
+    g.restore();
+
+    this._ground = {
+      map: this._tex(cM, [16, 34], true),
+      bump: this._tex(cB, [16, 34], false),
+      rough: this._tex(cR, [16, 34], false)
+    };
+    return this._ground;
+  }
+
+  /* 黑黄战术警示斜纹（压在胸墙顶部的一条） */
+  _hazardTex() {
+    if (this._hazard) return this._hazard;
+    const W = 256, H = 64;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#e8c33c'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#16181c';
+    for (let x = -H; x < W + H; x += 44) {
+      g.beginPath();
+      g.moveTo(x, 0); g.lineTo(x + 22, 0); g.lineTo(x + 22 + H, H); g.lineTo(x + H, H);
+      g.closePath(); g.fill();
+    }
+    const t = this._tex(c, [8, 1], true);
+    this._hazard = t;
+    return t;
+  }
+
+  /* 柔光圆点：尘埃 / 烟尘共用，彻底替掉方块粒子 */
+  _softTex() {
+    if (this._soft) return this._soft;
+    const c = this._cv(64);
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+    grd.addColorStop(0.72, 'rgba(255,255,255,0.14)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+    this._soft = new THREE_.CanvasTexture(c);
+    return this._soft;
   }
 
   _glowTex() {
@@ -221,6 +479,26 @@ export default class Shooting3D {
     g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
     this._glow = new THREE_.CanvasTexture(c);
     return this._glow;
+  }
+
+  /* 晴空天幕：天顶蓝 → 浅天蓝 → 地平线暖沙金 */
+  _daySkyTex() {
+    if (this._daySky) return this._daySky;
+    const c = document.createElement('canvas');
+    c.width = 16; c.height = 512;
+    const g = c.getContext('2d');
+    const grd = g.createLinearGradient(0, 0, 0, 512);
+    grd.addColorStop(0, '#3b8eea');
+    grd.addColorStop(0.42, '#6db4ec');
+    grd.addColorStop(0.68, '#8ecae6');
+    grd.addColorStop(0.88, '#e7d7b6');
+    grd.addColorStop(1, '#f5deb3');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 16, 512);
+    const t = new THREE_.CanvasTexture(c);
+    t.colorSpace = THREE_.SRGBColorSpace;
+    this._daySky = t;
+    return t;
   }
 
   /* 夜空幕布：纯黑画布会让「远景」看起来像空洞，加一层地平线泛光 */
@@ -257,30 +535,100 @@ export default class Shooting3D {
     return this._rotorTex;
   }
 
+  /* 远景楼体：512 窗格 + 暖光点缀，同一张图兼作 emissiveMap（窗户自发光） */
   _facadeTex() {
     if (this._facade) return this._facade;
-    const c = document.createElement('canvas');
-    c.width = c.height = 128;
-    const g = c.getContext('2d');
-    g.fillStyle = '#080e14'; g.fillRect(0, 0, 128, 128);
-    for (let y = 0; y < 8; y++) {
-      for (let x = 0; x < 8; x++) {
-        if (Math.random() < 0.42) continue;
-        g.fillStyle = Math.random() < 0.55 ? 'rgba(126,206,236,0.5)' : 'rgba(255,188,120,0.42)';
-        g.fillRect(x * 16 + 3, y * 16 + 4, 9, 7);
+    const S = 512;
+    const cM = this._cv(S), cE = this._cv(S);
+    const g = cM.getContext('2d'), e = cE.getContext('2d');
+    g.fillStyle = '#1a232c'; g.fillRect(0, 0, S, S);
+    e.fillStyle = '#000000'; e.fillRect(0, 0, S, S);
+
+    /* 楼层分隔线 */
+    for (let y = 0; y < S; y += 64) {
+      g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(0, y, S, 5);
+      g.fillStyle = 'rgba(255,255,255,0.04)'; g.fillRect(0, y + 5, S, 2);
+    }
+    /* 窗格：一部分亮（暖光 / 冷光），一部分黑 */
+    for (let y = 0; y < S; y += 64) {
+      for (let x = 0; x < S; x += 52) {
+        const wx = x + 12, wy = y + 16, ww = 26, wh = 30;
+        g.fillStyle = '#0b1118';
+        g.fillRect(wx, wy, ww, wh);
+        const r = Math.random();
+        if (r < 0.42) {
+          const warm = Math.random() < 0.62;
+          const a = 0.55 + Math.random() * 0.35;
+          g.fillStyle = warm ? 'rgba(255,196,124,' + a + ')' : 'rgba(150,214,240,' + a + ')';
+          g.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
+          const ea = 0.5 + Math.random() * 0.5;
+          e.fillStyle = warm ? 'rgba(255,180,96,' + ea + ')' : 'rgba(120,200,236,' + ea + ')';
+          e.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
+        } else if (r < 0.55) {
+          g.fillStyle = 'rgba(120,150,170,0.14)';
+          g.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
+        }
       }
     }
-    const t = new THREE_.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE_.RepeatWrapping;
-    t.repeat.set(4, 3);
-    t.colorSpace = THREE_.SRGBColorSpace;
-    this._facade = t;
-    return t;
+    /* 楼顶泛光带 */
+    const top = g.createLinearGradient(0, 0, 0, 40);
+    top.addColorStop(0, 'rgba(150,190,220,0.16)');
+    top.addColorStop(1, 'rgba(150,190,220,0)');
+    g.fillStyle = top; g.fillRect(0, 0, S, 40);
+
+    this._facade = {
+      map: this._tex(cM, [3, 2], true),
+      emissive: this._tex(cE, [3, 2], true)
+    };
+    return this._facade;
+  }
+
+  /* 要塞砂岩：大块石砖 + 浅灰缝，白天受光要有分明的高光面 */
+  _fortressTex() {
+    if (this._fort) return this._fort;
+    const S = 512;
+    const cM = this._cv(S), cB = this._cv(S);
+    const g = cM.getContext('2d'), b = cB.getContext('2d');
+    g.fillStyle = '#d8c9ab'; g.fillRect(0, 0, S, S);
+    b.fillStyle = '#6e6e6e'; b.fillRect(0, 0, S, S);
+    const BH = 74, BW = 148;
+    for (let row = 0; row * BH < S + BH; row++) {
+      const off = (row % 2) ? BW / 2 : 0;
+      for (let x = -BW; x < S + BW; x += BW) {
+        const bx = x + off + 4, by = row * BH + 4, bw = BW - 8, bh = BH - 8;
+        const k = 0.92 + Math.random() * 0.13;
+        g.fillStyle = 'rgb(' + Math.round(224 * k) + ',' + Math.round(208 * k) + ',' + Math.round(178 * k) + ')';
+        g.fillRect(bx, by, bw, bh);
+        g.fillStyle = 'rgba(255,255,255,0.16)'; g.fillRect(bx, by, bw, 5);
+        g.fillStyle = 'rgba(120,100,74,0.16)'; g.fillRect(bx, by + bh - 5, bw, 5);
+        const kb = Math.round(180 + Math.random() * 45);
+        b.fillStyle = 'rgb(' + kb + ',' + kb + ',' + kb + ')';
+        b.fillRect(bx, by, bw, bh);
+      }
+    }
+    /* 石面颗粒 */
+    for (let i = 0; i < 9000; i++) {
+      const x = Math.random() * S, y = Math.random() * S;
+      g.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(120,100,72,0.06)';
+      g.fillRect(x, y, 2, 2);
+      const v = Math.round(120 + Math.random() * 90);
+      b.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.3)';
+      b.fillRect(x, y, 2, 2);
+    }
+    this._fort = {
+      map: this._tex(cM, [1, 1], true),
+      bump: this._tex(cB, [1, 1], false)
+    };
+    return this._fort;
   }
 
   /* 三层景深：近景沙袋 / 中景集装箱 / 远景楼体 */
   _buildCover() {
-    const sandMat = new THREE_.MeshStandardMaterial({ color: 0x66614c, roughness: 0.95, metalness: 0.04 });
+    const st = this._stoneTex();
+    /* 沙袋是织物，铺砖纹会穿帮：只借凹凸，不铺漫反射 */
+    const sb = st.bump.clone(); sb.needsUpdate = true; sb.repeat.set(1.5, 1);
+    const sandMat = new THREE_.MeshStandardMaterial({ color: 0xd8c8a6, roughness: 1, metalness: 0.03,
+      bumpMap: sb, bumpScale: 0.05 });
     const sandGeo = new THREE_.BoxGeometry(1.15, 0.46, 0.66);
 
     /* 近景：射手掩体（胸墙 + 沙袋），贴住画面下缘，制造「我在掩体后」的代入感 */
@@ -314,8 +662,12 @@ export default class Shooting3D {
 
     /* 中景集装箱：错位摆放，制造左右不对称的视差 */
     const boxGeo = new THREE_.BoxGeometry(6.4, 3.1, 2.8);
-    const cMatA = new THREE_.MeshStandardMaterial({ color: 0x2b5060, roughness: 0.78, metalness: 0.35 });
-    const cMatB = new THREE_.MeshStandardMaterial({ color: 0x5c3624, roughness: 0.82, metalness: 0.28 });
+    const cvA = this._containerTex('#3f4a3c');   // 军绿
+    const cvB = this._containerTex('#474d55');   // 枪灰
+    const cMatA = new THREE_.MeshStandardMaterial({ map: cvA.map, bumpMap: cvA.bump, bumpScale: 0.12,
+      roughnessMap: cvA.rough, roughness: 1, metalness: 0.5 });
+    const cMatB = new THREE_.MeshStandardMaterial({ map: cvB.map, bumpMap: cvB.bump, bumpScale: 0.12,
+      roughnessMap: cvB.rough, roughness: 1, metalness: 0.55 });
     const boxes = [
       [-9.2, GROUND_Y + 1.55, -15.5, 0.18], [8.6, GROUND_Y + 1.55, -20.5, -0.14],
       [-7.4, GROUND_Y + 1.55, -26.5, -0.08], [11.2, GROUND_Y + 1.55, -31.5, 0.2]
@@ -332,23 +684,71 @@ export default class Shooting3D {
       this.coverGroup.add(tag);
     });
 
-    /* 远景楼体：带窗格的立面，雾里透出光点 */
-    const facMat = new THREE_.MeshStandardMaterial({ color: 0x18232e, roughness: 0.9, metalness: 0.1,
-      map: this._facadeTex(), emissive: 0x142430, emissiveIntensity: 1.0 });
-    const facades = [
-      [-21, GROUND_Y + 9, -54, 15, 20, 0.06], [22, GROUND_Y + 8, -60, 13, 18, -0.05],
-      [-7, GROUND_Y + 6, -86, 12, 14, 0.03], [7.5, GROUND_Y + 7.5, -92, 11, 17, -0.03],
-      [0, GROUND_Y + 4, -104, 16, 10, 0]
-    ];
-    facades.forEach((f) => {
-      const m = new THREE_.Mesh(new THREE_.BoxGeometry(f[3], f[4], 3), facMat);
-      m.position.set(f[0], f[1], f[2]);
-      m.rotation.y = f[5];
+    /* 集装箱落地阴影：贴在箱体正下方，压掉「浮在地上」的塑料感 */
+    const blobMat = new THREE_.MeshBasicMaterial({ map: this._softTex(), color: 0x000000,
+      transparent: true, opacity: 0.5, depthWrite: false });
+    boxes.forEach((b) => {
+      const blob = new THREE_.Mesh(new THREE_.PlaneGeometry(8.2, 4.4), blobMat);
+      blob.rotation.x = -Math.PI / 2;
+      blob.position.set(b[0], GROUND_Y + 0.03, b[2]);
+      this.coverGroup.add(blob);
+    });
+
+    /* 远景：暖砂岩要塞——城墙 + 塔楼 + 古铜装饰带，白天受光分明 */
+    const ft = this._fortressTex();
+    const fMap = ft.map.clone(); fMap.needsUpdate = true; fMap.repeat.set(4, 5);
+    const fBump = ft.bump.clone(); fBump.needsUpdate = true; fBump.repeat.set(4, 5);
+    const fortMat = new THREE_.MeshStandardMaterial({ color: 0xf0e2c6, roughness: 0.95, metalness: 0.05,
+      map: fMap, bumpMap: fBump, bumpScale: 0.2 });
+    const bronzeMat = new THREE_.MeshStandardMaterial({ color: 0xb08b52, roughness: 0.42, metalness: 0.75 });
+
+    /* 两侧长城墙 */
+    for (const sx of [-1, 1]) {
+      const w = new THREE_.Mesh(new THREE_.BoxGeometry(16, 13, 4), fortMat);
+      w.position.set(sx * 20, GROUND_Y + 6.5, -64);
+      this.coverGroup.add(w);
+      /* 城垛 */
+      for (let i = 0; i < 5; i++) {
+        const m = new THREE_.Mesh(new THREE_.BoxGeometry(1.6, 1.4, 4.2), fortMat);
+        m.position.set(sx * 20 - 6 + i * 3, GROUND_Y + 13.6, -64);
+        this.coverGroup.add(m);
+      }
+      const band = new THREE_.Mesh(new THREE_.BoxGeometry(16.2, 0.5, 4.2), bronzeMat);
+      band.position.set(sx * 20, GROUND_Y + 3.4, -64);
+      this.coverGroup.add(band);
+    }
+
+    /* 三座塔楼：远近错开，撑住纵深 */
+    const towers = [[-13, GROUND_Y + 8, -96, 9, 16], [14, GROUND_Y + 9.5, -104, 10, 19],
+                    [0, GROUND_Y + 6.5, -118, 14, 13]];
+    towers.forEach((t) => {
+      const m = new THREE_.Mesh(new THREE_.BoxGeometry(t[3], t[4], t[3]), fortMat);
+      m.position.set(t[0], t[1], t[2]);
       this.coverGroup.add(m);
+      /* 塔顶垛口 */
+      for (let i = 0; i < 3; i++) {
+        const bt = new THREE_.Mesh(new THREE_.BoxGeometry(t[3] * 0.26, 1.6, t[3] * 0.26), fortMat);
+        bt.position.set(t[0] - t[3] * 0.32 + i * t[3] * 0.32, t[1] + t[4] / 2 + 0.8, t[2] + t[3] * 0.3);
+        this.coverGroup.add(bt);
+      }
+      /* 古铜装饰带 */
+      const bd = new THREE_.Mesh(new THREE_.BoxGeometry(t[3] + 0.3, 0.55, t[3] + 0.3), bronzeMat);
+      bd.position.set(t[0], t[1] + t[4] * 0.18, t[2]);
+      this.coverGroup.add(bd);
+      /* 拱门（深色内凹） */
+      const arch = new THREE_.Mesh(new THREE_.BoxGeometry(t[3] * 0.34, t[4] * 0.34, 0.6),
+        new THREE_.MeshStandardMaterial({ color: 0x8b7554, roughness: 1 }));
+      arch.position.set(t[0], t[1] - t[4] * 0.22, t[2] + t[3] / 2 - 0.2);
+      this.coverGroup.add(arch);
     });
 
     /* 射手平台上的杂物：填掉画面最下面那块空地 */
-    const crateMat = new THREE_.MeshStandardMaterial({ color: 0x4a4536, roughness: 0.9, metalness: 0.12 });
+    const cvC = this._containerTex('#5a4a34');   // 古铜弹药箱
+    const cm2 = cvC.map.clone(); cm2.needsUpdate = true; cm2.repeat.set(0.55, 0.4);
+    const cb2 = cvC.bump.clone(); cb2.needsUpdate = true; cb2.repeat.set(0.55, 0.4);
+    const cr2 = cvC.rough.clone(); cr2.needsUpdate = true; cr2.repeat.set(0.55, 0.4);
+    const crateMat = new THREE_.MeshStandardMaterial({ map: cm2, bumpMap: cb2, bumpScale: 0.08,
+      roughnessMap: cr2, roughness: 1, metalness: 0.45 });
     [[-3.6, 0.55, 1.1, 0.3], [-2.5, 0.75, -0.2, -0.4], [3.8, 0.6, 0.9, -0.2]].forEach((b) => {
       const c1 = new THREE_.Mesh(new THREE_.BoxGeometry(1.15, 0.85, 0.95), crateMat);
       c1.position.set(b[0], GROUND_Y + 1.0, b[2]);
@@ -365,7 +765,11 @@ export default class Shooting3D {
     this.coverGroup.add(deckLine);
 
     /* 两侧长墙：把靶场封成一个走廊，视线有尽头 */
-    const sideMat = new THREE_.MeshStandardMaterial({ color: 0x18222c, roughness: 0.95, metalness: 0.1 });
+    const wMap = st.map.clone(); wMap.needsUpdate = true; wMap.repeat.set(38, 8);
+    const wBump = st.bump.clone(); wBump.needsUpdate = true; wBump.repeat.set(38, 8);
+    const wRough = st.rough.clone(); wRough.needsUpdate = true; wRough.repeat.set(38, 8);
+    const sideMat = new THREE_.MeshStandardMaterial({ color: 0xdccfb6, roughness: 1, metalness: 0.06,
+      map: wMap, bumpMap: wBump, bumpScale: 0.1, roughnessMap: wRough });
     for (const sx of [-1, 1]) {
       const w = new THREE_.Mesh(new THREE_.BoxGeometry(2, 18, 90), sideMat);
       w.position.set(sx * 17, GROUND_Y + 9, -34);
@@ -386,8 +790,9 @@ export default class Shooting3D {
     }
     const geo = new THREE_.BufferGeometry();
     geo.setAttribute('position', new THREE_.BufferAttribute(pos, 3));
+    /* 方形白点的根源就是没有贴图的 PointsMaterial：换成 64×64 径向柔光 */
     this.dust = new THREE_.Points(geo, new THREE_.PointsMaterial({
-      size: 0.055, color: 0xbfe0ff, transparent: true, opacity: 0.5,
+      map: this._softTex(), size: 0.17, color: 0xcfe4ff, transparent: true, opacity: 0.5,
       depthWrite: false, blending: THREE_.AdditiveBlending, sizeAttenuation: true }));
     this.group.add(this.dust);
   }
@@ -437,6 +842,11 @@ export default class Shooting3D {
       if (!board || c !== board.mesh) d.remove(c);
     });
     copy.scale.setScalar(DRONE_SCALE);
+    /* 机背补一点自发光，暗侧也有轮廓；机头加一颗冰蓝光学镜头 */
+    const lens = new THREE_.Mesh(new THREE_.SphereGeometry(0.06, 12, 10),
+      new THREE_.MeshBasicMaterial({ color: 0x8fe6ff }));
+    lens.position.set(0, 0.02, -0.42);
+    copy.add(lens);
     copy.traverse((o) => {
       if (o.material && o.material.emissive) o.material.emissive.setHex(0x0e1216);
       /* 桨叶金属度提一档，转动时才有反光条 */
@@ -470,6 +880,17 @@ export default class Shooting3D {
       const bb = new THREE_.Box3().setFromObject(copy);
       board.mesh.position.y = bb.max.y + 0.55;
     }
+    /* 词牌全息光锥：机顶 → 词牌底，半透明冰蓝 */
+    const beamH = Math.max(0.6, (board ? board.mesh.position.y : 1.2) - 0.15);
+    const beam = new THREE_.Mesh(
+      new THREE_.CylinderGeometry(0.5, 0.34, beamH, 14, 1, true),
+      new THREE_.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.16,
+        blending: THREE_.AdditiveBlending, depthWrite: false, side: THREE_.DoubleSide })
+    );
+    beam.position.y = 0.15 + beamH / 2;
+    d.add(beam);
+    d.userData.holoBeam = beam;
+
     d.userData.rotors = rotors;
     d.userData.real = true;
     d.userData.lamp = null;
@@ -479,7 +900,8 @@ export default class Shooting3D {
     const th = THEMES[name] || THEMES.metro;
     this.theme = th;
     this.fog.color.setHex(th.fog);
-    this.wallMat.color.setHex(th.wall);
+    /* 墙体颜色交给贴图，这里只留一点点主题色倾向，避免把砂岩压成黑块 */
+    this.wallMat.color.setHex(0xffffff);
     this.lineMat.color.setHex(th.accent);
     this.accentMat.color.setHex(th.accent);
   }
@@ -492,14 +914,19 @@ export default class Shooting3D {
     cam.position.copy(this.camBase);
     cam.lookAt(0, p ? 1.6 : 1.35, -20);
     this.sm.scene.fog = this.fog;
+    /* 晴空天幕：直接铺到 scene.background，比一块远景平面干净 */
+    this.sm.scene.background = this.skyTex;
     this.seen = {};
+    this._bindPointerAim();
     this.sway = 0; this.recoil = 0; this.flashT = 0;
+    this.aimHold = 0; this._aimInit = false;
     if (this.gun) this.gun.visible = false;
   }
   onResize() { this.onEnter(); }
 
   /* 离开场景必须收尾：枪挂在相机上，不隐藏会飘到大厅里去 */
   onExit() {
+    this.sm.scene.background = null;
     if (this.gun) this.gun.visible = false;
     if (this.muzzle) this.muzzle.visible = false;
     if (this.flashLight) this.flashLight.intensity = 0;
@@ -588,11 +1015,21 @@ export default class Shooting3D {
 
     for (let i = 0; i < this.drones.length; i++) {
       const d = this.drones[i], o = list[i];
+      if (d.userData.crash) continue;      // 坠毁中的机体交给物理，不再跟判定坐标
       if (!o) { d.visible = false; continue; }
       /* 先按这一帧的屏幕坐标落位，命中帧的爆点才不会停在上一步的位置 */
       const fly0 = d.userData.fly || 0;
       const depth0 = DRONE_D0 + (i % 3) * DRONE_STEP + Math.sin(now * 0.55 + fly0) * DRONE_WOBBLE;
-      const p0 = this._worldAt(st, o.x, o.y, depth0);
+      /* 竖屏开镜：三架靶机错成上/中/下，词牌才不互相压住（判定仍按引擎给的坐标，
+         偏移量 0.11 屏高远小于瞄准吸附范围） */
+      const nBots = list.length;
+      const stagger = (isScope && st.H && st.H > st.W)
+        ? ((i - (nBots - 1) / 2) * 0.09 - 0.02) * st.H : 0;
+      /* 右下角是枪身/瞄具的遮挡盲区：落在那里就把靶机往上抬 */
+      let sx = o.x, sy = o.y + stagger;
+      const WW = st.W || window.innerWidth, HH = st.H || window.innerHeight;
+      if (sx > WW * 0.46 && sy > HH * 0.56) sy = HH * 0.56;
+      const p0 = this._worldAt(st, sx, sy, depth0);
       d.position.set(p0.x, p0.y + Math.sin(now * 1.15 + fly0) * 0.2, p0.z);
       const dead = o.alive === false || o.dead || o.gone || o.resolved;
       const key = i + ':' + (o.word ? o.word.id : '');
@@ -601,9 +1038,10 @@ export default class Shooting3D {
           this.seen[key] = 1;
           this._explode(d.position.clone());
           this._tracer(d.position.clone());
+          this._startCrash(d);
           bus.emit('shooting:hit', { word: o.word });
         }
-        d.visible = false; continue;
+        continue;
       }
       d.visible = true;
       /* 三维巡航：屏幕 X/Y 来自判定数据，Z 由每架自己的相位差慢速前后推拉 */
@@ -612,7 +1050,15 @@ export default class Shooting3D {
       /* 深度/焦距变化用缩放补偿，屏幕尺寸恒定 -> 视觉大小与点击热区始终一致 */
       const k = (depth / DRONE_REF_DEPTH) * tanK;
       d.scale.setScalar(k);
-      d.rotation.z = Math.sin(now * 0.9 + fly) * 0.1;
+
+      /* 立体姿态：固定 22° 机头下压 + 按横移速度压弯 */
+      const prevX = d.userData.px == null ? d.position.x : d.userData.px;
+      const vx = (p0.x - prevX) / Math.max(1 / 120, now - (d.userData.pt || now));
+      d.userData.px = p0.x;
+      d.userData.pt = now;
+      const roll = Math.max(-0.32, Math.min(0.32, -vx * 0.10)) + Math.sin(now * 0.9 + fly) * 0.04;
+      d.rotation.set(0.38, Math.sin(now * 0.6 + fly) * 0.05, roll);
+
       d.userData.board.setWord(o.word, !!(ask && o.word && ask.id === o.word.id));
       d.userData.depth = depth;
     }
@@ -623,87 +1069,103 @@ export default class Shooting3D {
       this.shotLatch = true;
       this._onShot();
       let end = null;
-      const tr = st.tracer || (st.tracers && st.tracers.length ? st.tracers[st.tracers.length - 1] : null);
-      if (tr && tr.x2 != null) {
-        end = this._shotEnd(st, tr.x2, tr.y2);
-        /* 空枪的曳光只飞到掩体/雾里，命中靶机的那一发才打爆 */
-        this._tracer(end);
-      } else if (this._gunMuzzle) {
-        end = this._gunMuzzle.clone().add(
+      if (this.aimHold > 0) {
+        /* 刚点过某张卡：弹道直接插到它身上 */
+        end = this.aimWorld.clone();
+      } else {
+        const tr = st.tracer || (st.tracers && st.tracers.length ? st.tracers[st.tracers.length - 1] : null);
+        if (tr && tr.x2 != null) end = this._shotEnd(st, tr.x2, tr.y2);
+        else if (this._gunMuzzle) end = this._gunMuzzle.clone().add(
           new THREE_.Vector3(0, 0, -6).applyQuaternion(cam.quaternion));
-        this._tracer(end);
       }
+      if (end) this._tracer(end);
     }
     if (flash < 0.18) this.shotLatch = false;
 
     this._placeGun(tanK, base);
   }
 
-  /* 第一人称武器：惯性滞后 + 呼吸 + 后坐回弹 */
+  /* 第一人称武器：pivot 追踪瞄准点 + 呼吸 + 后坐回弹 */
   _placeGun(tanK, base) {
     const cam = this.sm.camera;
-    const st = this.st;
     if (!this.gun) return;
     this.gun.visible = this.group.visible;
+    if (this.gunPivot) this.gunPivot.visible = this.group.visible;
 
-    const gx = (st && st.gunX != null ? st.gunX : 0.5) - 0.5;
-    /* 阻尼跟随：枪比准星晚一拍到位，才有重量 */
-    this.sway += (gx - this.sway) * 0.16;
-    const rec = this.recoil;
     const now = performance.now() / 1000;
+    const dt = Math.min(0.05, Math.max(0.001, now - (this._gunT || now)));
+    this._gunT = now;
+
+    const rec = this.recoil;
     const breathX = Math.sin(now * 0.9) * 0.006;
     const breathY = Math.cos(now * 1.35) * 0.005;
-
     const d = 1.9;
     const hh = Math.tan((cam.fov * Math.PI) / 360) * d;
     const hw = hh * cam.aspect;
 
-    if (this._realGun) {
-      /* 这把 glb 的长轴躺在 +Z 上，绕 X 转 -90° 才是「枪管朝画面深处」。
-         腰射位：右下角、斜指画面中心偏左；开镜位：往中间抬、偏航收平。
-         hw/hh 统一按 d=1.9 的基准算，两个机位共用同一套比例 */
-      this.aimK += ((this.aimTarget || 0) - this.aimK) * 0.14;
-      const a = this.aimK;
-      const gs = (this.sm.portrait ? 0.78 : 0.72) * (1 + a * 0.06);
+    /* 待机瞄准点：没刚点过卡时抬向靶机群中心，绝不让枪口朝地面 */
+    this.aimHold = Math.max(0, this.aimHold - dt);
+    if (this.aimHold <= 0) {
+      const c = new THREE_.Vector3();
+      let n = 0;
+      for (let i = 0; i < this.drones.length; i++) {
+        const dr = this.drones[i];
+        if (dr.visible) { c.add(dr.position); n++; }
+      }
+      if (n) this.aimWorld.copy(c.multiplyScalar(1 / n)).add(new THREE_.Vector3(0, 0.35, 0));
+      else this.aimWorld.set(0, 2.4, -9);
+    }
+
+    if (this._realGun && this.gunPivot) {
+      const p = this.sm.portrait;
+      const gs = p ? 0.44 : 0.46;
       if (Math.abs(this.gun.scale.x - gs) > 0.005) this.gun.scale.setScalar(gs);
 
-      const hipX = hw * (0.30 + this.sway * 0.5);
-      const hipY = -hh * 0.45 + breathY;
-      const hipZ = -1.15;
-      const hipRY = -0.66 + this.sway * 0.3;
+      /* 挂点必须按「该景深的视锥半宽/半高」换算：竖屏半宽只有 0.15，
+         直接给 0.22 会把整把枪甩到画面外 */
+      const pd = p ? 0.82 : 0.70;
+      const gh = Math.tan((cam.fov * Math.PI) / 360) * pd;
+      const gw = gh * cam.aspect;
+      this.gunPivot.position.set(
+        gw * (p ? 0.50 : 0.52) + breathX,
+        -gh * (p ? 0.78 : 0.70) + breathY,
+        -pd
+      );
+      /* 后坐：沿枪管反方向顶回去 + 枪口上跳 */
+      if (this.gunHolder) {
+        this.gunHolder.position.set(0, 0, -rec * 0.07);
+        this.gunHolder.rotation.set(rec * 0.10, Math.PI, rec * 0.05);
+      }
 
-      /* 开镜位不能「抬到正中」：这把枪腰射时枪管朝左上，抬到正中就会
-         竖着杵在准星上、把靶子盖住。改成往中间收、同时压低一点，
-         让枪管顶到 60% 高度就停，准星和靶子都露出来 */
-      const adsX = hw * (0.20 + this.sway * 0.3);
-      const adsY = -hh * 0.56 + breathY;
-      const adsZ = -1.00;
-      const adsRY = -0.56 + this.sway * 0.22;
+      /* 模型绕 Y 转了 π，枪口对齐 pivot 的 +Z：把 +Z 指向目标 */
+      cam.updateMatrixWorld();
+      const origin = this.gunPivot.getWorldPosition(new THREE_.Vector3());
+      const up = new THREE_.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+      const m = new THREE_.Matrix4().lookAt(this.aimWorld, origin, up);
+      const qWorld = new THREE_.Quaternion().setFromRotationMatrix(m);
+      const qLocal = cam.quaternion.clone().invert().multiply(qWorld);
+      if (!this._aimInit) { this.gunPivot.quaternion.copy(qLocal); this._aimInit = true; }
+      else this.gunPivot.quaternion.slerp(qLocal, Math.min(1, dt * 18));
 
-      const x = hipX + (adsX - hipX) * a + rec * 0.05;
-      const y = hipY + (adsY - hipY) * a - rec * 0.07;
-      const z = hipZ + (adsZ - hipZ) * a + rec * 0.16;
-      const ry = hipRY + (adsRY - hipRY) * a;
-
-      this.gun.position.set(x, y, z);
-      /* 后坐方向与枪管一致：枪口在左上，回弹就往右下方 */
-      this.gun.rotation.set(-Math.PI / 2 - rec * 0.2, ry, -0.08 + a * 0.06);
-      this._gunMuzzle = new THREE_.Vector3(x, y + 0.95 * gs, z).applyMatrix4(cam.matrixWorld);
+      this.gunPivot.updateMatrixWorld(true);
+      this._gunMuzzle = this.muzzleTip.getWorldPosition(new THREE_.Vector3());
     } else {
       this.gun.position
-        .set(hw * (0.52 + this.sway * 0.6), -hh * 0.56 + breathY - rec * 0.05, -d + rec * 0.15)
+        .set(hw * (0.50 + this.sway * 0.45), -hh * 0.92 - rec * 0.03, -0.68 + rec * 0.09)
         .applyMatrix4(cam.matrixWorld);
       this.gun.quaternion.copy(cam.quaternion);
-      this.gun.rotateY(this.sway * 0.4);
-      this._gunMuzzle = new THREE_.Vector3(hw * (0.52 + this.sway * 0.6), -hh * 0.46, -(d + 0.8))
-        .applyMatrix4(cam.matrixWorld);
+      this.gun.rotateY(Math.PI - 0.95 + this.sway * 0.25);
+      this.gun.rotateZ(-0.06);
+      this._gunMuzzle = new THREE_.Vector3(0, 0, -0.65 * 0.62)
+        .applyQuaternion(this.gun.quaternion).add(this.gun.position).applyMatrix4(cam.matrixWorld);
     }
 
     if (this.gunLight) {
-      /* 补光跟着枪走：枪现在压到画面右下角，固定在相机前方的灯照不到它 */
-      this.gunLight.position.copy(this.gun.position).applyMatrix4(cam.matrixWorld);
-      this.gunLight.position.y += 0.32;
-      this.gunLight.position.z += 0.45;
+      if (this.muzzleTip && this._gunMuzzle) {
+        this.gunLight.position.copy(this._gunMuzzle).add(new THREE_.Vector3(0, 0.35, 0));
+      } else {
+        this.gunLight.position.copy(this.gun.position).applyMatrix4(cam.matrixWorld);
+      }
       this.gunLight.intensity = 30;
       this.gunLight.distance = 3.6;
     }
@@ -712,6 +1174,46 @@ export default class Shooting3D {
       this.muzzle.quaternion.copy(cam.quaternion);
       this.muzzle.translateZ(0.12);
     }
+  }
+
+  /* 点哪打哪：只读监听指针，把被点的卡片/无人机换算成世界坐标当瞄准点 */
+  _bindPointerAim() {
+    if (this._aimBound) return;
+    this._aimBound = true;
+    const pick = (e) => {
+      const st = this.st;
+      if (!st) return;
+      const list = st.targets || st.bots || [];
+      if (!list.length) return;
+      const W = st.W || window.innerWidth, H = st.H || window.innerHeight;
+      let cv = document.getElementById('scope-canvas');
+      let rect = cv ? cv.getBoundingClientRect() : null;
+      if (!rect || rect.width < 4) {
+        cv = document.getElementById('gf-canvas');
+        rect = cv ? cv.getBoundingClientRect() : null;
+      }
+      const r = (rect && rect.width > 4) ? rect
+        : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      const px = ((e.clientX - r.left) / (r.width || 1)) * W;
+      const py = ((e.clientY - r.top) / (r.height || 1)) * H;
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < list.length; i++) {
+        const o = list[i];
+        if (!o || o.alive === false || o.dead || o.gone) continue;
+        const d = Math.hypot((o.x || 0) - px, (o.y || 0) - py);
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (best < 0 || bd > W * 0.30) return;   // 点得太偏就当没点中卡片
+      const d0 = this.drones[best];
+      const p = (d0 && d0.visible)
+        ? d0.getWorldPosition(new THREE_.Vector3())
+        : this._worldAt(st, list[best].x, list[best].y, DRONE_D0);
+      this.aimWorld.copy(p);
+      this.aimHold = 1.6;
+    };
+    /* capture 阶段先于引擎的点击处理跑，枪口先转过去再出弹道 */
+    window.addEventListener('pointerdown', pick, { capture: true, passive: true });
+    window.addEventListener('touchstart', pick, { capture: true, passive: true });
   }
 
   _tracer(to) {
@@ -729,27 +1231,68 @@ export default class Shooting3D {
     t.life = 0.12;
   }
 
-  _explode(pos) {
-    /* 火花 */
-    const arr = this.sparks.geometry.attributes.position.array;
-    for (let i = 0; i < this.sparkVel.length; i++) {
-      arr[i * 3] = pos.x; arr[i * 3 + 1] = pos.y; arr[i * 3 + 2] = pos.z;
-      this.sparkVel[i].set((Math.random() - 0.5) * 9, Math.random() * 7, (Math.random() - 0.5) * 9);
-    }
-    this.sparkLife = 0.8;
-    this.sparks.geometry.attributes.position.needsUpdate = true;
+  /* 命中后失控：先给一点上抛，再绕三轴翻滚下坠，落地二次爆 */
+  _startCrash(d) {
+    d.userData.crash = {
+      t: 0,
+      vx: (Math.random() - 0.5) * 1.8,
+      vy: 1.1 + Math.random() * 0.9,
+      vz: (Math.random() - 0.5) * 1.4,
+      spin: new THREE_.Vector3((Math.random() - 0.5) * 7,
+        (Math.random() - 0.5) * 7, (Math.random() - 0.5) * 7),
+      smokeT: 0
+    };
+  }
 
-    /* 残骸碎块：带初速度与自转，落到底面弹一下 */
-    for (let i = 0; i < this.chunks.length; i++) {
-      const c = this.chunks[i];
-      c.p.copy(pos).add(new THREE_.Vector3((Math.random() - 0.5) * 0.8,
-        (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.8));
-      c.v.set((Math.random() - 0.5) * 5, Math.random() * 3.4, (Math.random() - 0.5) * 5);
-      c.w.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
-      c.q.identity();
-      c.life = 1.5;
+  /* 坠机冒烟：复用烟尘池 */
+  _puff(pos) {
+    const sk = this.smoke.find((x) => x.life <= 0);
+    if (!sk) return;
+    sk.m.position.copy(pos).add(new THREE_.Vector3(
+      (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.5));
+    sk.m.scale.setScalar(0.35);
+    sk.m.material.color.setHex(0x6f6b64);
+    sk.m.material.opacity = 0.5;
+    sk.drift.set((Math.random() - 0.5) * 0.5, 0.7 + Math.random() * 0.5, (Math.random() - 0.5) * 0.5);
+    sk.m.visible = true;
+    sk.life = 0.75;
+  }
+
+  _explode(pos) {
+    /* 火花射线：从撞点向四周甩出，速度越快拉得越长 */
+    const up = new THREE_.Vector3(0, 1, 0);
+    for (let i = 0; i < this.rays.length; i++) {
+      const r = this.rays[i];
+      r.v.set(Math.random() - 0.5, Math.random() * 0.9 - 0.15, Math.random() - 0.5)
+        .normalize().multiplyScalar(6 + Math.random() * 10);
+      r.m.position.copy(pos);
+      r.m.quaternion.setFromUnitVectors(up, r.v.clone().normalize());
+      r.life = 0.32 + Math.random() * 0.38;
+      r.m.material.opacity = 1;
+      r.m.visible = true;
     }
-    this.chunkMesh.visible = true;
+
+    /* 瞬态暖金闪光环 */
+    const ring = this.rings.find((x) => x.life <= 0) || this.rings[0];
+    ring.m.position.copy(pos);
+    ring.m.quaternion.copy(this.sm.camera.quaternion);
+    ring.m.scale.setScalar(0.35);
+    ring.m.material.opacity = 0.9;
+    ring.m.visible = true;
+    ring.life = 0.34;
+
+    /* 柔和烟尘 */
+    for (let i = 0; i < 2; i++) {
+      const sk = this.smoke[i];
+      if (!sk) break;
+      sk.m.position.copy(pos).add(new THREE_.Vector3(
+        (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.5));
+      sk.drift.set((Math.random() - 0.5) * 0.7, 0.45 + Math.random() * 0.5, (Math.random() - 0.5) * 0.7);
+      sk.m.scale.setScalar(0.5);
+      sk.m.material.opacity = 0.42;
+      sk.m.visible = true;
+      sk.life = 0.9;
+    }
 
     if (this.flashLight) {
       this.flashLight.position.copy(pos);
@@ -777,7 +1320,49 @@ export default class Shooting3D {
       if (!d.visible) return;
       d.userData.rotors.forEach((r, i) => { r.rotation.y = t * (i % 2 ? 30 : -30); });
       d.userData.board.update(cam, t, false, false);
+
+      /* 坠毁物理：冒烟 + 三轴翻滚 + 落地二次爆 */
+      const c = d.userData.crash;
+      if (c) {
+        c.t += dt;
+        c.vy -= 9.8 * 0.75 * dt;
+        d.position.x += c.vx * dt;
+        d.position.y += c.vy * dt;
+        d.position.z += c.vz * dt;
+        d.rotation.x += c.spin.x * dt;
+        d.rotation.y += c.spin.y * dt;
+        d.rotation.z += c.spin.z * dt;
+        c.smokeT -= dt;
+        if (c.smokeT <= 0) { c.smokeT = 0.085; this._puff(d.position); }
+        if (d.position.y <= GROUND_Y + 0.3 || c.t > 4) {
+          d.visible = false;
+          d.userData.crash = null;
+          d.rotation.set(0, 0, 0);
+          this._explode(new THREE_.Vector3(d.position.x, GROUND_Y + 0.4, d.position.z));
+        }
+      }
     });
+
+    /* 地面接触阴影：高度越高越大越淡（透明度靠整体不透明度近似） */
+    if (this.droneShadow) {
+      const sd = this._tmp;
+      for (let i = 0; i < this.drones.length; i++) {
+        const d = this.drones[i];
+        sd.rotation.set(-Math.PI / 2, 0, 0);
+        if (!d.visible) {
+          sd.position.set(0, -99, 0);
+          sd.scale.set(0.001, 0.001, 1);
+        } else {
+          const h = Math.max(0.4, d.position.y - GROUND_Y);
+          const sc = 1.0 + h * 0.16;
+          sd.position.set(d.position.x, GROUND_Y + 0.04, d.position.z);
+          sd.scale.set(sc, sc, 1);
+        }
+        sd.updateMatrix();
+        this.droneShadow.setMatrixAt(i, sd.matrix);
+      }
+      this.droneShadow.instanceMatrix.needsUpdate = true;
+    }
 
     this.tracers.forEach((tr) => {
       if (tr.life > 0) {
@@ -787,41 +1372,45 @@ export default class Shooting3D {
       }
     });
 
-    if (this.sparkLife > 0) {
-      this.sparkLife -= dt;
-      const arr = this.sparks.geometry.attributes.position.array;
-      for (let i = 0; i < this.sparkVel.length; i++) {
-        const v = this.sparkVel[i];
-        arr[i * 3] += v.x * dt; arr[i * 3 + 1] += v.y * dt; arr[i * 3 + 2] += v.z * dt;
-        v.y -= 9.8 * dt;
-      }
-      this.sparks.geometry.attributes.position.needsUpdate = true;
-      this.sparks.material.opacity = Math.max(0, this.sparkLife);
+    /* 火花射线：沿速度方向拉伸，越飞越暗 */
+    const up = new THREE_.Vector3(0, 1, 0);
+    for (let i = 0; i < this.rays.length; i++) {
+      const r = this.rays[i];
+      if (r.life <= 0) continue;
+      r.life -= dt;
+      r.v.y -= 11 * dt;
+      r.m.position.addScaledVector(r.v, dt);
+      const sp = r.v.length();
+      r.m.quaternion.setFromUnitVectors(up, r.v.clone().normalize());
+      r.m.scale.set(1, 0.4 + sp * 0.075, 1);
+      r.m.material.opacity = Math.max(0, Math.min(1, r.life / 0.32));
+      if (r.life <= 0) r.m.visible = false;
     }
 
-    /* 残骸碎块 */
-    let any = false;
-    for (let i = 0; i < this.chunks.length; i++) {
-      const c = this.chunks[i];
-      if (c.life <= 0) continue;
-      any = true;
-      c.life -= dt;
-      c.v.y -= 12 * dt;
-      c.p.addScaledVector(c.v, dt);
-      if (c.p.y < 0.12) { c.p.y = 0.12; c.v.y *= -0.3; c.v.x *= 0.7; c.v.z *= 0.7; }
-      const wl = c.w.length() || 1;
-      c.q.premultiply(new THREE_.Quaternion().setFromAxisAngle(
-        new THREE_.Vector3(c.w.x / wl, c.w.y / wl, c.w.z / wl), wl * dt));
-      const sc = Math.min(1, Math.max(0, c.life / 0.6));
-      const d = this._tmp;
-      d.position.copy(c.p);
-      d.quaternion.copy(c.q);
-      d.scale.set(sc, sc, sc);
-      d.updateMatrix();
-      this.chunkMesh.setMatrixAt(i, d.matrix);
+    /* 闪光环：面向相机向外扩散 */
+    for (let i = 0; i < this.rings.length; i++) {
+      const g2 = this.rings[i];
+      if (g2.life <= 0) continue;
+      g2.life -= dt;
+      const k = 1 - Math.max(0, g2.life) / 0.34;
+      g2.m.quaternion.copy(cam.quaternion);
+      g2.m.scale.setScalar(0.25 + k * 1.5);
+      g2.m.material.opacity = Math.max(0, 0.85 * Math.pow(1 - k, 1.4));
+      if (g2.life <= 0) g2.m.visible = false;
     }
-    if (any) this.chunkMesh.instanceMatrix.needsUpdate = true;
-    else this.chunkMesh.visible = false;
+
+    /* 烟尘：面向相机、慢慢涨大 */
+    for (let i = 0; i < this.smoke.length; i++) {
+      const sk = this.smoke[i];
+      if (sk.life <= 0) continue;
+      sk.life -= dt;
+      const k = 1 - Math.max(0, sk.life) / 0.9;
+      sk.m.position.addScaledVector(sk.drift, dt);
+      sk.m.quaternion.copy(cam.quaternion);
+      sk.m.scale.setScalar(0.5 + k * 2.4);
+      sk.m.material.opacity = Math.max(0, 0.42 * (1 - k));
+      if (sk.life <= 0) sk.m.visible = false;
+    }
 
     /* 尘埃：缓慢漂浮，出界后从远处重新进场 */
     if (this.dust) {
