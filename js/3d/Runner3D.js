@@ -35,6 +35,7 @@ export default class Runner3D {
     this.hitStop = 0;
     this.flying = [];          // 吸附中的金币
     this.highlight = null;
+    this.isSpace = false;
 
     this._buildTrack();
     this._buildHero();
@@ -142,13 +143,61 @@ export default class Runner3D {
     this.group.add(layer);
   }
 
+  /* 太空主题的载具：几何体拼装的小飞船，替掉奔跑的木乃伊。
+     不做骨骼动画，靠上下浮动 + 尾焰脉动 + 随横移轻微侧倾出气动感。 */
+  _makeShip() {
+    const g = new THREE_.Group();
+    const hull = new THREE_.MeshStandardMaterial({ color: 0xdfe6f0, roughness: 0.42, metalness: 0.55 });
+    const trim = new THREE_.MeshStandardMaterial({ color: 0xe8734a, roughness: 0.5, metalness: 0.32 });
+
+    const body = new THREE_.Mesh(new THREE_.BoxGeometry(0.6, 0.32, 1.2), hull);
+    g.add(body);
+
+    const nose = new THREE_.Mesh(new THREE_.ConeGeometry(0.32, 0.6, 4), hull);
+    nose.rotation.set(-Math.PI / 2, 0, Math.PI / 4);
+    nose.position.set(0, 0, -0.86);
+    g.add(nose);
+
+    for (const sx of [-1, 1]) {
+      const wing = new THREE_.Mesh(new THREE_.BoxGeometry(0.7, 0.055, 0.4), trim);
+      wing.position.set(sx * 0.6, -0.02, 0.1);
+      wing.rotation.z = sx * -0.14;
+      g.add(wing);
+      const fin = new THREE_.Mesh(new THREE_.BoxGeometry(0.05, 0.26, 0.32), trim);
+      fin.position.set(sx * 0.21, 0.17, 0.48);
+      g.add(fin);
+    }
+
+    const glass = new THREE_.Mesh(new THREE_.SphereGeometry(0.21, 14, 10),
+      new THREE_.MeshStandardMaterial({ color: 0x4ad6ff, emissive: 0x1a6a8a, emissiveIntensity: 1.4,
+                                        roughness: 0.12, metalness: 0.9 }));
+    glass.position.set(0, 0.17, -0.3);
+    glass.scale.set(1, 0.72, 1.5);
+    g.add(glass);
+
+    const flame = new THREE_.Mesh(new THREE_.ConeGeometry(0.15, 0.72, 8),
+      new THREE_.MeshBasicMaterial({ color: 0x4ad6ff, transparent: true, opacity: 0.85 }));
+    flame.rotation.x = Math.PI / 2;
+    flame.position.set(0, 0, 0.86);
+    g.add(flame);
+
+    g.userData.flame = flame;
+    return g;
+  }
+
   _buildHero() {
     const holder = new THREE_.Group();
     this.hero = holder;
     this.placeholder = makeMummy();
     this.placeholder.scale.setScalar(HERO_H / 2.1);
     holder.add(this.placeholder);
+
+    this.ship = this._makeShip();
+    this.ship.visible = false;
+    holder.add(this.ship);
+
     this.group.add(holder);
+    this._syncHeroMode();
 
     loadManifest().then((man) => {
       const path = modelPath(man, 'mummy');
@@ -159,25 +208,41 @@ export default class Runner3D {
         holder.add(m.object);
         this.model = m; this.model.current = null;
         if (m.actions.run) crossFade(m, 'run', 0.2);
+        this._syncHeroMode();
       });
     });
   }
 
+  /* 太空主题跑飞船，其余主题跑角色，三者的可见性在此统一 */
+  _syncHeroMode() {
+    const space = !!this.isSpace;
+    if (this.ship) this.ship.visible = space;
+    if (this.placeholder && this.placeholder.parent) this.placeholder.visible = !space;
+    if (this.model && this.model.object) this.model.object.visible = !space;
+  }
+
   _buildPools() {
+    /* 陨石本体：二十面体 + 平直着色，代替原来的木箱。
+       只换外观，词牌与判定仍走原来的 o.word / o.isAsk 数据。 */
     for (let i = 0; i < 8; i++) {
-      const m = new THREE_.Mesh(new THREE_.BoxGeometry(1.5, 1.5, 1.5),
-        new THREE_.MeshStandardMaterial({ color: 0xc99a5b, roughness: 0.8 }));
-      const label = new THREE_.Mesh(new THREE_.PlaneGeometry(1.44, 1.44),
-        new THREE_.MeshBasicMaterial({ transparent: true }));
-      label.position.z = 0.76;
+      const s = 0.92 + (i % 4) * 0.05;
+      const rockMat = new THREE_.MeshStandardMaterial({
+        color: 0x6c6256, roughness: 0.95, metalness: 0.05, flatShading: true
+      });
+      const m = new THREE_.Mesh(new THREE_.IcosahedronGeometry(1.04 * s, 1), rockMat);
+      /* 单词贴片：贴在陨石正面的全息屏。半径 1.04，贴片压在 1.08 处才不被球体吃掉 */
+      const label = new THREE_.Mesh(new THREE_.PlaneGeometry(1.32, 1.32),
+        new THREE_.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+      label.position.z = 1.08;
       m.add(label);
-      /* 独立大词牌：宽 2.6（明显宽于 1.5 的木箱），悬浮在箱体上方 1.6 单位 */
+      /* 独立大词牌：宽 2.6，悬浮在陨石上方 2.6 单位 */
       const board = new Board(2.6);
       board.mesh.position.set(0, 2.6, 0);
       m.add(board.mesh);
       m.visible = false;
       m.userData.label = label;
       m.userData.board = board;
+      m.userData.rock = m;
       this.group.add(m);
       this.crates.push(m);
     }
@@ -242,6 +307,9 @@ export default class Runner3D {
       this.ground.material.roughness = th.space ? 1.0 : 0.85;
       this.ground.material.metalness = th.space ? 0.0 : 0.1;
     }
+    /* 太空主题换飞船，其余主题跑角色 */
+    this.isSpace = !!th.space;
+    this._syncHeroMode();
   }
 
   burst(x, y, z) {
@@ -299,8 +367,9 @@ export default class Runner3D {
         m.visible = false; continue;
       }
       m.visible = true;
-      m.position.set(LANE_X[Math.max(0, Math.min(2, o.lane))], 0.75, -(o.z * TRACK_LEN));
-      m.material.color.setHex(o.kind === 'gold' ? 0xfcd34d : (o.isAsk ? 0xd9a25c : 0xa07a4a));
+      m.position.set(LANE_X[Math.max(0, Math.min(2, o.lane))], 1.0, -(o.z * TRACK_LEN));
+      /* 陨石保持岩灰底色，只用色温区分玩法：金色小词 / 橙色待答 / 普通灰岩 */
+      m.material.color.setHex(o.kind === 'gold' ? 0xd9b04a : (o.isAsk ? 0xb8724a : 0x6c6256));
       const tex = this._labelTex(o.word);
       if (tex && m.userData.label.material.map !== tex) {
         m.userData.label.material.map = tex;
@@ -321,6 +390,10 @@ export default class Runner3D {
       const d = m.position.distanceTo(cam.position);
       const far = Math.max(1, Math.min(6, d / 6));   // 近似恒定屏幕尺寸
       m.userData.board.update(cam, now, m.userData.isAsk, pk.btWave >= 0);
+      /* 陨石正面的单词屏跟着相机转，任何角度看都是正的 */
+      if (m.userData.label) m.userData.label.quaternion.copy(cam.quaternion);
+      /* 近处看陨石上的贴片就够了，大词牌只在远处补可读性；待答题始终挂牌 */
+      m.userData.board.mesh.visible = m.userData.isAsk;
       m.userData.board.mesh.scale.multiplyScalar(far / (m.userData.far || 1));
       m.userData.board.mesh.position.y = 2.6 + (far - 1) * 0.45;
       m.userData.far = far;
@@ -367,7 +440,19 @@ export default class Runner3D {
       }
     }
 
-    if (this.model) {
+    if (this.isSpace && this.ship) {
+      /* 飞船：匀速浮动、横移侧倾、尾焰脉动 */
+      this.ship.position.y = 0.12 + Math.sin(t * 2.1) * 0.055;
+      this.ship.rotation.z = -this.heroX * 0.06;
+      this.ship.rotation.x = Math.sin(t * 1.7) * 0.02;
+      const fl = this.ship.userData.flame;
+      if (fl) {
+        const w = Math.sin(t * 22);
+        fl.scale.set(0.86 + w * 0.12, 1, 1 + w * 0.18);
+        fl.material.opacity = 0.72 + Math.sin(t * 18) * 0.18;
+      }
+      if (this.model && this.model.mixer) this.model.mixer.update(dt);
+    } else if (this.model) {
       if (this.model.mixer) {
         this.model.mixer.update(dt);
         const st = this.poseState === 'jump' ? 'jump' : (this.poseState === 'slide' ? 'idle' : 'run');
