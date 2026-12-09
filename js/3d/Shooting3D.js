@@ -174,6 +174,10 @@ export default class Shooting3D {
     [...d.children].forEach((c) => {
       if (!board || c !== board.mesh) d.remove(c);
     });
+    copy.scale.setScalar(2.0);   // 真机 0.9 m 在十几米外太小，放大到能看清桨叶
+    copy.traverse((o) => {
+      if (o.material && o.material.emissive) o.material.emissive.setHex(0x0e1216);
+    });
     d.add(copy);
     d.userData.rotors = rotors;
     d.userData.real = true;
@@ -226,7 +230,7 @@ export default class Shooting3D {
       d.visible = true;
       const p = this._project(st, o);
       const bob = Math.sin(performance.now() / 420 + d.userData.seed) * 0.35;
-      d.position.set(p.x, p.y + bob, -16 - (i % 3) * 2.4);
+      d.position.set(p.x, p.y + bob, -12.5 - (i % 3) * 2.0);
       d.userData.board.setWord(o.word, !!(ask && o.word && ask.id === o.word.id));
     }
     // 枪口随准星摆动（改成挂在相机坐标系里，否则会掉到镜头下方看不见）
