@@ -62,11 +62,11 @@ export default class Shooting3D {
     this.gun.scale.setScalar(0.58);
     this.gun.position.set(0.35, -0.55, 0);
     /* 枪口补光：夜景里枪身是深色金属，不给一束暖光就完全读不出来 */
-    this.gunLight = new THREE_.PointLight(0xffd7a8, 7, 2.6, 2);
+    this.gunLight = new THREE_.PointLight(0xffd7a8, 16, 3.6, 2);
     this.group.add(this.gunLight);
     this.gun.traverse((o) => {
       if (o.material && o.material.emissive && o.material.emissive.getHex() === 0) {
-        o.material.emissive.setHex(0x140d06);
+        o.material.emissive.setHex(0x241708);
       }
     });
     this.group.add(this.gun);

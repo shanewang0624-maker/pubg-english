@@ -5845,6 +5845,29 @@
   body.has3d[data-screen="screen-evac"] #game-3d-canvas { opacity: .18; }
   #screen-evac .evac-actions { position: relative; z-index: 6; }
   #screen-evac .evac-actions .btn { min-height: 46px; }
+
+  /* 开镜视野：3D 接管后 2D 镜框/准星被隐藏（opacity 0），画面上只剩靶子和枪。
+     用两层伪元素补回瞄准镜该有的样子：中心圆环准星 + 四周压暗。 */
+  body.has3d[data-screen="screen-scope"] #screen-scope::before {
+    content: ''; position: absolute; left: 50%; top: 42%; width: 32px; height: 32px;
+    transform: translate(-50%, -50%); border-radius: 50%;
+    border: 2px solid rgba(198, 236, 255, 0.82);
+    background: radial-gradient(circle, rgba(198,236,255,0.92) 0 1.6px, rgba(198,236,255,0) 1.7px);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), inset 0 0 10px rgba(198, 236, 255, 0.42), 0 0 12px rgba(120, 200, 255, 0.28);
+    z-index: 5; pointer-events: none;
+  }
+  body.has3d[data-screen="screen-scope"] #screen-scope::after {
+    content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    background: radial-gradient(circle at 50% 42%,
+      rgba(0, 0, 0, 0) 32%, rgba(0, 0, 0, 0.36) 48%, rgba(0, 0, 0, 0.82) 70%);
+  }
+  /* 暗角只压场景，HUD 必须留在它上面，否则提示和按钮跟着一起变黑 */
+  body.has3d[data-screen="screen-scope"] #screen-scope .scope-head,
+  body.has3d[data-screen="screen-scope"] #screen-scope #scope-tip,
+  body.has3d[data-screen="screen-scope"] #screen-scope #scope-shield,
+  body.has3d[data-screen="screen-scope"] #screen-scope #scope-replay {
+    position: relative; z-index: 6;
+  }
   #screen-evac .evac-actions .btn.ghost {
     background: rgba(10,14,18,0.9); border-color: rgba(255,255,255,0.34);
     backdrop-filter: blur(6px);
