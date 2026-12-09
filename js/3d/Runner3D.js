@@ -38,6 +38,7 @@ export default class Runner3D {
     this.isSpace = false;
 
     this._buildTrack();
+    this._buildStreaks();
     this._buildHero();
     this._buildPools();
   }
@@ -181,8 +182,40 @@ export default class Runner3D {
     flame.position.set(0, 0, 0.86);
     g.add(flame);
 
+    /* 引擎辉光：尾焰外面再叠一片径向渐变，速度越快越亮 */
+    const gc = document.createElement('canvas');
+    gc.width = gc.height = 64;
+    const g2 = gc.getContext('2d');
+    const grd = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(190,244,255,0.95)');
+    grd.addColorStop(0.42, 'rgba(74,214,255,0.38)');
+    grd.addColorStop(1, 'rgba(74,214,255,0)');
+    g2.fillStyle = grd; g2.fillRect(0, 0, 64, 64);
+    const gtex = new THREE_.CanvasTexture(gc);
+    const glow = new THREE_.Mesh(new THREE_.PlaneGeometry(1.05, 1.05),
+      new THREE_.MeshBasicMaterial({ map: gtex, transparent: true, depthWrite: false,
+        blending: THREE_.AdditiveBlending, opacity: 0.9 }));
+    glow.position.set(0, 0, 1.06);
+    g.add(glow);
+
     g.userData.flame = flame;
+    g.userData.glow = glow;
     return g;
+  }
+
+  /* 太空速度线：细长光条从远处扫向镜头，给冲刺一个可读的速度参照 */
+  _buildStreaks() {
+    this.streaks = [];
+    const mat = new THREE_.MeshBasicMaterial({ color: 0xa8d8ff, transparent: true,
+      opacity: 0.42, blending: THREE_.AdditiveBlending, depthWrite: false });
+    for (let i = 0; i < 24; i++) {
+      const near = i < 8;
+      const s = new THREE_.Mesh(new THREE_.BoxGeometry(near ? 0.06 : 0.04, near ? 0.06 : 0.04, (near ? 4.6 : 3.0) + Math.random() * 3.2), mat);
+      s.position.set((Math.random() < 0.5 ? -1 : 1) * ((near ? 1.5 : 2.6) + Math.random() * 3.4),
+                     0.5 + Math.random() * 3.4, -34 + Math.random() * 38);
+      this.group.add(s);
+      this.streaks.push(s);
+    }
   }
 
   _buildHero() {
@@ -442,7 +475,7 @@ export default class Runner3D {
 
     if (this.isSpace && this.ship) {
       /* 飞船：匀速浮动、横移侧倾、尾焰脉动 */
-      this.ship.position.y = 0.12 + Math.sin(t * 2.1) * 0.055;
+      this.ship.position.y = (this.sm.portrait ? 0.12 : 0.27) + Math.sin(t * 2.1) * 0.055;
       this.ship.rotation.z = -this.heroX * 0.06;
       this.ship.rotation.x = Math.sin(t * 1.7) * 0.02;
       const fl = this.ship.userData.flame;
@@ -450,6 +483,26 @@ export default class Runner3D {
         const w = Math.sin(t * 22);
         fl.scale.set(0.86 + w * 0.12, 1, 1 + w * 0.18);
         fl.material.opacity = 0.72 + Math.sin(t * 18) * 0.18;
+      }
+      const gl = this.ship.userData.glow;
+      if (gl) {
+        const k = 0.85 + Math.sin(t * 16) * 0.12;
+        gl.scale.setScalar(k);
+        gl.material.opacity = 0.72 + Math.sin(t * 18) * 0.2;
+      }
+      /* 速度线：越跑越快，收尾更快 */
+      if (this.streaks) {
+        const spd = 38 + (this.speedBoost || 0) * 22;
+        for (let i = 0; i < this.streaks.length; i++) {
+          const st2 = this.streaks[i];
+          st2.position.z += spd * dt;
+          if (st2.position.z > 9) {
+            st2.position.z = -36 - Math.random() * 8;
+            st2.position.x = (Math.random() < 0.5 ? -1 : 1) * (2.0 + Math.random() * 3.6);
+            st2.position.y = 0.5 + Math.random() * 3.4;
+          }
+          st2.material.opacity = 0.42 + Math.min(0.3, spd / 200);
+        }
       }
       if (this.model && this.model.mixer) this.model.mixer.update(dt);
     } else if (this.model) {
