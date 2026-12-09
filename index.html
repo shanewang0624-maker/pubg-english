@@ -5839,6 +5839,16 @@
   .ms-btn, .ss-btn, #lb-radio, #lb-pass-card { position: relative; }
   /* 3D 跑酷：空背包格只留占位不画虚线框，避免底部一条空格压住飞船 */
   body.has3d #screen-parkour .slot:not(.full) { visibility: hidden; }
+
+  /* 撤离结算页：3D 角色正好站在按钮区后面，轮廓糊成一片，
+     把 3D 压暗一层、操作行提到最上层，按钮边缘不再被挡住 */
+  body.has3d[data-screen="screen-evac"] #game-3d-canvas { opacity: .18; }
+  #screen-evac .evac-actions { position: relative; z-index: 6; }
+  #screen-evac .evac-actions .btn { min-height: 46px; }
+  #screen-evac .evac-actions .btn.ghost {
+    background: rgba(10,14,18,0.9); border-color: rgba(255,255,255,0.34);
+    backdrop-filter: blur(6px);
+  }
   #screen-lobby.lobby4 .lb-mode .ms-btn { padding-left: 7px; padding-right: 7px; }
   .ms-btn::before, .ss-btn::before { content: ''; position: absolute; inset: -13px 0; }
   #lb-radio::before { content: ''; position: absolute; inset: -9px 0; }
