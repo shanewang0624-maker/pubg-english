@@ -96,7 +96,10 @@ class SceneManager {
     this.portrait = this.aspect < 0.85;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = this.aspect;
+    /* baseFov 是「未做运镜」的基准值：跑酷/开镜会在它上面做 FOV 推拉，
+       但离开场景时必须回到这里，否则大厅会继承上一个场景的镜头 */
     this.camera.fov = this.portrait ? 62 : 44;
+    this.baseFov = this.camera.fov;
     this.camera.updateProjectionMatrix();
     const sc = this.scenes[this.active];
     if (sc && sc.onResize) sc.onResize(this);
