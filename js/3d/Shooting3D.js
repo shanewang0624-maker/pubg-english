@@ -59,8 +59,16 @@ export default class Shooting3D {
 
     // 第一人称枪管
     this.gun = makeWeapon(window.__gunSkin ? window.__gunSkin() : '');
-    this.gun.scale.setScalar(0.9);
+    this.gun.scale.setScalar(0.58);
     this.gun.position.set(0.35, -0.55, 0);
+    /* 枪口补光：夜景里枪身是深色金属，不给一束暖光就完全读不出来 */
+    this.gunLight = new THREE_.PointLight(0xffd7a8, 7, 2.6, 2);
+    this.group.add(this.gunLight);
+    this.gun.traverse((o) => {
+      if (o.material && o.material.emissive && o.material.emissive.getHex() === 0) {
+        o.material.emissive.setHex(0x140d06);
+      }
+    });
     this.group.add(this.gun);
 
     // 无人机池
@@ -163,17 +171,33 @@ export default class Shooting3D {
       d.position.set(p.x, p.y + bob, -16 - (i % 3) * 2.4);
       d.userData.board.setWord(o.word, !!(ask && o.word && ask.id === o.word.id));
     }
-    // 枪口随准星摆动
+    // 枪口随准星摆动（改成挂在相机坐标系里，否则会掉到镜头下方看不见）
+    const cam = this.sm.camera;
+    cam.updateMatrixWorld();
     const gx = (st.gunX == null ? 0.5 : st.gunX) - 0.5;
-    this.gun.position.x = 0.35 + gx * 1.4;
-    this.gun.rotation.y = gx * 0.5;
-    this.gun.position.y = -0.55 + Math.sin(performance.now() / 260) * 0.015;
+    const bob = Math.sin(performance.now() / 260) * 0.015;
+    /* 按视锥实际半宽/半高摆枪：竖屏 aspect 只有 0.46，写死 x 会跑到画外 */
+    const d = 1.95, hh = Math.tan((cam.fov * Math.PI / 180) / 2) * d, hw = hh * cam.aspect;
+    this.gun.position
+      .set(hw * (0.62 + gx * 0.5), -hh * 0.58 + bob, -d)
+      .applyMatrix4(cam.matrixWorld);
+    this.gun.quaternion.copy(cam.quaternion);
+    this.gun.rotateY(gx * 0.35);
+    this._gunMuzzle = new THREE_.Vector3(hw * (0.62 + gx * 0.5), -hh * 0.42 + bob, -(d + 0.8))
+      .applyMatrix4(cam.matrixWorld);
+    if (this.gunLight) {
+      this.gunLight.position.copy(cam.position).add(
+        new THREE_.Vector3(0, -0.15, -0.9).applyQuaternion(cam.quaternion)
+      );
+    }
   }
 
   _tracer(to) {
     const t = this.tracers.find((x) => x.life <= 0);
     if (!t) return;
-    const from = new THREE_.Vector3(this.gun.position.x, this.gun.position.y + 0.2, 0);
+    const from = this._gunMuzzle
+      ? this._gunMuzzle.clone()
+      : new THREE_.Vector3(this.gun.position.x, this.gun.position.y + 0.2, this.gun.position.z);
     const dir = to.clone().sub(from);
     const len = dir.length();
     t.mesh.scale.set(1, len, 1);
