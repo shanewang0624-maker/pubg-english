@@ -47,111 +47,14 @@ export default class Lobby3D {
     this._bindInput();
   }
 
-  /* ---------- 法老殿堂：环景圆柱 + 穹顶 + 地面 ---------- */
+  /* ---------- 背景：v131 起交给固定背景图 ----------
+   * 用户明确要求「用固定的背景图」：不再用 26 半径的环景圆柱 + 平面地板。
+   * 圆筒墙和地板在屏幕上会形成一条水平硬边（墙脚亮、地面暗），
+   * 而且竖屏 31° 的视场只截到照片的一小块，看着像一堵巨大的假柱子。
+   * 现在背景走 CSS 的 lobby_sandstone_*.webp，3D 层只留角色、圆盘和光影。 */
   _buildHall() {
-    const g = this.group;
-
-    /* 背景图底部直接烘一层黑渐变（柱脚 → 地面）：
-       顶点色只压 diffuse，emissive 还亮着，柱脚照样白得发亮；
-       把渐变画进贴图本身，两条通道一起暗，墙面才真能融进地面 */
-    const bake = (url, cb) => {
-      const im = new Image();
-      im.onload = () => {
-        try {
-          const cv = document.createElement('canvas');
-          cv.width = im.width; cv.height = im.height;
-          const c = cv.getContext('2d');
-          c.drawImage(im, 0, 0);
-          const grd = c.createLinearGradient(0, cv.height, 0, cv.height * 0.40);
-          grd.addColorStop(0, 'rgba(0,0,0,0.84)');
-          grd.addColorStop(0.45, 'rgba(0,0,0,0.46)');
-          grd.addColorStop(1, 'rgba(0,0,0,0)');
-          c.fillStyle = grd;
-          c.fillRect(0, 0, cv.width, cv.height);
-          const t = new THREE_.CanvasTexture(cv);
-          t.colorSpace = THREE_.SRGBColorSpace;
-          t.wrapS = THREE_.RepeatWrapping;
-          t.repeat.set(2, 1);
-          cb(t);
-        } catch (e) { cb(null); }
-      };
-      im.onerror = () => cb(null);
-      im.src = url;
-    };
-
-    /* 先挂原图立刻可见，烘焙版到位再无缝替换 */
-    const raw = new THREE_.TextureLoader();
-    const mk = (url) => {
-      const t = raw.load(url);
-      t.colorSpace = THREE_.SRGBColorSpace;
-      t.wrapS = THREE_.RepeatWrapping;
-      t.repeat.set(2, 1);
-      return t;
-    };
-    const urlP = 'assets/bg/lobby_sandstone_portrait.webp?v=sand1';
-    const urlL = 'assets/bg/lobby_sandstone_landscape.webp?v=sand1';
-    this.bgPortrait = mk(urlP);
-    this.bgLandscape = mk(urlL);
-    this.bgTex = this.sm.portrait ? this.bgPortrait : this.bgLandscape;
-
-    // 内向圆柱：四周永远是殿堂，不露黑虚空
-    const wall = new THREE_.Mesh(
-      new THREE_.CylinderGeometry(26, 26, 18, 64, 4, true),
-      new THREE_.MeshStandardMaterial({
-        map: this.bgTex, side: THREE_.BackSide, roughness: 0.92, metalness: 0.04,
-        emissive: 0xffffff, emissiveMap: this.bgTex, emissiveIntensity: 0.42,
-        fog: false
-      })
-    );
-    wall.position.y = 8;
-    this.wall = wall;
-    g.add(wall);
-
-    const apply = (t) => {
-      if (!t || !this.wall) return;
-      this.wall.material.map = t;
-      this.wall.material.emissiveMap = t;
-      this.wall.material.needsUpdate = true;
-      if (t === this.bgPortrait || t === this.bgLandscape) this.bgTex = t;
-    };
-    bake(urlP, (t) => { if (t) { this.bgPortrait = t; if (this.sm.portrait) apply(t); } });
-    bake(urlL, (t) => { if (t) { this.bgLandscape = t; if (!this.sm.portrait) apply(t); } });
-
-    // 暗金穹顶盖
-    const dome = new THREE_.Mesh(
-      new THREE_.CircleGeometry(26, 64),
-      new THREE_.MeshStandardMaterial({ color: 0x3a2a18, roughness: 0.72, metalness: 0.5,
-        emissive: 0x241a0e, emissiveIntensity: 0.6, side: THREE_.BackSide })
-    );
-    dome.rotation.x = Math.PI / 2;
-    dome.position.y = 17;
-    g.add(dome);
-
-    // 地面：径向渐变，靠外一圈压到接近烘焙后的柱脚色，接缝就看不出来了
-    const fcv = document.createElement('canvas');
-    fcv.width = fcv.height = 256;
-    const fg2 = fcv.getContext('2d');
-    const fgr = fg2.createRadialGradient(128, 128, 6, 128, 128, 128);
-    fgr.addColorStop(0, '#221a12');
-    fgr.addColorStop(0.55, '#2b2016');
-    fgr.addColorStop(0.86, '#2a2015');
-    fgr.addColorStop(1, '#33271a');
-    fg2.fillStyle = fgr;
-    fg2.fillRect(0, 0, 256, 256);
-    const floorTex = new THREE_.CanvasTexture(fcv);
-    floorTex.colorSpace = THREE_.SRGBColorSpace;
-
-    const floor = new THREE_.Mesh(
-      new THREE_.CircleGeometry(26, 64),
-      new THREE_.MeshStandardMaterial({ map: floorTex, color: 0xffffff,
-        roughness: 0.62, metalness: 0.45 })
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.5;
-    g.add(floor);
-
-    /* v129：不再叠任何低模石柱 / 符文；高清砂岩石柱全部交给背景贴图，
-       地面只留正中一个全息圆盘，杜绝「素面圆柱顶穿背景」的穿帮。 */
+    this.wall = null;
+    this.bgTex = null;
   }
 
   /* ---------- PBR 环境反射 ---------- */
@@ -740,22 +643,13 @@ export default class Lobby3D {
     this._lookTmp = new THREE_.Vector3().copy(this._baseLook);
     this.zoomK = this.zoomK || 0;
     if (this.envReady) this.sm.scene.environment = this.envRT.texture;
-    this.sm.scene.fog = this.fog;
+    this.sm.scene.fog = null;
     this.layout();
   }
 
   /* 竖屏 / 横屏都只保留一个正中 C 位：木乃伊站在唯一一枚全息圆盘上 */
   layout() {
     const p = this.sm.portrait;
-    /* 转屏换背景：竖屏/横屏各一张殿堂图 */
-    if (this.wall && this.wall.material) {
-      const want = p ? this.bgPortrait : this.bgLandscape;
-      if (want && this.bgTex !== want) {
-        this.bgTex = want;
-        this.wall.material.map = want;
-        this.wall.material.needsUpdate = true;
-      }
-    }
     if (this.mummy) {
       this.mummy.position.set(0, 0, 0);   // C 位：竖屏横屏都在正中
       this.mummy.scale.setScalar(p ? 0.95 : 1);

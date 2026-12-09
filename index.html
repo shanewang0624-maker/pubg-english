@@ -6309,14 +6309,20 @@
   }
   @media (orientation: portrait) {
     body[data-screen="screen-lobby"].has3d #app {
-      background-image: url("assets/bg/lobby_sandstone_portrait.webp?v=sand2");
-      background-position: center 30%;
+      background-image:
+        linear-gradient(180deg, rgba(10,8,6,.42) 0%, rgba(10,8,6,.06) 22%, rgba(10,8,6,0) 48%,
+                        rgba(10,8,6,.38) 78%, rgba(8,7,5,.86) 100%),
+        url("assets/bg/lobby_sandstone_portrait.webp?v=sand2");
+      background-position: center 30%, center 30%;
     }
   }
   @media (orientation: landscape) {
     body[data-screen="screen-lobby"].has3d #app {
-      background-image: url("assets/bg/lobby_sandstone_landscape.webp?v=sand2");
-      background-position: center 38%;
+      background-image:
+        linear-gradient(180deg, rgba(10,8,6,.40) 0%, rgba(10,8,6,.04) 20%, rgba(10,8,6,0) 46%,
+                        rgba(10,8,6,.34) 76%, rgba(8,7,5,.88) 100%),
+        url("assets/bg/lobby_sandstone_landscape.webp?v=sand2");
+      background-position: center 38%, center 38%;
     }
   }
   body[data-screen="screen-lobby"] #game-3d-canvas { background: transparent; }
@@ -6880,8 +6886,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=130"></script>
-<script src="js/engine.js?v=130"></script>
+<script src="js/audio.js?v=131"></script>
+<script src="js/engine.js?v=131"></script>
 <script type="module" src="js/3d/main3d.js?v=131"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
