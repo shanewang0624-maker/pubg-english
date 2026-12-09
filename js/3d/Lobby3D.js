@@ -35,27 +35,36 @@ export default class Lobby3D {
   _buildHall() {
     const g = this.group;
     const loader = new THREE_.TextureLoader();
-    const tex = loader.load('assets/bg/lobby_360_bg.webp?v=mummy3');
-    tex.colorSpace = THREE_.SRGBColorSpace;
-    tex.wrapS = THREE_.RepeatWrapping;
-    tex.repeat.set(2, 1);
+    const makeTex = (url) => {
+      const t = loader.load(url);
+      t.colorSpace = THREE_.SRGBColorSpace;
+      t.wrapS = THREE_.RepeatWrapping;
+      t.repeat.set(2, 1);
+      return t;
+    };
+    /* 竖屏 / 横屏各一张暖砂岩殿堂；转屏时只换贴图不重建几何 */
+    this.bgPortrait = makeTex('assets/bg/lobby_sandstone_portrait.webp?v=sand1');
+    this.bgLandscape = makeTex('assets/bg/lobby_sandstone_landscape.webp?v=sand1');
+    this.bgTex = this.sm.portrait ? this.bgPortrait : this.bgLandscape;
 
     // 内向圆柱：四周永远是殿堂，不露黑虚空
     const wall = new THREE_.Mesh(
       new THREE_.CylinderGeometry(26, 26, 18, 64, 1, true),
       new THREE_.MeshStandardMaterial({
-        map: tex, side: THREE_.BackSide, roughness: 0.9, metalness: 0.05,
-        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55
+        map: this.bgTex, side: THREE_.BackSide, roughness: 0.92, metalness: 0.04,
+        emissive: 0xffffff, emissiveMap: this.bgTex, emissiveIntensity: 0.42,
+        fog: false
       })
     );
     wall.position.y = 8;
+    this.wall = wall;
     g.add(wall);
 
     // 暗金穹顶盖
     const dome = new THREE_.Mesh(
       new THREE_.CircleGeometry(26, 64),
-      new THREE_.MeshStandardMaterial({ color: 0x2a1d0c, roughness: 0.6, metalness: 0.7,
-        emissive: 0x1a1206, side: THREE_.BackSide })
+      new THREE_.MeshStandardMaterial({ color: 0x3a2a18, roughness: 0.72, metalness: 0.5,
+        emissive: 0x241a0e, emissiveIntensity: 0.6, side: THREE_.BackSide })
     );
     dome.rotation.x = Math.PI / 2;
     dome.position.y = 17;
@@ -64,26 +73,28 @@ export default class Lobby3D {
     // 地面（承接立柱与圆盘）
     const floor = new THREE_.Mesh(
       new THREE_.CircleGeometry(26, 64),
-      new THREE_.MeshStandardMaterial({ color: 0x0c1218, roughness: 0.35, metalness: 0.75 })
+      new THREE_.MeshStandardMaterial({ color: 0x2a2018, roughness: 0.62, metalness: 0.45 })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.5;
     g.add(floor);
 
     // 6 根黑曜石立柱
-    const stone = new THREE_.MeshStandardMaterial({ color: 0x10161c, roughness: 0.3, metalness: 0.85 });
-    const runeA = new THREE_.MeshBasicMaterial({ color: 0x6fe3ff });
-    const runeB = new THREE_.MeshBasicMaterial({ color: 0xf5b942 });
+    /* 暖砂岩柱身 + 古铜箍；符文只留冰蓝，做冷暖对比 */
+    const stone = new THREE_.MeshStandardMaterial({ color: 0x8a6a45, roughness: 0.86, metalness: 0.08 });
+    const bronze = new THREE_.MeshStandardMaterial({ color: 0x6b4a26, roughness: 0.42, metalness: 0.78 });
+    const runeA = new THREE_.MeshBasicMaterial({ color: 0x8fe6ff });
+    const runeB = new THREE_.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.55 });
     this.pillars = [];
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.26;   // 避开镜头正后方的中轴
       const p = new THREE_.Group();
       const shaft = new THREE_.Mesh(new THREE_.CylinderGeometry(0.9, 1.05, 11, 20), stone);
       shaft.position.y = 5.5;
-      const base1 = new THREE_.Mesh(new THREE_.BoxGeometry(2.8, 0.5, 2.8), stone); base1.position.y = 0.25;
+      const base1 = new THREE_.Mesh(new THREE_.BoxGeometry(2.8, 0.5, 2.8), bronze); base1.position.y = 0.25;
       const base2 = new THREE_.Mesh(new THREE_.BoxGeometry(2.3, 0.4, 2.3), stone); base2.position.y = 0.7;
-      const cap = new THREE_.Mesh(new THREE_.BoxGeometry(2.6, 0.6, 2.6), stone); cap.position.y = 11.3;
-      const cap2 = new THREE_.Mesh(new THREE_.CylinderGeometry(1.3, 1.0, 0.5, 20), stone); cap2.position.y = 10.8;
+      const cap = new THREE_.Mesh(new THREE_.BoxGeometry(2.6, 0.6, 2.6), bronze); cap.position.y = 11.3;
+      const cap2 = new THREE_.Mesh(new THREE_.CylinderGeometry(1.3, 1.0, 0.5, 20), bronze); cap2.position.y = 10.8;
       p.add(shaft, base1, base2, cap, cap2);
       /* 符文凹槽：3 圈发光环 + 竖向光条 */
       for (let k = 0; k < 3; k++) {
@@ -92,14 +103,14 @@ export default class Lobby3D {
         ring.position.y = 2.4 + k * 2.8;
         p.add(ring);
       }
-      const strip = new THREE_.Mesh(new THREE_.BoxGeometry(0.08, 8.4, 0.06), i % 2 ? runeA : runeB);
+      const strip = new THREE_.Mesh(new THREE_.BoxGeometry(0.07, 8.4, 0.05), runeB);
       strip.position.set(0, 5.2, -1.02);
       p.add(strip);
       /* 暖金壁灯 */
       const lamp = new THREE_.Mesh(new THREE_.SphereGeometry(0.22, 12, 12),
         new THREE_.MeshBasicMaterial({ color: 0xffd28a }));
       lamp.position.set(0, 3.2, -1.15);
-      const pl = new THREE_.PointLight(0xffc978, 9, 16);
+      const pl = new THREE_.PointLight(0xffb968, 7, 15);
       pl.position.copy(lamp.position);
       p.add(lamp, pl);
 
@@ -125,28 +136,46 @@ export default class Lobby3D {
   }
 
   _buildStage() {
-    this.fog = new THREE_.FogExp2(0x09111e, 0.022);
+    this.fog = new THREE_.FogExp2(0x1f1913, 0.016);   // 暖砂岩尘雾
     this._buildHall();
     this._buildEnv();
     const g = this.group;
     const base = new THREE_.Mesh(
       new THREE_.CylinderGeometry(5.2, 5.6, 0.5, 64),
-      new THREE_.MeshStandardMaterial({ color: 0x121a22, metalness: 0.95, roughness: 0.18 })
+      new THREE_.MeshStandardMaterial({ color: 0x6a4a2a, metalness: 0.82, roughness: 0.38 })
     );
     base.position.y = -0.25; g.add(base);
 
     /* 角色脚下的承托环：半径贴着鞋底范围，一眼看出「站在台面上」 */
     this.footRing = new THREE_.Mesh(
       new THREE_.TorusGeometry(0.92, 0.04, 10, 72),
-      new THREE_.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.85,
+      new THREE_.MeshBasicMaterial({ color: 0x7fd2ee, transparent: true, opacity: 0.5,
         blending: THREE_.AdditiveBlending, depthWrite: false })
     );
     this.footRing.rotation.x = Math.PI / 2;
     this.footRing.position.y = 0.05;
     g.add(this.footRing);
 
+    /* 做旧古铜浮雕外圈：宽环 + 竖向刻槽，模仿参考图的盘沿 */
+    this.bronzeRim = new THREE_.Mesh(
+      new THREE_.TorusGeometry(5.05, 0.34, 12, 96),
+      new THREE_.MeshStandardMaterial({ color: 0x7a5730, metalness: 0.85, roughness: 0.42 })
+    );
+    this.bronzeRim.rotation.x = Math.PI / 2;
+    this.bronzeRim.position.y = 0.04;
+    g.add(this.bronzeRim);
+    /* 刻槽：沿盘沿一圈的小铜块 */
+    for (let k = 0; k < 24; k++) {
+      const ang = (k / 24) * Math.PI * 2;
+      const tooth = new THREE_.Mesh(new THREE_.BoxGeometry(0.09, 0.16, 0.26),
+        new THREE_.MeshStandardMaterial({ color: 0x4e3618, metalness: 0.8, roughness: 0.5 }));
+      tooth.position.set(Math.cos(ang) * 5.05, 0.12, Math.sin(ang) * 5.05);
+      tooth.rotation.y = -ang;
+      g.add(tooth);
+    }
+
     this.ringA = new THREE_.Mesh(new THREE_.TorusGeometry(4.4, 0.05, 12, 96),
-      new THREE_.MeshBasicMaterial({ color: 0x6fe3ff, transparent: true, opacity: 0.32 }));
+      new THREE_.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.55 }));
     this.ringA.rotation.x = Math.PI / 2; this.ringA.position.y = 0.02; g.add(this.ringA);
 
     this.ringB = new THREE_.Mesh(new THREE_.TorusGeometry(3.4, 0.05, 12, 96),
@@ -172,10 +201,17 @@ export default class Lobby3D {
       transparent: true, opacity: 0.85, blending: THREE_.AdditiveBlending, depthWrite: false }));
     g.add(this.points);
 
-    g.add(new THREE_.AmbientLight(0x5c7a90, 0.45));
-    const key = new THREE_.SpotLight(0xbfefff, 11, 30, 0.55, 0.5, 1.2);
+    g.add(new THREE_.AmbientLight(0x6d5438, 0.62));
+    /* 顶部暖金天光：模仿参考图穹顶透下来的那束日晒光 */
+    const sun = new THREE_.DirectionalLight(0xffe2b4, 1.15);
+    sun.position.set(0, 16, 6);
+    g.add(sun);
+    const fill = new THREE_.DirectionalLight(0xffc98a, 0.55);
+    fill.position.set(-8, 6, -10);
+    g.add(fill);
+    const key = new THREE_.SpotLight(0xffd9a8, 9.5, 30, 0.58, 0.5, 1.2);
     key.position.set(0, 8, 4); g.add(key);
-    const rim = new THREE_.PointLight(0xf5b942, 6, 14);
+    const rim = new THREE_.PointLight(0xffb265, 5.5, 14);
     rim.position.set(-4, 2.2, -3); g.add(rim);
     this.rim = rim;
   }
@@ -288,7 +324,7 @@ export default class Lobby3D {
     /* 骨骼轴：X 沿手臂、Y 沿骨骼、Z 朝前。实测这组角度枪口正好前下方 30° */
     /* 0.6：手枪比步枪短，这个比例握在手里不显笨；位置沿手骨外移 0.12，
        让枪身贴在身体右侧而不是横穿胸口 */
-    gun.scale.setScalar(0.6);
+    gun.scale.setScalar(0.58);
     gun.rotation.set(-0.95, 0, Math.PI / 2);
     gun.position.set(0.12, -0.03, 0.05);
     sk.add(gun);
@@ -323,9 +359,9 @@ export default class Lobby3D {
     this.pickables = [];
     GUNS.forEach((id, i) => {
       const p = new THREE_.Group();
-      const disc = new THREE_.Mesh(new THREE_.CylinderGeometry(0.32, 0.36, 0.08, 24),
+      const disc = new THREE_.Mesh(new THREE_.CylinderGeometry(0.30, 0.34, 0.08, 24),
         new THREE_.MeshStandardMaterial({ color: 0x0d141b, metalness: 0.9, roughness: 0.25 }));
-      const halo = new THREE_.Mesh(new THREE_.TorusGeometry(0.38, 0.028, 8, 32),
+      const halo = new THREE_.Mesh(new THREE_.TorusGeometry(0.35, 0.026, 8, 32),
         new THREE_.MeshBasicMaterial({ color: i === 1 ? 0xf5b942 : 0x6fe3ff }));
       halo.rotation.x = Math.PI / 2; halo.position.y = 0.08;
       const mini = makeWeapon(id);
@@ -557,8 +593,8 @@ export default class Lobby3D {
     const p = this.sm.portrait, cam = this.sm.camera;
     /* 竖屏安全区 = 顶栏底 96px ~ 底部电台条 641px；
        视线中心抬到 1.45，双脚才不会掉进控制区 */
-    const bp = p ? [0, 2.30, 5.05] : [0, 2.0, 5.9];
-    const bl = p ? [0, 1.45, 0] : [0, 1.05, 0];
+    const bp = p ? [0, 2.30, 5.05] : [0, 1.95, 5.35];
+    const bl = p ? [0, 1.34, 0] : [0, 1.05, 0];
     cam.position.set(bp[0], bp[1], bp[2]);
     cam.lookAt(bl[0], bl[1], bl[2]);
     /* 双击特写用：基准机位随时可回退 */
@@ -575,6 +611,16 @@ export default class Lobby3D {
      横屏：左枪右人，构成双 C 位 */
   layout() {
     const p = this.sm.portrait;
+    /* 转屏换背景：竖屏/横屏各一张殿堂图 */
+    if (this.wall && this.wall.material) {
+      const want = p ? this.bgPortrait : this.bgLandscape;
+      if (want && this.bgTex !== want) {
+        this.bgTex = want;
+        this.wall.material.map = want;
+        this.wall.material.emissiveMap = want;
+        this.wall.material.needsUpdate = true;
+      }
+    }
     if (this.mummy) {
       this.mummy.position.set(p ? 0.55 : 0.85, 0, 0);
       this.mummy.scale.setScalar(p ? 0.95 : 1);
