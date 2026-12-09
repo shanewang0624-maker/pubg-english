@@ -7,7 +7,7 @@
  * ================================================================ */
 import SceneManager, { bus } from './SceneManager.js';
 import Lobby3D from './Lobby3D.js';
-import Runner3D from './Runner3D.js';
+import Runner3D from './Runner3D.js?v=131';
 import Shooting3D from './Shooting3D.js';
 import Evac3D from './Evac3D.js';
 

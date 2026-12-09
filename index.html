@@ -6298,6 +6298,28 @@
     background: rgba(14,16,20,0.9);
     border-right: 1px solid rgba(214,174,96,0.4); border-bottom: 1px solid rgba(214,174,96,0.4);
   }
+  /* ================================================================ v131 固定背景
+   * 大厅背景不再用 3D 环景圆柱，直接铺一张固定的殿堂图；
+   * 画布在「大厅」这一屏透明，让 body 的背景图透出来。 */
+  /* #app 自带一层深色地铁隧道底图，必须在这里覆盖掉，body 的背景会被它挡住 */
+  body[data-screen="screen-lobby"].has3d #app {
+    background-color: #0b0906;
+    background-repeat: no-repeat;
+    background-size: cover;
+  }
+  @media (orientation: portrait) {
+    body[data-screen="screen-lobby"].has3d #app {
+      background-image: url("assets/bg/lobby_sandstone_portrait.webp?v=sand2");
+      background-position: center 30%;
+    }
+  }
+  @media (orientation: landscape) {
+    body[data-screen="screen-lobby"].has3d #app {
+      background-image: url("assets/bg/lobby_sandstone_landscape.webp?v=sand2");
+      background-position: center 38%;
+    }
+  }
+  body[data-screen="screen-lobby"] #game-3d-canvas { background: transparent; }
 
 </style>
 </head>
@@ -6357,7 +6379,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v130</span>
+      <span class="splash-ver" id="splash-ver">v131</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -6860,7 +6882,7 @@
 <script src="js/levels.js?v=90"></script>
 <script src="js/audio.js?v=130"></script>
 <script src="js/engine.js?v=130"></script>
-<script type="module" src="js/3d/main3d.js?v=130"></script>
+<script type="module" src="js/3d/main3d.js?v=131"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   /* v129 大厅 HUD：把 #lp-go 的纯文本改写成「开始游戏 / 当前关卡」两行。
