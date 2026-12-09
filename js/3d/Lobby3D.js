@@ -286,9 +286,11 @@ export default class Lobby3D {
     }
     const gun = makeWeapon(this.gunId || '');
     /* 骨骼轴：X 沿手臂、Y 沿骨骼、Z 朝前。实测这组角度枪口正好前下方 30° */
-    gun.scale.setScalar(0.72);
+    /* 0.6：手枪比步枪短，这个比例握在手里不显笨；位置沿手骨外移 0.12，
+       让枪身贴在身体右侧而不是横穿胸口 */
+    gun.scale.setScalar(0.6);
     gun.rotation.set(-0.95, 0, Math.PI / 2);
-    gun.position.set(0.02, -0.03, 0.05);
+    gun.position.set(0.12, -0.03, 0.05);
     sk.add(gun);
     this.handGun = gun;
     if (this.weapon) this.weapon.visible = false;
@@ -321,9 +323,9 @@ export default class Lobby3D {
     this.pickables = [];
     GUNS.forEach((id, i) => {
       const p = new THREE_.Group();
-      const disc = new THREE_.Mesh(new THREE_.CylinderGeometry(0.34, 0.38, 0.09, 24),
+      const disc = new THREE_.Mesh(new THREE_.CylinderGeometry(0.32, 0.36, 0.08, 24),
         new THREE_.MeshStandardMaterial({ color: 0x0d141b, metalness: 0.9, roughness: 0.25 }));
-      const halo = new THREE_.Mesh(new THREE_.TorusGeometry(0.40, 0.030, 8, 32),
+      const halo = new THREE_.Mesh(new THREE_.TorusGeometry(0.38, 0.028, 8, 32),
         new THREE_.MeshBasicMaterial({ color: i === 1 ? 0xf5b942 : 0x6fe3ff }));
       halo.rotation.x = Math.PI / 2; halo.position.y = 0.08;
       const mini = makeWeapon(id);
@@ -553,8 +555,10 @@ export default class Lobby3D {
 
   onEnter() {
     const p = this.sm.portrait, cam = this.sm.camera;
-    const bp = p ? [0, 2.25, 5.0] : [0, 2.0, 5.9];
-    const bl = p ? [0, 1.2, 0] : [0, 1.05, 0];
+    /* 竖屏安全区 = 顶栏底 96px ~ 底部电台条 641px；
+       视线中心抬到 1.45，双脚才不会掉进控制区 */
+    const bp = p ? [0, 2.30, 5.05] : [0, 2.0, 5.9];
+    const bl = p ? [0, 1.45, 0] : [0, 1.05, 0];
     cam.position.set(bp[0], bp[1], bp[2]);
     cam.lookAt(bl[0], bl[1], bl[2]);
     /* 双击特写用：基准机位随时可回退 */
@@ -591,7 +595,11 @@ export default class Lobby3D {
     if (this.pedestals) {
       this.pedestals.forEach((pd, i) => {
         /* 竖屏：往角色脚前收（z 0.25），别贴在底部电台条下沿，否则点不到 */
-        if (p) pd.position.set(-1.42 + i * 0.84, 0.06, 0.25);
+        if (p) {
+          /* 竖屏放不下 4 个一字排（会顶到屏边并压住双脚），改 2×2 紧凑网格 */
+          const col = i % 2, row = Math.floor(i / 2);
+          pd.position.set(-0.95 + col * 0.50, 0.06, 0.28 - row * 0.42);
+        }
         else pd.position.set(-2.16 + i * 0.86, 0.06, 1.10);   // 横屏 4 个一字排开
       });
     }
