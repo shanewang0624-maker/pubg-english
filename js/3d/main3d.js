@@ -9,7 +9,7 @@ import SceneManager, { bus } from './SceneManager.js';
 import Lobby3D from './Lobby3D.js';
 import Runner3D from './Runner3D.js?v=137';
 import Shooting3D from './Shooting3D.js?v=137';
-import Evac3D from './Evac3D.js';
+import Evac3D from './Evac3D.js?v=138';
 
 const LOBBY_SCREENS = ['screen-lobby', 'screen-zones', 'screen-trophies', 'screen-shop', 'screen-loadout'];
 const RUN_SCREENS = ['screen-parkour', 'screen-cipher', 'screen-scope', 'screen-gunfight'];

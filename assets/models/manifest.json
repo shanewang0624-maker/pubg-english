@@ -5,6 +5,8 @@
     "gun_default": "gun_default.glb"
   },
   "props": {
-    "drone": "drone.glb"
+    "airdrop": "airdrop.glb",
+    "drone": "drone.glb",
+    "helicopter": "helicopter.glb"
   }
 }
