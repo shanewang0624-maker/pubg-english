@@ -7123,6 +7123,44 @@
   })();
 </script>
 <script>
+  /* ---------------------------------------------------------------
+   * 换枪反馈（v132）
+   * 只持有一把制式枪时，引擎的轮换逻辑会「装备回同一把」并弹
+   * 「已装备 · 制式 M416」，玩家看到的是「点了没变化」，以为按钮坏了。
+   * 这里在捕获阶段拦下这种空转，给一句明确的解释；
+   * 一旦军火库里有别的涂装，就原样放行给引擎切枪。
+   * --------------------------------------------------------------- */
+  (function () {
+    function ownedGunCount() {
+      try {
+        var raw = localStorage.getItem('pubg_armory_v1');
+        if (!raw) return 0;
+        var a = JSON.parse(raw);
+        var owned = (a && a.owned) || [];
+        var n = 0;
+        for (var i = 0; i < owned.length; i++) if (/^gun_/.test(owned[i])) n++;
+        return n;
+      } catch (e) { return 0; }
+    }
+    function say(msg, ms) {
+      var el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(say._t);
+      say._t = setTimeout(function () { el.classList.remove('show'); }, ms || 1700);
+    }
+    document.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest && e.target.closest('#lb-wpill');
+      if (!b) return;
+      if (ownedGunCount() > 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      say('军火库暂无其它涂装 · 去军火库解锁', 1800);
+    }, true);
+  })();
+</script>
+<script>
   window.addEventListener('load', function () {
     window.GameApp.init();
   });
