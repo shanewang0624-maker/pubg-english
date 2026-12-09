@@ -47,25 +47,56 @@ export default class Lobby3D {
     this._bindInput();
   }
 
-  /* ---------- 法老殿堂：环景圆柱 + 穹顶 + 6 根黑曜石立柱 + 壁灯 ---------- */
+  /* ---------- 法老殿堂：环景圆柱 + 穹顶 + 地面 ---------- */
   _buildHall() {
     const g = this.group;
-    const loader = new THREE_.TextureLoader();
-    const makeTex = (url) => {
-      const t = loader.load(url);
+
+    /* 背景图底部直接烘一层黑渐变（柱脚 → 地面）：
+       顶点色只压 diffuse，emissive 还亮着，柱脚照样白得发亮；
+       把渐变画进贴图本身，两条通道一起暗，墙面才真能融进地面 */
+    const bake = (url, cb) => {
+      const im = new Image();
+      im.onload = () => {
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = im.width; cv.height = im.height;
+          const c = cv.getContext('2d');
+          c.drawImage(im, 0, 0);
+          const grd = c.createLinearGradient(0, cv.height, 0, cv.height * 0.40);
+          grd.addColorStop(0, 'rgba(0,0,0,0.84)');
+          grd.addColorStop(0.45, 'rgba(0,0,0,0.46)');
+          grd.addColorStop(1, 'rgba(0,0,0,0)');
+          c.fillStyle = grd;
+          c.fillRect(0, 0, cv.width, cv.height);
+          const t = new THREE_.CanvasTexture(cv);
+          t.colorSpace = THREE_.SRGBColorSpace;
+          t.wrapS = THREE_.RepeatWrapping;
+          t.repeat.set(2, 1);
+          cb(t);
+        } catch (e) { cb(null); }
+      };
+      im.onerror = () => cb(null);
+      im.src = url;
+    };
+
+    /* 先挂原图立刻可见，烘焙版到位再无缝替换 */
+    const raw = new THREE_.TextureLoader();
+    const mk = (url) => {
+      const t = raw.load(url);
       t.colorSpace = THREE_.SRGBColorSpace;
       t.wrapS = THREE_.RepeatWrapping;
       t.repeat.set(2, 1);
       return t;
     };
-    /* 竖屏 / 横屏各一张暖砂岩殿堂；转屏时只换贴图不重建几何 */
-    this.bgPortrait = makeTex('assets/bg/lobby_sandstone_portrait.webp?v=sand1');
-    this.bgLandscape = makeTex('assets/bg/lobby_sandstone_landscape.webp?v=sand1');
+    const urlP = 'assets/bg/lobby_sandstone_portrait.webp?v=sand1';
+    const urlL = 'assets/bg/lobby_sandstone_landscape.webp?v=sand1';
+    this.bgPortrait = mk(urlP);
+    this.bgLandscape = mk(urlL);
     this.bgTex = this.sm.portrait ? this.bgPortrait : this.bgLandscape;
 
     // 内向圆柱：四周永远是殿堂，不露黑虚空
     const wall = new THREE_.Mesh(
-      new THREE_.CylinderGeometry(26, 26, 18, 64, 1, true),
+      new THREE_.CylinderGeometry(26, 26, 18, 64, 4, true),
       new THREE_.MeshStandardMaterial({
         map: this.bgTex, side: THREE_.BackSide, roughness: 0.92, metalness: 0.04,
         emissive: 0xffffff, emissiveMap: this.bgTex, emissiveIntensity: 0.42,
@@ -75,6 +106,16 @@ export default class Lobby3D {
     wall.position.y = 8;
     this.wall = wall;
     g.add(wall);
+
+    const apply = (t) => {
+      if (!t || !this.wall) return;
+      this.wall.material.map = t;
+      this.wall.material.emissiveMap = t;
+      this.wall.material.needsUpdate = true;
+      if (t === this.bgPortrait || t === this.bgLandscape) this.bgTex = t;
+    };
+    bake(urlP, (t) => { if (t) { this.bgPortrait = t; if (this.sm.portrait) apply(t); } });
+    bake(urlL, (t) => { if (t) { this.bgLandscape = t; if (!this.sm.portrait) apply(t); } });
 
     // 暗金穹顶盖
     const dome = new THREE_.Mesh(
@@ -86,10 +127,24 @@ export default class Lobby3D {
     dome.position.y = 17;
     g.add(dome);
 
-    // 地面（承接圆盘）
+    // 地面：径向渐变，靠外一圈压到接近烘焙后的柱脚色，接缝就看不出来了
+    const fcv = document.createElement('canvas');
+    fcv.width = fcv.height = 256;
+    const fg2 = fcv.getContext('2d');
+    const fgr = fg2.createRadialGradient(128, 128, 6, 128, 128, 128);
+    fgr.addColorStop(0, '#221a12');
+    fgr.addColorStop(0.55, '#2b2016');
+    fgr.addColorStop(0.86, '#2a2015');
+    fgr.addColorStop(1, '#33271a');
+    fg2.fillStyle = fgr;
+    fg2.fillRect(0, 0, 256, 256);
+    const floorTex = new THREE_.CanvasTexture(fcv);
+    floorTex.colorSpace = THREE_.SRGBColorSpace;
+
     const floor = new THREE_.Mesh(
       new THREE_.CircleGeometry(26, 64),
-      new THREE_.MeshStandardMaterial({ color: 0x2a2018, roughness: 0.62, metalness: 0.45 })
+      new THREE_.MeshStandardMaterial({ map: floorTex, color: 0xffffff,
+        roughness: 0.62, metalness: 0.45 })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.5;
@@ -698,7 +753,6 @@ export default class Lobby3D {
       if (want && this.bgTex !== want) {
         this.bgTex = want;
         this.wall.material.map = want;
-        this.wall.material.emissiveMap = want;
         this.wall.material.needsUpdate = true;
       }
     }
