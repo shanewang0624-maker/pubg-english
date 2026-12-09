@@ -51,7 +51,7 @@ class SceneManager {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     /* 没有色调映射时，聚光灯打在白色绷带上会直接削顶成纯白（细节全丢） */
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 1.12;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);

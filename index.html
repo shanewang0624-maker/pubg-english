@@ -6210,6 +6210,94 @@
     #screen-lobby.lobby4 .lbt-btn > .lbt-i { font-size: 18px; }
     #screen-lobby.lobby4 .lbt-btn > img { width: 28px; height: 15px; }
   }
+  /* ================================================================ v130 动作库
+   * 右侧竖排按钮 + 抽屉面板；气泡跟随角色头顶。 */
+  .lb-act-btn {
+    position: absolute; z-index: 9; right: 0; top: 46%;
+    transform: translateY(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 9px 7px 10px 8px;
+    border: 1px solid var(--lbt-line, rgba(214,174,96,.35)); border-right: none;
+    border-radius: 13px 0 0 13px;
+    background: rgba(16,18,22,0.72);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    color: #ffe6a6; font-size: 15px; line-height: 1; cursor: pointer;
+    box-shadow: -4px 0 18px rgba(0,0,0,.35);
+  }
+  .lb-act-btn i { font-style: normal; font-size: 16px; }
+  .lb-act-btn span { font-size: 8.5px; font-weight: 800; letter-spacing: 1px; color: rgba(232,242,248,.8); }
+  .lb-act-btn:active { background: rgba(214,174,96,0.22); }
+  body:not(.has3d) .lb-act-btn,
+  body:not(.has3d) .lb-act-panel { display: none; }
+
+  .lb-act-panel {
+    position: absolute; z-index: 10; right: 8px; top: 50%;
+    transform: translateY(-50%) scale(.94);
+    width: min(74%, 272px); max-height: min(60vh, 420px);
+    display: flex; flex-direction: column;
+    border-radius: 14px; border: 1px solid var(--lbt-line, rgba(214,174,96,.35));
+    background: rgba(12,14,18,0.94);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 18px 44px rgba(0,0,0,.55);
+    opacity: 0; pointer-events: none;
+    transition: opacity .18s ease, transform .18s ease;
+  }
+  .lb-act-panel.show { opacity: 1; pointer-events: auto; transform: translateY(-50%) scale(1); }
+  .lb-act-head {
+    display: flex; align-items: center; gap: 6px;
+    padding: 9px 10px 7px;
+    border-bottom: 1px solid rgba(214,174,96,0.16);
+  }
+  .lb-act-head b { font-size: 12px; font-weight: 900; color: #ffe6a6; letter-spacing: .5px; }
+  .lb-act-head em { font-style: normal; font-size: 8.5px; font-weight: 800; color: rgba(226,240,248,.5); }
+  .lb-act-x {
+    margin-left: auto; width: 22px; height: 22px; border-radius: 7px;
+    border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05);
+    color: #cfe2ea; font-size: 10px; line-height: 1; cursor: pointer;
+  }
+  .lb-act-tabs { display: flex; gap: 4px; padding: 7px 8px 4px; flex-wrap: wrap; }
+  .lb-act-tab {
+    padding: 4px 8px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(214,174,96,0.22); background: rgba(0,0,0,0.28);
+    color: rgba(214,228,238,.68); font-size: 9px; font-weight: 900; white-space: nowrap;
+  }
+  .lb-act-tab.on { color: #1a1206; background: linear-gradient(180deg, #ffe6a6, #e0a52c); border-color: transparent; }
+  .lb-act-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+    padding: 6px 8px 10px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  }
+  .lb-act-item {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+    padding: 6px 7px; border-radius: 9px; cursor: pointer; text-align: left;
+    border: 1px solid rgba(214,174,96,0.18); background: rgba(255,255,255,0.045);
+    color: #eaf6ff; font-family: inherit;
+  }
+  .lb-act-item b { font-size: 10.5px; font-weight: 900; }
+  .lb-act-item i { font-style: normal; font-size: 7.5px; color: rgba(200,224,236,.5); letter-spacing: .2px; }
+  .lb-act-item:active { background: rgba(214,174,96,0.22); }
+  .lb-act-item.on { border-color: rgba(255,214,140,.85); box-shadow: 0 0 12px rgba(245,185,66,.35) inset; }
+  .lb-act-empty { grid-column: 1 / -1; padding: 14px 4px; text-align: center;
+    font-size: 10px; color: rgba(200,224,236,.5); }
+
+  /* 头顶气泡 */
+  .lb-bubble {
+    position: fixed; z-index: 40; left: 0; top: 0;
+    transform: translate(-50%, -100%) scale(.9);
+    max-width: 200px; padding: 5px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(214,174,96,0.4);
+    background: rgba(14,16,20,0.9); color: #ffe9b8;
+    font-size: 11px; font-weight: 800; letter-spacing: .2px; white-space: nowrap;
+    opacity: 0; pointer-events: none;
+    transition: opacity .18s ease, transform .18s ease;
+  }
+  .lb-bubble.show { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+  .lb-bubble::after {
+    content: ''; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px;
+    transform: translateX(-50%) rotate(45deg);
+    background: rgba(14,16,20,0.9);
+    border-right: 1px solid rgba(214,174,96,0.4); border-bottom: 1px solid rgba(214,174,96,0.4);
+  }
 
 </style>
 </head>
@@ -6252,6 +6340,9 @@
 
   <div id="toast"></div>
 
+<!-- 角色头顶英文互动气泡（跟 3D 角色投影走） -->
+<div id="lb-bubble" class="lb-bubble" aria-hidden="true"></div>
+
   <main id="stage">
 
     <!-- 大厅 -->
@@ -6266,7 +6357,7 @@
       </picture>
       <div class="splash-veil"></div>
       <div id="splash-flash"></div>
-      <span class="splash-ver" id="splash-ver">v129</span>
+      <span class="splash-ver" id="splash-ver">v130</span>
       <div class="splash-cta">
         <p class="splash-sub">PUBG 英语特训 · 听音突围</p>
         <button id="btn-enter">
@@ -6382,6 +6473,19 @@
             <i class="lbt-i">📦</i><span>每日空投</span><i class="lb-dot" id="daily-dot" aria-hidden="true"></i>
           </button>
         </div>
+      </div>
+
+      <!-- 右侧：动作库（读 mummy.glb 全部动画轨道） -->
+      <button class="lb-act-btn" id="lb-act-btn" aria-label="动作库">
+        <i aria-hidden="true">🎭</i><span>动作</span>
+      </button>
+      <div class="lb-act-panel" id="lb-act-panel" aria-hidden="true">
+        <div class="lb-act-head">
+          <b>动作库</b><em id="lb-act-count">—</em>
+          <button class="lb-act-x" id="lb-act-x" aria-label="关闭">✕</button>
+        </div>
+        <div class="lb-act-tabs" id="lb-act-tabs"></div>
+        <div class="lb-act-grid" id="lb-act-grid"></div>
       </div>
 
       <!-- 选关数据池：JS 只往这里写内容，界面走全屏战区页 -->
@@ -6754,9 +6858,9 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="js/levels.js?v=90"></script>
-<script src="js/audio.js?v=129"></script>
-<script src="js/engine.js?v=129"></script>
-<script type="module" src="js/3d/main3d.js?v=129"></script>
+<script src="js/audio.js?v=130"></script>
+<script src="js/engine.js?v=130"></script>
+<script type="module" src="js/3d/main3d.js?v=130"></script>
 <script src="js/cloud.js?v=75"></script>
 <script>
   /* v129 大厅 HUD：把 #lp-go 的纯文本改写成「开始游戏 / 当前关卡」两行。
@@ -6823,6 +6927,113 @@
     }
     trim();
     try { new MutationObserver(trim).observe(t, { childList: true, characterData: true, subtree: true }); } catch (e) {}
+  })();
+
+  /* v130 动作库：从 mummy.glb 的全部动画轨道生成抽屉列表。
+     动作数据在 Lobby3D.actionList()，这里只负责画按钮和转交点击。 */
+  (function () {
+    var btn = document.getElementById('lb-act-btn');
+    var panel = document.getElementById('lb-act-panel');
+    var tabsEl = document.getElementById('lb-act-tabs');
+    var gridEl = document.getElementById('lb-act-grid');
+    var countEl = document.getElementById('lb-act-count');
+    var closeEl = document.getElementById('lb-act-x');
+    if (!btn || !panel || !tabsEl || !gridEl) return;
+
+    var CATS = [{ id: 'dance', n: '热舞' }, { id: 'fight', n: '格斗·施法' },
+                { id: 'sport', n: '运动' }, { id: 'fun', n: '搞怪' }];
+    var list = null, cur = 'dance', timer = 0;
+
+    function lobby() { return window.Game3D && window.Game3D.lobby; }
+
+    function render() {
+      gridEl.innerHTML = '';
+      var items = (list || []).filter(function (a) { return a.cat === cur; });
+      if (!items.length) {
+        var d = document.createElement('div');
+        d.className = 'lb-act-empty';
+        d.textContent = list ? '这一类还没有动作' : '模型加载中…';
+        gridEl.appendChild(d);
+        return;
+      }
+      items.forEach(function (a) {
+        var b = document.createElement('button');
+        b.className = 'lb-act-item';
+        b.setAttribute('data-act', a.id);
+        var cn = document.createElement('b'); cn.textContent = a.cn;
+        var en = document.createElement('i'); en.textContent = a.en;
+        b.appendChild(cn); b.appendChild(en);
+        gridEl.appendChild(b);
+      });
+    }
+
+    function ready() {
+      var L = lobby();
+      if (!L || !L.actionList) return false;
+      var arr = L.actionList();
+      if (!arr || !arr.length) return false;
+      list = arr;
+      if (countEl) countEl.textContent = arr.length + ' 式';
+      tabsEl.innerHTML = '';
+      CATS.forEach(function (c) {
+        var b = document.createElement('button');
+        b.className = 'lb-act-tab' + (c.id === cur ? ' on' : '');
+        b.setAttribute('data-cat', c.id);
+        b.textContent = c.n;
+        tabsEl.appendChild(b);
+      });
+      render();
+      return true;
+    }
+
+    function open() {
+      panel.classList.add('show');
+      panel.setAttribute('aria-hidden', 'false');
+      if (ready()) return;
+      if (countEl) countEl.textContent = '载入中';
+      render();
+      clearInterval(timer);
+      timer = setInterval(function () { if (ready()) clearInterval(timer); }, 400);
+    }
+    function close() {
+      panel.classList.remove('show');
+      panel.setAttribute('aria-hidden', 'true');
+      clearInterval(timer);
+    }
+
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (panel.classList.contains('show')) close(); else open();
+    });
+    if (closeEl) closeEl.addEventListener('click', function (e) { e.stopPropagation(); close(); });
+
+    tabsEl.addEventListener('click', function (e) {
+      var b = e.target.closest('.lb-act-tab');
+      if (!b) return;
+      cur = b.getAttribute('data-cat');
+      [].forEach.call(tabsEl.children, function (x) { x.classList.toggle('on', x === b); });
+      render();
+    });
+
+    gridEl.addEventListener('click', function (e) {
+      var b = e.target.closest('.lb-act-item');
+      if (!b) return;
+      var L = lobby();
+      if (!L || !L.playAction) return;
+      L.playAction(b.getAttribute('data-act'));
+      b.classList.add('on');
+      setTimeout(function () { b.classList.remove('on'); }, 900);
+      /* 选完立刻收抽屉：不然 265px 的面板把角色上半身全挡了，看不到跳的什么 */
+      close();
+    });
+
+    /* 点面板以外的地方：先关面板，这一下不再穿透给 3D/按钮 */
+    document.addEventListener('pointerdown', function (e) {
+      if (!panel.classList.contains('show')) return;
+      if (e.target.closest && (e.target.closest('#lb-act-panel') || e.target.closest('#lb-act-btn'))) return;
+      close();
+      e.stopPropagation();
+    }, true);
   })();
 </script>
 <script>

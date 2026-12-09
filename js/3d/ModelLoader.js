@@ -143,7 +143,7 @@ export function loadModel(path, targetHeight, faceY) {
       const actions = {};
       Object.keys(clips).forEach((k) => { if (k.charAt(0) !== '_') actions[k] = mixer.clipAction(clips[k]); });
       resolve({ object: obj, mixer, actions, hasClips: !!mixer, fun: clips.__fun || [],
-                socket: socket, handBone: handBone });
+                socket: socket, handBone: handBone, clips: gltf.animations || [] });
     }, undefined, (err) => {
       /* 失败静默降级（用占位体），只留一条 warn 便于排查，不算 pageerror */
       try { console.warn('[ModelLoader] load failed:', path, (err && err.message) || err); } catch (e) {}

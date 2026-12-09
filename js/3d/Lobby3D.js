@@ -9,6 +9,21 @@ import { RoomEnvironment } from './RoomEnvironment.js';
 const ACCENT = { s1: 0xf59e0b, s2: 0x38bdf8 };
 const HERO_H = 2.2;
 
+/* 动作库分类：按中英双名关键词归到四个抽屉标签 */
+const ACTION_CATS = [
+  { id: 'dance', name: '热舞', re: /舞蹈|dance/ },
+  { id: 'fight', name: '格斗·施法', re: /拳击|box|踢|kick|劈|chop|施法|cast|开火|fire|射击|shoot|受击|hit|落败|defeat/ },
+  { id: 'sport', name: '运动', re: /跑步|run|跳跃|jump|运球|dribble|投篮|basketball|空翻|flip|热身|warm|逃跑|flee/ },
+  { id: 'fun', name: '搞怪', re: /大笑|laugh|搞怪|freaky|比心|heart|摆酷|swagger|点头|agree|生气|angry|沮丧|depress|害怕|scared|张望|look|胜利|victory/ }
+];
+
+/* 分部位点击：各带一池动作 + 一句英文互动 */
+const PART_POOL = {
+  head: { pool: ['大笑 laugh_01', '搞怪 freaky', '比心 heart_pose', '点头 agree'], say: "Look at my moves!" },
+  body: { pool: ['拳击_01 box_01', '施法 cast_a_spell', '劈砍 chop', '前踢 front_kick'], say: 'Ready for action!' },
+  legs: { pool: ['空翻 flip', '跳跃 jump', '投篮 basketball_shot', '变向运球 crossover_dribble'], say: 'Jump high!' }
+};
+
 export default class Lobby3D {
   constructor(sm) {
     this.sm = sm;
@@ -22,9 +37,11 @@ export default class Lobby3D {
     this.accents = [];
     this.model = null;
     this.state = 'idle';
+    this.playing = null; this._playToken = 0; this._bubbleUntil = 0;
 
     this._buildStage();
     this._buildMummy();
+    this._buildShadow();
     this._buildWeapon();
     /* 切枪圆环已移除：换枪走右上角胶囊/军火库 */
     this._bindInput();
@@ -151,17 +168,15 @@ export default class Lobby3D {
     this.ringB.rotation.x = Math.PI / 2; this.ringB.position.y = 0.03; plat.add(this.ringB);
     this.accents.push(this.ringB.material);
 
-    const cone = new THREE_.Mesh(new THREE_.ConeGeometry(3.4, 9, 40, 1, true),
-      new THREE_.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.055,
-        blending: THREE_.AdditiveBlending, side: THREE_.DoubleSide, depthWrite: false }));
-    cone.position.set(0, 4.4, 0); plat.add(cone); this.cone = cone;
-
-    const N = 130, pos = new Float32Array(N * 3);
+    /* 尘埃只放在角色身后（z 为负）：任何飘到镜头与角色之间的加法点，
+       都会在砂岩墙上糊出一大片乳白雾气，把半张脸洗掉 */
+    const N = 44, pos = new Float32Array(N * 3);
     this.pSeed = [];
     for (let i = 0; i < N; i++) {
-      const r = 1 + Math.random() * 4.2, a = Math.random() * Math.PI * 2;
-      pos[i * 3] = Math.cos(a) * r; pos[i * 3 + 1] = Math.random() * 6; pos[i * 3 + 2] = Math.sin(a) * r;
-      this.pSeed.push({ v: 0.25 + Math.random() * 0.55 });
+      pos[i * 3] = (Math.random() - 0.5) * 6.4;
+      pos[i * 3 + 1] = Math.random() * 4.2;
+      pos[i * 3 + 2] = -1.6 - Math.random() * 2.4;
+      this.pSeed.push({ v: 0.18 + Math.random() * 0.35 });
     }
     const geo = new THREE_.BufferGeometry();
     geo.setAttribute('position', new THREE_.BufferAttribute(pos, 3));
@@ -178,24 +193,38 @@ export default class Lobby3D {
     const dot = new THREE_.CanvasTexture(cv);
     dot.colorSpace = THREE_.SRGBColorSpace;
     this.points = new THREE_.Points(geo, new THREE_.PointsMaterial({
-      size: 0.14, map: dot, color: 0xffd9a8, alphaMap: dot,
-      transparent: true, opacity: 0.75, blending: THREE_.AdditiveBlending,
+      /* sizeAttenuation 必须关：开着的话，飘到镜头跟前的尘点会被透视放大成
+         一整片白雾，把半个画面洗掉；固定像素尺寸才是真正的「空气尘埃」 */
+      size: 4, sizeAttenuation: false, map: dot, color: 0xffd9a8, alphaMap: dot,
+      transparent: true, opacity: 0.7, blending: THREE_.AdditiveBlending,
       depthWrite: false, alphaTest: 0.01
     }));
     g.add(this.points);
 
-    g.add(new THREE_.AmbientLight(0x6d5438, 0.62));
-    /* 顶部暖金天光：模仿参考图穹顶透下来的那束日晒光 */
-    const sun = new THREE_.DirectionalLight(0xffe2b4, 1.15);
+    /* ---------- 三点立体布光 ----------
+       主光：右前方暖金（压出绷带褶皱与背心的立体面）
+       轮廓：左后方冰蓝（勾肩线/头顶，呼应蓝眼与全息圆盘）
+       补光：半球天光，压住暗部死黑又不洗平 */
+    g.add(new THREE_.HemisphereLight(0xffe9c9, 0x2a1d12, 0.40));
+
+    const key = new THREE_.DirectionalLight(0xffd7a0, 1.25);
+    key.position.set(3.0, 3.6, 3.4);
+    g.add(key);
+
+    const cool = new THREE_.DirectionalLight(0x7cc8ff, 2.25);
+    cool.position.set(-4.0, 2.5, -2.0);
+    g.add(cool);
+    this.coolRim = cool;
+
+    /* 顶部暖金天光：大厅整体基调，别让背景和后脑勺掉进黑里 */
+    const sun = new THREE_.DirectionalLight(0xffe2b4, 0.45);
     sun.position.set(0, 16, 6);
     g.add(sun);
-    const fill = new THREE_.DirectionalLight(0xffc98a, 0.55);
-    fill.position.set(-8, 6, -10);
-    g.add(fill);
-    const key = new THREE_.SpotLight(0xffd9a8, 9.5, 30, 0.58, 0.5, 1.2);
-    key.position.set(0, 8, 4); g.add(key);
-    const rim = new THREE_.PointLight(0xffb265, 5.5, 14);
-    rim.position.set(-4, 2.2, -3); g.add(rim);
+
+    /* 背后的一点暖橙回光：只提亮后脑与肩背，不落在镜面圆盘上打高光斑 */
+    const rim = new THREE_.PointLight(0xffb265, 2.2, 18);
+    rim.position.set(0, 5.6, -2.4);
+    g.add(rim);
     this.rim = rim;
   }
 
@@ -203,21 +232,100 @@ export default class Lobby3D {
   playFun() {
     const m = this.model;
     if (!m || !m.mixer || !m.fun || !m.fun.length) return;
-    const clip = m.fun[Math.floor(Math.random() * m.fun.length)];
-    const dur = Math.max(1.2, clip.duration || 2);
-    this.onceUntil = performance.now() + dur * 1000 + 400;   // 兜底，防 idle 抢权重
+    this._playClip(m.fun[Math.floor(Math.random() * m.fun.length)]);
+  }
+
+  /* ---------- 动作库：直接读模型里全部动画轨道 ---------- */
+  actionList() {
+    const m = this.model;
+    if (!m || !m.clips || !m.clips.length) return [];
+    const out = [];
+    m.clips.forEach((c) => {
+      const n = (c.name || '').toLowerCase();
+      if (/待机|^idle/.test(n)) return;                 // 待机是默认态，不进列表
+      const cat = (ACTION_CATS.find((k) => k.re.test(n)) || { id: 'fun' }).id;
+      const parts = (c.name || '').split(' ');
+      out.push({
+        id: c.name,
+        cn: parts[0] || c.name,
+        en: (parts[1] || '').replace(/_/g, ' '),
+        cat: cat,
+        dur: Math.round((c.duration || 0) * 10) / 10
+      });
+    });
+    return out;
+  }
+
+  playAction(id) {
+    const m = this.model;
+    if (!m || !m.mixer || !m.clips) return false;
+    const want = String(id || '').toLowerCase();
+    const clip = m.clips.find((c) => {
+      const n = (c.name || '').toLowerCase();
+      if (!n) return false;
+      return n === want || n.split(' ')[1] === want || n.indexOf(want) >= 0;
+    });
+    if (!clip) return false;
+    return this._playClip(clip, this._sayFor(clip.name));
+  }
+
+  _sayFor(name) {
+    const n = (name || '').toLowerCase();
+    if (/舞蹈|dance/.test(n)) return "Let's dance!";
+    if (/拳击|box|踢|kick|劈|chop|施法|cast|开火|fire|射击|shoot|受击|hit/.test(n)) return 'Ready for action!';
+    if (/跑步|run|跳跃|jump|运球|dribble|投篮|basketball|空翻|flip|热身|warm|逃跑|flee/.test(n)) return 'Jump high!';
+    return 'Look at my moves!';
+  }
+
+  /* 统一播放入口：LoopOnce 播完（含时长兜底）淡回待机，期间收枪防穿模 */
+  _playClip(clip, say) {
+    const m = this.model;
+    if (!m || !m.mixer || !clip) return false;
+    const dur = Math.max(0.8, clip.duration || 2);
+    const token = ++this._playToken;
+    this.onceUntil = performance.now() + dur * 1000 + 500;
+    this.playing = clip.name;
+    this._setGunVisible(false);
     const back = () => {
-      if (!m.onceMode && this.onceUntil === 0) return;
+      if (token !== this._playToken) return;
       m.onceMode = false;
       m.current = null;
       this.onceUntil = 0;
-      this.wave = 0;
-      crossFade(m, 'idle', 0.25);
+      this.playing = null;
+      crossFade(m, 'idle', 0.28);
+      this._setGunVisible(true);
     };
-    playOnce(m, clip, back, 0.2);
+    playOnce(m, clip, back, 0.22);
     /* LoopOnce 的 finished 事件在部分浏览器里不稳定，按时长再兜一刀 */
     clearTimeout(this.funTimer);
-    this.funTimer = setTimeout(back, dur * 1000 + 80);
+    this.funTimer = setTimeout(back, dur * 1000 + 120);
+    if (say) this._bubble(say, 2000);
+    return true;
+  }
+
+  _setGunVisible(v) {
+    if (this.handGun) this.handGun.visible = !!v;
+  }
+
+  /* 头顶英文气泡：2 秒后淡出，跟随角色头顶投影 */
+  _bubble(text, ms) {
+    const el = this.bubbleEl || (this.bubbleEl = document.getElementById('lb-bubble'));
+    if (!el) return;
+    this.bubbleEl = el;
+    el.textContent = text;
+    el.classList.add('show');
+    this._bubbleUntil = performance.now() + (ms || 2000);
+    this._placeBubble();
+  }
+
+  _placeBubble() {
+    const el = this.bubbleEl;
+    if (!el || !this.mummy) return;
+    const p = new THREE_.Vector3(0, 2.30, 0).applyMatrix4(this.mummy.matrixWorld).project(this.sm.camera);
+    const x = (p.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-p.y * 0.5 + 0.5) * window.innerHeight;
+    el.style.left = x.toFixed(1) + 'px';
+    el.style.top = y.toFixed(1) + 'px';
   }
 
   _buildMummy() {
@@ -238,14 +346,44 @@ export default class Lobby3D {
         this.model = m;
         this.model.current = null;
         if (m.actions.idle) crossFade(m, 'idle', 0.2);
-        /* 骨骼到手了，把枪从「悬浮展示位」挪进右手 */
+        /* 骨骼到手了，把枪从「悬浮展示位」挪进右手（首次加载不弹脉冲） */
+        this._suppressPulse = true;
         this._handGun();
+        this._suppressPulse = false;
       });
     });
   }
 
-  _buildWeapon() {
-    const w = new THREE_.Group();
+  /* 脚底接触阴影：离屏 canvas 径向渐变，一片软黑压在圆盘上，去掉悬浮感 */
+  _buildShadow() {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const cg = cv.getContext('2d');
+    const gr = cg.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(0,0,0,0.92)');
+    gr.addColorStop(0.42, 'rgba(0,0,0,0.55)');
+    gr.addColorStop(0.75, 'rgba(0,0,0,0.20)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    cg.fillStyle = gr;
+    cg.fillRect(0, 0, 128, 128);
+    const tex = new THREE_.CanvasTexture(cv);
+    tex.colorSpace = THREE_.SRGBColorSpace;
+
+    const shadow = new THREE_.Mesh(
+      new THREE_.PlaneGeometry(2.35, 1.6),
+      new THREE_.MeshBasicMaterial({
+        map: tex, transparent: true, opacity: 1, depthWrite: false,
+        color: 0x000000, toneMapped: false
+      })
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(0, 0.02, 0);
+    shadow.renderOrder = 2;
+    this.shadow = shadow;
+    this.group.add(shadow);
+  }
+
+  _buildWeapon() {    const w = new THREE_.Group();
     w.position.set(0, 1.95, -0.45);
     w.rotation.y = 0.5;
     w.scale.setScalar(1.0);
@@ -293,27 +431,17 @@ export default class Lobby3D {
     gun.position.set(0.10, -0.03, 0.05);
     sk.add(gun);
     this.handGun = gun;
+    /* 正在播动作时换枪，新枪也要保持收起，别从手心里突然冒出来 */
+    gun.visible = !this.playing;
     if (this.weapon) this.weapon.visible = false;
     this._handPulse();
   }
 
-  /* 换枪瞬间在手上爆一圈青金脉冲 */
+  /* 换枪瞬间在脚下爆一圈青金脉冲（原来是手部球体，球一旦没被回收就永远糊在枪上） */
   _handPulse() {
+    if (this._suppressPulse) return;
     if (!this.model || !this.model.socket) return;
-    const wp = new THREE_.Vector3();
-    const ws = new THREE_.Vector3();
-    this.model.socket.getWorldPosition(wp);
-    this.model.socket.getWorldScale(ws);
-    const local = this.group.worldToLocal(wp.clone());
-    const mat = new THREE_.MeshBasicMaterial({
-      color: this.season === 's2' ? 0x8fe6ff : 0xffd27a, transparent: true, opacity: 0.95,
-      blending: THREE_.AdditiveBlending, depthWrite: false
-    });
-    const ball = new THREE_.Mesh(new THREE_.SphereGeometry(0.18, 14, 10), mat);
-    ball.position.copy(local);
-    ball.renderOrder = 6;
-    this.group.add(ball);
-    (this.ripples = this.ripples || []).push({ mesh: ball, t: 0, r: 3.0, base: 1 });
+    this._ripple(0, this.season === 's2' ? 0x8fe6ff : 0xffd27a);
   }
 
   _buildPedestals() {
@@ -344,7 +472,8 @@ export default class Lobby3D {
         const h = hits[j];
         if (h.object && h.object.userData && h.object.userData.__noPick) continue;
         if (!best || h.distance < best.distance) {
-          best = { role: t.role, gunId: t.gunId, pd: t.pd, object: h.object, distance: h.distance };
+          best = { role: t.role, gunId: t.gunId, pd: t.pd, object: h.object,
+                   distance: h.distance, point: h.point ? h.point.clone() : null };
         }
       }
     }
@@ -417,6 +546,15 @@ export default class Lobby3D {
 
   _zoomReset() { this.zoomTarget = 0; this.zoomKind = null; }
 
+  /* 点在哪一截：头 / 躯干 / 腿（局部坐标 y） */
+  _partOf(hit) {
+    if (!hit || !hit.point || !this.mummy) return 'body';
+    const local = this.mummy.worldToLocal(hit.point.clone());
+    if (local.y > 1.55) return 'head';
+    if (local.y > 0.86) return 'body';
+    return 'legs';
+  }
+
   _tap(hit) {
     if (!hit) { this._zoomReset(); return; }
     if (hit.role === 'weapon') {
@@ -425,16 +563,27 @@ export default class Lobby3D {
       setTimeout(() => this._sfx('metal'), 150);
       return;
     }
-    // 角色
-    this.wave = 1.8;
-    this.playFun();
+    /* 角色：按部位分流动作池 + 英文短气泡 + 脚下能量波纹 */
+    const part = this._partOf(hit);
+    const spec = PART_POOL[part] || PART_POOL.body;
+    const m = this.model;
+    let played = false;
+    if (m && m.mixer && m.clips) {
+      const pick = spec.pool[Math.floor(Math.random() * spec.pool.length)];
+      played = this.playAction(pick);
+    }
+    if (!played) this.playFun();
+    this._bubble(spec.say, 2000);
+    if (!m || !m.mixer) this.wave = 1.8;
     this._ripple(this.sm.portrait ? 0.55 : 0.85);
-    bus.emit('lobby:agentTap', {});
+    /* 躯干才联动 2D 的鼓励语音，头/腿交给气泡，避免连点时语音打架 */
+    if (part === 'body') bus.emit('lobby:agentTap', {});
   }
 
   _bindInput() {
     const UI = 'button, .lbt-run, .lbt-card, .lbt-top, .lbt-tools, .lbt-dock, .lbt-dockrow, ' +
-               '.lbt-pass, .lbt-sentence, .lb3-map, .lb3-hit, .lobby-pick, #lobby-pick, #lp-go';
+               '.lbt-pass, .lbt-sentence, .lb3-map, .lb3-hit, .lobby-pick, #lobby-pick, #lp-go, ' +
+               '.lb-act-btn, .lb-act-panel, .lb-bubble';
     const onUI = (e) => !!(e.target && e.target.closest && e.target.closest(UI));
     const doc = document;
 
@@ -622,7 +771,16 @@ export default class Lobby3D {
       this._lookTmp.lerpVectors(this._baseLook, this._zLook, this.zoomK);
       cam.lookAt(this._lookTmp);
     }
-    this.cone.material.opacity = 0.05 + Math.sin(t * 0.9) * 0.02;
+
+    /* 头顶气泡：跟着角色投影走，到点自己收 */
+    if (this._bubbleUntil) {
+      if (performance.now() > this._bubbleUntil) {
+        this._bubbleUntil = 0;
+        if (this.bubbleEl) this.bubbleEl.classList.remove('show');
+      } else {
+        this._placeBubble();
+      }
+    }
 
     const arr = this.points.geometry.attributes.position.array;
     for (let i = 0; i < this.pSeed.length; i++) {
