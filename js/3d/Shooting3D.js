@@ -602,16 +602,18 @@ export default class Shooting3D {
     const hw = hh * cam.aspect;
 
     if (this._realGun) {
-      /* 竖屏画幅窄，同一把枪会占掉近一半宽度、压住右侧词牌，按画幅给不同比例 */
-      const gs = this.sm.portrait ? 0.66 : 0.84;
+      /* 这把 glb 的长轴躺在 +Z 上，绕 X 转 -90° 才是「枪管朝画面深处」；
+         直接给 yaw 会看到枪身侧面，像个摆件 */
+      const gs = this.sm.portrait ? 0.72 : 1.2;
       if (Math.abs(this.gun.scale.x - gs) > 0.01) this.gun.scale.setScalar(gs);
+      const dist = this.sm.portrait ? 2.6 : 2.2;
       const x = hw * (0.52 + this.sway * 0.62) + breathX;
-      const y = -hh * 0.62 + breathY - rec * 0.055;
-      const z = (this.sm.portrait ? -2.95 : -2.4) + rec * 0.2;
+      const y = -hh * (this.sm.portrait ? 0.94 : 0.62) + breathY - rec * 0.06;
+      const z = -dist + rec * 0.2;
       this.gun.position.set(x, y, z);
-      /* 偏航 -0.55：露出枪身左侧面，才是第一人称该有的「看得到枪」的构图 */
-      this.gun.rotation.set(-0.03 - rec * 0.16, -0.55 + this.sway * 0.35, 0.06 + this.sway * 0.1);
-      this._gunMuzzle = new THREE_.Vector3(x, y + 0.03, z - 0.86).applyMatrix4(cam.matrixWorld);
+      this.gun.rotation.set(-Math.PI / 2 - rec * 0.18, -0.8 + this.sway * 0.35, 0.08);
+      /* 枪口在本地 -Z 端，转了 90° 后落在世界 -Y 方向，往前推 0.95 就是枪口 */
+      this._gunMuzzle = new THREE_.Vector3(x, y + 0.95 * gs, z).applyMatrix4(cam.matrixWorld);
     } else {
       this.gun.position
         .set(hw * (0.52 + this.sway * 0.6), -hh * 0.56 + breathY - rec * 0.05, -d + rec * 0.15)
