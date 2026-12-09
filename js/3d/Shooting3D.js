@@ -138,9 +138,17 @@ export default class Shooting3D {
            lookAt 直接把 +Z 对准目标，枪口和弹道自然指哪打哪 */
         const pivot = new THREE_.Group();
         pivot.position.set(0.30, -0.24, -0.65);
+        /* 默认隐藏：只在 _placeGun 里按 group.visible 打开，
+           否则没进过靶场时，挂在相机上的枪和双手会飘进大厅 / 撤离页 */
+        pivot.visible = false;
         /* 模型静止朝向 -Z（枪口），绕 Y 转 π 后枪口对齐 pivot 的 +Z */
         g2.rotation.set(0, Math.PI, 0);
         g2.position.set(0, 0, 0);
+        /* 先在没有父级的情况下量包围盒：此时 matrixWorld 就是它自己的局部矩阵，
+           量出来正好是「pivot 空间、scale=1」的尺寸，双手与瞄具才能按比例落位 */
+        g2.updateMatrixWorld(true);
+        let gbb = null;
+        try { gbb = new THREE_.Box3().setFromObject(g2); } catch (e) { gbb = null; }
         pivot.add(g2);
 
         /* 枪口尖端：火光与曳光的唯一发射点 */
@@ -156,6 +164,10 @@ export default class Shooting3D {
         this.gun = g2;
         this.muzzleTip = tip;
         this._realGun = true;
+        /* 双手 / 瞄具挂在 pivot 下、与枪身同级：整把武器是一个刚体 */
+        if (gbb && isFinite(gbb.min.z)) {
+          try { this._buildGunRig(pivot, g2, gbb); } catch (e) { console.warn('[3D] 手部构建失败', e); }
+        }
         this.gun.traverse((o) => {
           if (o.material && o.material.emissive && o.material.emissive.getHex() === 0) {
             o.material.emissive.setHex(0x120c06);
@@ -465,6 +477,101 @@ export default class Shooting3D {
     g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
     this._soft = new THREE_.CanvasTexture(c);
     return this._soft;
+  }
+
+  /* 木乃伊绷带：一圈圈缠上去的米白布条，缝口压暗、布纹起凹凸 */
+  _bandageTex() {
+    if (this._bnd) return this._bnd;
+    const S = 256;
+    const cM = this._cv(S), cB = this._cv(S);
+    const g = cM.getContext('2d'), b = cB.getContext('2d');
+    g.fillStyle = '#cfc4a8'; g.fillRect(0, 0, S, S);
+    b.fillStyle = '#8a8a8a'; b.fillRect(0, 0, S, S);
+    const step = 22;
+    for (let y = -step; y < S + step; y += step) {
+      const wob = Math.sin(y * 0.13) * 3;
+      g.save(); g.translate(0, y + wob);
+      const grd = g.createLinearGradient(0, 0, 0, step);
+      grd.addColorStop(0, '#f2e9cd');
+      grd.addColorStop(0.55, '#d9cdae');
+      grd.addColorStop(0.92, '#b8ab8b');
+      grd.addColorStop(1, '#9b8f76');
+      g.fillStyle = grd; g.fillRect(-8, 0, S + 16, step - 1.5);
+      for (let i = 0; i < 26; i++) {
+        g.fillStyle = 'rgba(255,255,255,' + (0.03 + Math.random() * 0.06) + ')';
+        g.fillRect(Math.random() * S, Math.random() * step, 6 + Math.random() * 10, 1);
+      }
+      g.fillStyle = 'rgba(74,62,40,0.4)';
+      g.fillRect(-8, step - 2.6, S + 16, 2.6);
+      g.restore();
+
+      b.save(); b.translate(0, y + wob);
+      const bg = b.createLinearGradient(0, 0, 0, step);
+      bg.addColorStop(0, '#e8e8e8');
+      bg.addColorStop(0.6, '#9a9a9a');
+      bg.addColorStop(1, '#3c3c3c');
+      b.fillStyle = bg; b.fillRect(-8, 0, S + 16, step - 1.5);
+      b.fillStyle = '#242424'; b.fillRect(-8, step - 3, S + 16, 3);
+      b.restore();
+    }
+    /* 土渍 / 血渍，做旧 */
+    for (let i = 0; i < 16; i++) {
+      const x = Math.random() * S, y2 = Math.random() * S, r = 8 + Math.random() * 26;
+      const gr = g.createRadialGradient(x, y2, 0, x, y2, r);
+      gr.addColorStop(0, 'rgba(96,74,44,0.16)');
+      gr.addColorStop(1, 'rgba(96,74,44,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y2, r, 0, 6.2832); g.fill();
+    }
+    this._bnd = { map: this._tex(cM, [2, 2], true), bump: this._tex(cB, [2, 2], false) };
+    return this._bnd;
+  }
+
+  /* 战术手套的织物底纹（乘在橄榄绿上，只提供颗粒） */
+  _clothTex() {
+    if (this._cloth) return this._cloth;
+    const S = 128;
+    const c = this._cv(S);
+    const g = c.getContext('2d');
+    g.fillStyle = '#e9e9e9'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 9000; i++) {
+      const v = Math.random() > 0.5 ? 255 : 0;
+      g.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',' + (0.03 + Math.random() * 0.07) + ')';
+      g.fillRect(Math.random() * S, Math.random() * S, 2, 1);
+    }
+    this._cloth = this._tex(c, [2, 2], false);
+    return this._cloth;
+  }
+
+  /* 红点准星：中心高亮红点 + 外圈细红环 + 四向刻线，叠加混合用 */
+  _reticleTex() {
+    if (this._ret) return this._ret;
+    const S = 128;
+    const c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d');
+    const cx = S / 2, cy = S / 2;
+    g.strokeStyle = 'rgba(255,64,52,0.8)';
+    g.lineWidth = 2.2;
+    g.beginPath(); g.arc(cx, cy, S * 0.335, 0, 6.2832); g.stroke();
+    g.strokeStyle = 'rgba(255,86,68,0.55)';
+    g.lineWidth = 1.7;
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * S * 0.335, cy + Math.sin(a) * S * 0.335);
+      g.lineTo(cx + Math.cos(a) * S * 0.185, cy + Math.sin(a) * S * 0.185);
+      g.stroke();
+    }
+    const grd = g.createRadialGradient(cx, cy, 0, cx, cy, S * 0.17);
+    grd.addColorStop(0, 'rgba(255,150,120,1)');
+    grd.addColorStop(0.28, 'rgba(255,48,34,0.92)');
+    grd.addColorStop(0.62, 'rgba(255,26,14,0.34)');
+    grd.addColorStop(1, 'rgba(255,16,8,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, S * 0.17, 0, 6.2832); g.fill();
+    const t = new THREE_.CanvasTexture(c);
+    t.colorSpace = THREE_.SRGBColorSpace;
+    this._ret = t;
+    return t;
   }
 
   _glowTex() {
@@ -921,15 +1028,26 @@ export default class Shooting3D {
     this.sway = 0; this.recoil = 0; this.flashT = 0;
     this.aimHold = 0; this._aimInit = false;
     if (this.gun) this.gun.visible = false;
+    this._hideAgent(true);
   }
   onResize() { this.onEnter(); }
+
+  /* 横屏靶场最左侧那张迷你木乃伊立绘是 HUD 的 #agent（纯 DOM，不在 3D 场景里），
+     进靶场时收掉，出靶场再交还给上层自己的显隐逻辑 */
+  _hideAgent(v) {
+    const el = document.getElementById('agent');
+    if (!el) return;
+    el.style.visibility = v ? 'hidden' : '';
+  }
 
   /* 离开场景必须收尾：枪挂在相机上，不隐藏会飘到大厅里去 */
   onExit() {
     this.sm.scene.background = null;
     if (this.gun) this.gun.visible = false;
+    if (this.gunPivot) this.gunPivot.visible = false;
     if (this.muzzle) this.muzzle.visible = false;
     if (this.flashLight) this.flashLight.intensity = 0;
+    this._hideAgent(false);
     const cam = this.sm.camera;
     cam.fov = this.sm.baseFov || (this.sm.portrait ? 62 : 44);
     cam.updateProjectionMatrix();
@@ -1085,6 +1203,229 @@ export default class Shooting3D {
     this._placeGun(tanK, base);
   }
 
+  /* ---------------- 木乃伊战术双手 + 全息红点 ---------------- */
+  _handMats() {
+    if (this.gloveMat) return;
+    const b = this._bandageTex();
+    this.bandageMat = new THREE_.MeshStandardMaterial({
+      map: b.map, bumpMap: b.bump, bumpScale: 0.014,
+      color: 0xc9bda1, roughness: 0.88, metalness: 0.02
+    });
+    this.gloveMat = new THREE_.MeshStandardMaterial({
+      color: 0x39402e, map: this._clothTex(), roughness: 0.82, metalness: 0.08
+    });
+    this.armorMat = new THREE_.MeshStandardMaterial({ color: 0x1d211b, roughness: 0.55, metalness: 0.28 });
+    this.sightMat = new THREE_.MeshStandardMaterial({ color: 0x15191b, roughness: 0.4, metalness: 0.7 });
+  }
+
+  /* 两点之间一根胶囊：手指 / 拇指全部用它拼，弯曲半径天然是圆的 */
+  _cap(a, b, r, mat) {
+    const d = b.clone().sub(a);
+    const len = d.length();
+    const m = new THREE_.Mesh(
+      new THREE_.CapsuleGeometry(r, Math.max(0.0015, len - r * 2), 3, 8), mat);
+    m.position.copy(a).addScaledVector(d, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE_.Vector3(0, 1, 0), d.normalize());
+    return m;
+  }
+
+  /* 一只握持的手：局部 +X 指向掌心外侧、+Y 是握把轴向、+Z 是指缝绕行方向 */
+  _hand(parent, o) {
+    this._handMats();
+    const g = new THREE_.Group();
+    g.position.copy(o.at);
+    const yA = o.axis.clone().normalize();
+    const xA = o.palmDir.clone().addScaledVector(yA, -o.palmDir.dot(yA)).normalize();
+    const zA = new THREE_.Vector3().crossVectors(xA, yA).normalize();
+    g.quaternion.setFromRotationMatrix(new THREE_.Matrix4().makeBasis(xA, yA, zA));
+    parent.add(g);
+
+    const S = o.s || 1;
+    const R = o.R || 0.017;
+    const Rc = R + 0.005;
+
+    /* 手掌：压扁的球，橡皮手套的肉感 */
+    const palm = new THREE_.Mesh(new THREE_.SphereGeometry(1, 18, 14), this.gloveMat);
+    palm.scale.set(0.0115 * S, 0.033 * S, 0.038 * S);   // 薄 / 宽 / 长
+    palm.position.set(R + 0.011 * S, 0.001 * S, 0.002 * S);
+    palm.name = (o.tag || 'hand') + '_palm';
+    g.add(palm);
+
+    /* 手背护甲块：四片，压住掌背 */
+    for (let i = 0; i < 4; i++) {
+      const k = new THREE_.Mesh(
+        new THREE_.BoxGeometry(0.0085 * S, 0.013 * S, 0.016 * S), this.armorMat);
+      k.position.set(R + 0.0215 * S, (-0.026 + i * 0.017) * S, 0.004 * S);
+      k.rotation.z = -0.12;
+      g.add(k);
+    }
+
+    /* 四指：从掌侧绕到对侧，露指手套 -> 指节露绷带 */
+    const W = o.wrap || 1;          // -1：指节朝枪口方向绕，背面朝向射手
+    const ys = [-0.030, -0.011, 0.008, 0.027];
+    const fingers = [];
+    for (let i = 0; i < 4; i++) {
+      const fg = new THREE_.Group();
+      const y0 = ys[i] * S;
+      const aa = [0.55 * W, 1.35 * W, 1.98 * W];
+      let prev = new THREE_.Vector3(Rc * Math.cos(aa[0]), y0, Rc * Math.sin(aa[0]));
+      for (let j = 1; j < aa.length; j++) {
+        const p = new THREE_.Vector3(
+          Rc * Math.cos(aa[j]), y0 + (j === 3 ? 0.0025 * S : 0), Rc * Math.sin(aa[j]));
+        fg.add(this._cap(prev, p, (j === 2 ? 0.0074 : 0.0086) * S, this.bandageMat));
+        prev = p;
+      }
+      g.add(fg);
+      fingers.push(fg);
+    }
+    /* 食指：开火时向后一扣 */
+    if (o.trigger) this.trigFinger = fingers[3];
+
+    /* 拇指：压在近侧、顺着握把往上 */
+    const t0 = new THREE_.Vector3(Rc * Math.cos(-0.55 * W), -0.005 * S, Rc * Math.sin(-0.55 * W));
+    const t1 = new THREE_.Vector3(t0.x * 1.03, 0.028 * S, t0.z * 0.86);
+    g.add(this._cap(t0, t1, 0.0096 * S, this.bandageMat));
+
+    /* 袖口 + 缠绷带的前臂：从掌心外侧甩出去，收进画面外 */
+    const wrist = new THREE_.Vector3(R + 0.032 * S, -0.004 * S, -0.004 * S)
+      .applyQuaternion(g.quaternion).add(g.position);
+    const dir = o.armDir.clone().normalize();
+    const cuff = new THREE_.Mesh(
+      new THREE_.CylinderGeometry(0.029 * S, 0.032 * S, 0.052 * S, 12, 1), this.gloveMat);
+    cuff.position.copy(wrist).addScaledVector(dir, 0.018 * S);
+    cuff.quaternion.setFromUnitVectors(new THREE_.Vector3(0, 1, 0), dir);
+    parent.add(cuff);
+
+    const len = (o.armLen || 0.30) * S;
+    const arm = new THREE_.Mesh(
+      new THREE_.CylinderGeometry(0.0355 * S, 0.026 * S, len, 14, 1, true), this.bandageMat);
+    arm.position.copy(wrist).addScaledVector(dir, 0.046 * S + len * 0.5);
+    arm.quaternion.setFromUnitVectors(new THREE_.Vector3(0, 1, 0), dir);
+    parent.add(arm);
+
+    /* 三道绷带缠绕凸环：让圆柱读成"一圈圈裹上去" */
+    for (let i = 1; i <= 3; i++) {
+      const s = len * (i / 4);
+      const rr = 0.026 + 0.0095 * (s / len);
+      const ring = new THREE_.Mesh(
+        new THREE_.TorusGeometry(rr * S, 0.0042 * S, 6, 16), this.bandageMat);
+      ring.position.copy(wrist).addScaledVector(dir, 0.046 * S + s);
+      ring.quaternion.copy(arm.quaternion).multiply(
+        new THREE_.Quaternion().setFromAxisAngle(new THREE_.Vector3(1, 0, 0), -Math.PI / 2));
+      parent.add(ring);
+    }
+  }
+
+  /* 顶部全息红点：机匣上架一节瞄具，镜片朝射手开口 */
+  _buildSight(rig, yb, zc) {
+    this._handMats();
+    const g = new THREE_.Group();
+    g.position.set(0, yb - 0.002, zc);
+    rig.add(g);
+
+    /* 底座只留镜框正下方那一段：伸出镜框外的空板会像一块悬空的黑片 */
+    const base = new THREE_.Mesh(new THREE_.BoxGeometry(0.034, 0.010, 0.046), this.sightMat);
+    base.position.set(0, 0.005, -0.004);
+    g.add(base);
+
+    for (let s = -1; s <= 1; s += 2) {
+      const w = new THREE_.Mesh(new THREE_.BoxGeometry(0.005, 0.038, 0.028), this.sightMat);
+      w.position.set(s * 0.0195, 0.023, -0.004);
+      g.add(w);
+      /* 前立柱：正面留空，从枪口方向也能看穿镜片 */
+      const post = new THREE_.Mesh(new THREE_.BoxGeometry(0.005, 0.038, 0.006), this.sightMat);
+      post.position.set(s * 0.0195, 0.023, 0.010);
+      g.add(post);
+    }
+    const hood = new THREE_.Mesh(new THREE_.BoxGeometry(0.044, 0.006, 0.028), this.sightMat);
+    hood.position.set(0, 0.044, -0.004);
+    g.add(hood);
+
+    /* 镀膜镜片：淡冰蓝透光，不写深度，后面靶机不会被切掉 */
+    const lens = new THREE_.Mesh(new THREE_.PlaneGeometry(0.034, 0.033),
+      new THREE_.MeshBasicMaterial({ color: 0x66d9ff, transparent: true, opacity: 0.26,
+        depthWrite: false, side: THREE_.DoubleSide }));
+    lens.position.set(0, 0.022, -0.011);
+    lens.rotation.y = Math.PI;
+    g.add(lens);
+    this.sightLens = lens;
+
+    /* 红点准星：自发光 + 叠加混合 */
+    const dot = new THREE_.Mesh(new THREE_.PlaneGeometry(0.034, 0.033),
+      new THREE_.MeshBasicMaterial({ map: this._reticleTex(), transparent: true, opacity: 0.95,
+        depthWrite: false, blending: THREE_.AdditiveBlending, side: THREE_.DoubleSide }));
+    dot.position.set(0, 0.022, -0.0116);
+    dot.rotation.y = Math.PI;
+    g.add(dot);
+    this.sightDot = dot;
+  }
+
+  /* 枪身顶面扫描：模型没有分件，只能从顶点里量「这一段 z 最高点在哪」，
+     瞄具才不会浮在机匣上方几厘米（全局包围盒的 maxY 是护木/准星的最高点） */
+  _surfaceY(mesh, zc, zr) {
+    let top = -1e9, bot = 1e9;
+    const v = new THREE_.Vector3();
+    mesh.updateMatrix();
+    mesh.traverse((o) => {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+      o.updateMatrix();
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i += 2) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrix).applyMatrix4(mesh.matrix);
+        if (Math.abs(v.z - zc) < zr && Math.abs(v.x) < 0.05) {
+          if (v.y > top) top = v.y;
+          if (v.y < bot) bot = v.y;
+        }
+      }
+    });
+    return { top: top === -1e9 ? 0 : top, bot: bot === 1e9 ? 0 : bot };
+  }
+
+  /* 整体挂到 gunPivot：抬枪 / 甩枪 / 开镜 / 后坐一律同步，绝不脱手 */
+  _buildGunRig(pivot, mesh, bb) {
+    const R = 0.46;                     // 基准 gun.scale（模型归一化 0.95 m）
+    const minY = bb.min.y * R, maxY = bb.max.y * R;
+    const minZ = bb.min.z * R, maxZ = bb.max.z * R;
+    const len = maxZ - minZ;
+
+    const rig = new THREE_.Group();
+    pivot.add(rig);
+    this.gunRig = rig;
+    this._rigRef = R;
+
+    /* 注意：模型绕 Y 转了 π，pivot 的 +X 在屏幕上指向左边。
+       所以「射手右侧」= pivot -X，右手掌心必须朝 -X 才落在握把右面。
+       剖面实测：握把在 z≈0.07，把手最低点 -0.042；护木筒在 z≈0.18，上下沿 0.038~0.074 */
+    const zg = minZ + len * 0.47;
+    const sg = this._surfaceY(mesh, zg / R, 0.048);   // mesh 此刻 scale=1，采样点要换算回模型原始坐标
+    const zgMid = sg.bot * R + 0.027;
+
+    /* 后握把：掌心贴住握把右侧 */
+    this._hand(rig, {
+      at: new THREE_.Vector3(-0.004, zgMid, zg),
+      axis: new THREE_.Vector3(0, 0.94, 0.34),
+      palmDir: new THREE_.Vector3(-1, 0, -0.12),
+      armDir: new THREE_.Vector3(-0.74, -0.56, -0.38),
+      R: 0.017, armLen: 0.30, s: 1, wrap: -1, trigger: true, tag: 'RH'
+    });
+
+    /* 前护木（纵向 62%）：掌心自下托住枪身 */
+    const zh = minZ + len * 0.72;
+    const sh = this._surfaceY(mesh, zh / R, 0.052);
+    this._hand(rig, {
+      at: new THREE_.Vector3(0, (sh.bot + sh.top) * 0.5 * R, zh),
+      axis: new THREE_.Vector3(0, 0, 1),
+      palmDir: new THREE_.Vector3(0, -1, 0),
+      armDir: new THREE_.Vector3(0.60, -0.74, -0.30),
+      R: 0.019, armLen: 0.36, s: 1.04, wrap: -1, tag: 'LH'
+    });
+
+    /* 红点瞄具：架在准星后方两指宽的导轨上 */
+    const zs = minZ + len * 0.48;
+    const ys = this._surfaceY(mesh, zs / R, 0.044).top * R;
+    this._buildSight(rig, ys, zs);
+  }
+
   /* 第一人称武器：pivot 追踪瞄准点 + 呼吸 + 后坐回弹 */
   _placeGun(tanK, base) {
     const cam = this.sm.camera;
@@ -1118,23 +1459,37 @@ export default class Shooting3D {
 
     if (this._realGun && this.gunPivot) {
       const p = this.sm.portrait;
-      const gs = p ? 0.44 : 0.46;
+      const gs = p ? 0.46 : 0.46;
       if (Math.abs(this.gun.scale.x - gs) > 0.005) this.gun.scale.setScalar(gs);
+      /* 双手与瞄具按同一比例跟随枪身缩放，切枪 / 转屏都不会错位 */
+      if (this.gunRig && this._rigRef) this.gunRig.scale.setScalar(gs / this._rigRef);
 
       /* 挂点必须按「该景深的视锥半宽/半高」换算：竖屏半宽只有 0.15，
          直接给 0.22 会把整把枪甩到画面外 */
-      const pd = p ? 0.82 : 0.70;
+      /* 抵肩：沿相机 +Z 回拉 0.15 m（pd 由 0.70 收到 0.55），枪托底板被顶出右下角；
+         同时把人往画面下沿再压一点，屏幕焦点落在手套 / 机匣 / 红点 / 护木上 */
+      const pd = (p ? 0.82 : 0.70) - 0.15;
       const gh = Math.tan((cam.fov * Math.PI) / 360) * pd;
       const gw = gh * cam.aspect;
       this.gunPivot.position.set(
-        gw * (p ? 0.50 : 0.52) + breathX,
-        -gh * (p ? 0.78 : 0.70) + breathY,
+        gw * (p ? 0.55 : 0.655) + breathX,
+        -gh * (p ? 0.82 : 0.812) + breathY,
         -pd
       );
       /* 后坐：沿枪管反方向顶回去 + 枪口上跳 */
       if (this.gunHolder) {
         this.gunHolder.position.set(0, 0, -rec * 0.07);
         this.gunHolder.rotation.set(rec * 0.10, Math.PI, rec * 0.05);
+      }
+      /* 扣扳机：食指沿掌心方向内收 12 mm，火光那 75 ms 内完成 */
+      if (this.trigFinger) {
+        const pull = this.flashT > 0 ? Math.min(1, this.flashT / 0.075) : 0;
+        this.trigFinger.position.x = -0.014 * pull;
+      }
+      /* 红点随呼吸极轻微游走，静止时才不像一张贴纸 */
+      if (this.sightDot) {
+        this.sightDot.position.x = Math.sin(now * 0.85) * 0.0007;
+        this.sightDot.position.y = 0.022 + Math.cos(now * 1.1) * 0.0006;
       }
 
       /* 模型绕 Y 转了 π，枪口对齐 pivot 的 +Z：把 +Z 指向目标 */
