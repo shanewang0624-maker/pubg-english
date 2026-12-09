@@ -13,7 +13,10 @@ import { Board } from './Board.js';
 const THEMES = {
   metro:   { fog: 0x0b1218, ground: 0x1a222a, line: 0x6fe3ff, light: 0xbfe6ff, amb: 0x4a6170 },
   camp:    { fog: 0x0e1410, ground: 0x1d261d, line: 0x9be28a, light: 0xd8ffd0, amb: 0x4d5f4a },
-  highway: { fog: 0x1c120a, ground: 0x2a1e14, line: 0xf5b942, light: 0xffd9a0, amb: 0x6b5338 }
+  highway: { fog: 0x1c120a, ground: 0x2a1e14, line: 0xf5b942, light: 0xffd9a0, amb: 0x6b5338 },
+  /* 太空跑道：星野 + 行星 + 悬浮陨石带，雾拉得更远好让星点透出来 */
+  space:   { fog: 0x04060e, ground: 0x0b1020, line: 0x4ad6ff, light: 0xa8d8ff, amb: 0x2b3550,
+             fogNear: 26, fogFar: 132, space: true }
 };
 const LANE_X = [-2.2, 0, 2.2];
 const TRACK_LEN = 60;          // 与模拟层 z(1.02→0.02) 的纵深比例对应
@@ -40,7 +43,7 @@ export default class Runner3D {
 
   _buildTrack() {
     const th = this.theme;
-    this.fog = new THREE_.Fog(th.fog, 16, 74);
+    this.fog = new THREE_.Fog(th.fog, th.fogNear || 16, th.fogFar || 74);
     const ground = new THREE_.Mesh(
       new THREE_.PlaneGeometry(9, TRACK_LEN + 20),
       new THREE_.MeshStandardMaterial({ color: th.ground, roughness: 0.85, metalness: 0.1 })
@@ -56,18 +59,87 @@ export default class Runner3D {
       l.position.set(i === 0 ? -1.1 : 1.1, 0.01, -TRACK_LEN / 2 + 6);
       this.group.add(l);
     }
+    /* 路侧立柱：非太空主题用，太空主题下隐藏，换成陨石带 */
+    this.pillars = new THREE_.Group();
     const pm = new THREE_.MeshStandardMaterial({ color: 0x101820, roughness: 0.7, metalness: 0.4 });
     for (let i = 0; i < 16; i++) {
       for (const sx of [-4.6, 4.6]) {
         const p = new THREE_.Mesh(new THREE_.BoxGeometry(0.4, 3.2, 0.4), pm);
         p.position.set(sx, 1.6, 6 - i * 4.2);
-        this.group.add(p);
+        this.pillars.add(p);
       }
     }
+    this.group.add(this.pillars);
+
     this.group.add(new THREE_.AmbientLight(th.amb, 1.5));
     this.key = new THREE_.DirectionalLight(th.light, 2.4);
     this.key.position.set(2, 8, 6);
     this.group.add(this.key);
+
+    this._buildSpace();
+  }
+
+  /* 太空背景：星野 + 行星 + 悬浮陨石带。默认隐藏，theme==='space' 时点亮 */
+  _buildSpace() {
+    const layer = new THREE_.Group();
+    layer.visible = false;
+
+    /* 星野：球壳内随机撒点，远的更暗更小 */
+    const N = 720, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+    const c1 = new THREE_.Color(0xffffff), c2 = new THREE_.Color(0x9fd0ff);
+    for (let i = 0; i < N; i++) {
+      const r = 70 + Math.random() * 110;
+      const th2 = Math.random() * Math.PI * 2;
+      const ph = Math.acos(2 * Math.random() - 1);
+      pos[i * 3] = Math.sin(ph) * Math.cos(th2) * r;
+      pos[i * 3 + 1] = Math.cos(ph) * r * 0.6 + 12;
+      pos[i * 3 + 2] = Math.sin(ph) * Math.sin(th2) * r - 40;
+      const k = 0.45 + Math.random() * 0.55;
+      const mix = c1.clone().lerp(c2, Math.random() * 0.7);
+      col[i * 3] = mix.r * k; col[i * 3 + 1] = mix.g * k; col[i * 3 + 2] = mix.b * k;
+    }
+    const g = new THREE_.BufferGeometry();
+    g.setAttribute('position', new THREE_.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE_.BufferAttribute(col, 3));
+    const stars = new THREE_.Points(g, new THREE_.PointsMaterial({
+      size: 0.55, vertexColors: true, transparent: true, opacity: 0.95,
+      sizeAttenuation: true, fog: false, depthWrite: false
+    }));
+    layer.add(stars);
+
+    /* 带环行星：放在左前上方，压住画面一角 */
+    const planet = new THREE_.Mesh(
+      new THREE_.SphereGeometry(13, 40, 28),
+      new THREE_.MeshStandardMaterial({ color: 0x2b4a7a, roughness: 0.92, metalness: 0.05, fog: false })
+    );
+    planet.position.set(-22, 16, -78);
+    layer.add(planet);
+    const ring = new THREE_.Mesh(
+      new THREE_.TorusGeometry(19, 1.1, 8, 72),
+      new THREE_.MeshBasicMaterial({ color: 0x8fb6de, transparent: true, opacity: 0.32, fog: false })
+    );
+    ring.position.copy(planet.position);
+    ring.rotation.set(Math.PI / 2 - 0.34, 0.22, 0.5);
+    layer.add(ring);
+
+    /* 悬浮陨石带：替掉路侧立柱，左右各一排，随机大小与自转 */
+    const rockMat = new THREE_.MeshStandardMaterial({ color: 0x3b3f4d, roughness: 0.95, metalness: 0.08, flatShading: true });
+    const rocks = [];
+    for (let i = 0; i < 34; i++) {
+      const s = 0.7 + Math.random() * 1.5;
+      const rock = new THREE_.Mesh(new THREE_.IcosahedronGeometry(s, 0), rockMat);
+      const side = i % 2 ? 1 : -1;
+      rock.position.set(side * (4.6 + Math.random() * 3.4),
+                        1.0 + Math.random() * 3.6,
+                        8 - Math.floor(i / 2) * 4.4 - Math.random() * 2);
+      rock.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      rock.userData.spin = (Math.random() - 0.5) * 0.5;
+      layer.add(rock); rocks.push(rock);
+    }
+    this.rocks = rocks;
+
+    this.spaceLayer = layer;
+    this.group.add(layer);
   }
 
   _buildHero() {
@@ -157,9 +229,19 @@ export default class Runner3D {
     const th = THEMES[name] || THEMES.metro;
     this.theme = th;
     this.fog.color.setHex(th.fog);
+    this.fog.near = th.fogNear || 16;
+    this.fog.far = th.fogFar || 74;
     this.ground.material.color.setHex(th.ground);
     this.lineMat.color.setHex(th.line);
     this.key.color.setHex(th.light);
+    /* 太空主题：亮星野与陨石带，撤掉路侧方柱 */
+    if (this.spaceLayer) this.spaceLayer.visible = !!th.space;
+    if (this.pillars) this.pillars.visible = !th.space;
+    /* 太空里跑道不要金属反光，免得整条发灰 */
+    if (this.ground.material) {
+      this.ground.material.roughness = th.space ? 1.0 : 0.85;
+      this.ground.material.metalness = th.space ? 0.0 : 0.1;
+    }
   }
 
   burst(x, y, z) {
@@ -275,6 +357,15 @@ export default class Runner3D {
   update(dt, t) {
     /* 命中顿帧：冻结本层动画 40ms，模拟层本来也停了 */
     if (this.hitStop > 0) { this.hitStop -= dt; return; }
+
+    /* 太空层：陨石缓缓自转，星野不动（远到看不出视差） */
+    if (this.spaceLayer && this.spaceLayer.visible && this.rocks) {
+      for (let i = 0; i < this.rocks.length; i++) {
+        const r = this.rocks[i], s = r.userData.spin || 0;
+        r.rotation.y += s * dt;
+        r.rotation.x += s * 0.45 * dt;
+      }
+    }
 
     if (this.model) {
       if (this.model.mixer) {

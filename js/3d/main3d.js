@@ -53,7 +53,7 @@ function boot() {
         sm.setActive('runner');
         document.body.classList.add('has3d');
         const lv = window.__getLevel ? window.__getLevel() : null;
-        if (lv) runner.setTheme(lv.id <= 6 ? 'metro' : (lv.id === 8 ? 'highway' : 'camp'));
+        if (lv) runner.setTheme(lv.id <= 6 ? 'space' : (lv.id === 8 ? 'highway' : 'camp'));
       } else {
         sm.setActive(null);
         document.body.classList.remove('has3d');
