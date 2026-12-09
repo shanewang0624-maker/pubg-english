@@ -5821,6 +5821,8 @@
   body.has3d #pk-canvas { opacity: 0; }
   /* 跑酷页的 .pk-wrap 自带深色底，会把 3D 画布整个盖住 */
   body.has3d #screen-parkour .pk-wrap { background: transparent !important; }
+  /* 枪战页同理：.gf-wrap 的 #08121a 底把 3D 靶场整个挡在下面（v132 修） */
+  body.has3d #screen-gunfight .gf-wrap { background: transparent !important; }
 
   /* ================================================================ 3D 跑酷 HUD 重排
    * 顶部只留「目标词提示 + 进度 + 暂停」，道具与再听收到左右下角，
@@ -7062,6 +7064,42 @@
       close();
       e.stopPropagation();
     }, true);
+  })();
+</script>
+<script>
+  /* ---------------------------------------------------------------
+   * 枪战屏接管（v132）
+   * 3D 打开后 #gf-canvas 被 CSS 藏起来当「逻辑与命中层」用，
+   * 但它是在屏幕还没显示时构造的，resize() 量到 0×0，
+   * 于是点击既打不中、靶子位置也算不出来。
+   * 这里在每次进入枪战屏后补一次 resize，并保证命中层铺满可点。
+   * 不改 2D 的任何判定逻辑，只修尺寸与时序。
+   * --------------------------------------------------------------- */
+  (function () {
+    function syncGf() {
+      var scr = document.body.getAttribute('data-screen');
+      if (scr !== 'screen-gunfight') return;
+      var c = document.getElementById('gf-canvas');
+      if (!c) return;
+      var r = c.getBoundingClientRect();
+      var box = c.parentElement ? c.parentElement.getBoundingClientRect() : r;
+      /* 父容器有尺寸但画布是 0：说明构造时父级还 display:none，重算一次 */
+      if (r.width < 40 || r.height < 40) {
+        if (window.__gf && window.__gf.resize) {
+          try { window.__gf.resize(); } catch (e) {}
+        }
+      }
+      /* 命中层必须可点、且盖在 3D 画布之上（3D 画布本身 pointer-events:none） */
+      c.style.pointerEvents = 'auto';
+      if (box.height > 40) c.style.zIndex = '2';
+    }
+    var t = null;
+    new MutationObserver(function () {
+      clearTimeout(t);
+      t = setTimeout(syncGf, 60);
+    }).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
+    window.addEventListener('resize', function () { setTimeout(syncGf, 120); });
+    setTimeout(syncGf, 1500);
   })();
 </script>
 <script>

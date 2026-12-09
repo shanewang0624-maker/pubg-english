@@ -142,7 +142,7 @@ export default class Shooting3D {
   sync(st) {
     if (!st) return;
     const list = st.targets || st.bots || [];
-    const ask = st.askWord || (st.currentAsk) || null;
+    const ask = st.askWord || st.currentAsk || st.ask || null;
     for (let i = 0; i < this.drones.length; i++) {
       const d = this.drones[i], o = list[i];
       if (!o) { d.visible = false; continue; }

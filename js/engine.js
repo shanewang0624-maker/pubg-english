@@ -4763,7 +4763,7 @@
   function exitToLobby() {
     stopRepeat();
     if (pk) { pk.destroy(); pk = null; }
-    if (gf) { gf.destroy(); gf = null; }
+    if (gf) { gf.destroy(); gf = null; window.__gf = null; }
     if (scopeStage) { scopeStage.destroy(); scopeStage = null; }
     document.body.classList.remove('immersive');
     renderLobby();
@@ -4982,12 +4982,14 @@
       state.learned = lv.words.slice();
       collectLevelTrophies(lv);
       gf = null;
+      window.__gf = null;
       document.body.classList.remove('immersive');
       if (S.playBgm) S.playBgm('victory');
       nextStage();                       // -> 撤离口令 -> 撤离结算
     });
     gf.holdFirst = true;
     gf.start();                          // 画布先跑，第一波等引导讲完
+    window.__gf = gf;                    // 3D 镜像层（__getShooting）读这个
     startWithGuide('mode_gun', function () { if (gf) gf.releaseFirst(); });
   }
 
@@ -8494,11 +8496,13 @@
     updateThermalButtons();
     gf = new Gunfight(LEVELS[0], function (res) {
       gf = null;
+      window.__gf = null;
       document.body.classList.remove('immersive');
       finishDaily(res);
     }, { daily: true, waves: 5, noElite: true, words: words });
     gf.holdFirst = true;
     gf.start();
+    window.__gf = gf;
     /* 先放「空投降临」（带原声），播完/跳过后再播中文引导，最后开第 1 波 —— 声音不打架 */
     playCutscene('airdrop', function () {
       startWithGuide('daily_airdrop', function () { if (gf) gf.releaseFirst(); });
